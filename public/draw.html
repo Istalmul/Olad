@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Drawing</title></head>
+<body>
+<script type="text/plain" id="worker">
+// Runs drawing code that an AI wrote, in JavaScript or Python. "public/_headers" gives this address a sandbox of its own
+// and no internet. The files Python needs are asked for through the port, and draw.js checks and sends them.
+let port, py;
+const waiting = new Map, blobUrl = (data, type) => URL.createObjectURL(new Blob([data], { type }));
+const need = name => new Promise((ok, no) => { waiting.set(name, [ok, no]); port.postMessage({ need: name }); });
+const TYPES = { wasm: 'application/wasm', json: 'application/json' };
+self.fetch = async u => { const n = String(u.url || u).split('/').pop(); return new Response(await need(n), { headers: { 'Content-Type': TYPES[n.split('.').pop()] || 'application/octet-stream' } }); };
+
+const START = `
+import os, sys, io, glob
+os.environ['MPLBACKEND'] = 'Agg'
+WORK = '/home/pyodide/work'
+KINDS = {'PNG': 'image/png', 'JPEG': 'image/jpeg', 'WEBP': 'image/webp', 'GIF': 'image/gif'}
+
+def _clear():
+    import shutil
+    os.chdir('/'); shutil.rmtree(WORK, ignore_errors=True); os.makedirs(WORK); os.chdir(WORK)
+
+def _setup():
+    if 'PIL' in sys.modules or _has('PIL'):
+        from PIL import Image, ImageFont
+        Image.Image.show = lambda self, *a, **k: self.save(_free(), 'PNG')
+        if not hasattr(ImageFont, '_real'):
+            ImageFont._real = ImageFont.truetype
+            def truetype(font=None, size=10, *a, **k):
+                try: return ImageFont._real(font, size, *a, **k)
+                except OSError:
+                    # Fonts such as Arial are not here, so a similar one is used.
+                    return ImageFont._real('/fonts/bold.ttf' if 'bold' in str(font).lower() or 'bd' in str(font).lower() else '/fonts/regular.ttf', size)
+            ImageFont.truetype = truetype
+    if _has('matplotlib'):
+        import matplotlib
+        matplotlib.use('Agg')
+        matplotlib.rcParams['savefig.dpi'] = 200
+        import matplotlib.pyplot as plt
+        plt.close('all')
+        def show(*a, **k):
+            for n in plt.get_fignums(): plt.figure(n).savefig(_free())
+            plt.close('all')
+        plt.show = show
+
+def _has(name):
+    import importlib.util
+    return importlib.util.find_spec(name) is not None
+
+def _free():
+    n = 1
+    while os.path.exists(f'{WORK}/shown-{n}.png'): n += 1
+    return f'{WORK}/shown-{n}.png'
+
+def _run(code):
+    import traceback
+    out = io.StringIO(); old = sys.stdout, sys.stderr; sys.stdout = sys.stderr = out
+    space = {'__name__': '__main__'}
+    before = {p: os.stat(p).st_mtime_ns for p in glob.glob(WORK + '/**/*', recursive=True)}
+    try:
+        try: exec(compile(code, 'picture.py', 'exec'), space)
+        except SystemExit: pass
+        made = lambda: [p for p in glob.glob(WORK + '/**/*', recursive=True) + glob.glob('/tmp/**/*', recursive=True) + glob.glob('/home/pyodide/*.*') if p.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff')) and os.path.isfile(p) and before.get(p) != os.stat(p).st_mtime_ns]
+        files = made()
+        if not files and 'matplotlib' in sys.modules:
+            sys.modules['matplotlib.pyplot'].show(); files = made()
+        if not files and 'PIL' in sys.modules:
+            from PIL import Image
+            last = [v for k, v in space.items() if isinstance(v, Image.Image)]
+            if last: last[-1].save(_free(), 'PNG'); files = made()
+        found = []
+        if files and _has('PIL'):
+            from PIL import Image
+            for p in sorted(files, key=lambda p: os.stat(p).st_mtime_ns)[-6:]:
+                try:
+                    with Image.open(p) as i: kind = i.format
+                    if kind in KINDS: data = open(p, 'rb').read()
+                    else:
+                        b = io.BytesIO(); Image.open(p).convert('RGBA').save(b, 'PNG'); data = b.getvalue(); kind = 'PNG'
+                    found.append((KINDS[kind], data))
+                except Exception: pass
+                if p.startswith('/tmp') or os.path.dirname(p) == '/home/pyodide': os.remove(p)
+        return '', out.getvalue(), found
+    except BaseException as e:
+        lines = traceback.format_exception(type(e), e, e.__traceback__.tb_next if e.__traceback__ else None)
+        return ''.join(lines)[-1400:], out.getvalue(), []
+    finally: sys.stdout, sys.stderr = old
+`;
+async function python(code, pictures) {
+  if (!py) {
+    const [main, core, lock] = await Promise.all(['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide-lock.json'].map(need));
+    const { loadPyodide } = await import(blobUrl(main, 'text/javascript')), createPyodideModule = (await import(blobUrl(core, 'text/javascript'))).default;
+    py = await loadPyodide({ indexURL: 'https://files.invalid/', packageBaseUrl: 'https://files.invalid/', createPyodideModule, lockFileContents: JSON.parse(new TextDecoder().decode(lock)), stdLibURL: 'https://files.invalid/python_stdlib.zip', checkIntegrity: false });
+    py.FS.mkdir('/fonts'); await Promise.all([['regular', 'NotoSans_400Regular.ttf'], ['bold', 'NotoSans_700Bold.ttf']].map(async ([n, f]) => py.FS.writeFile(`/fonts/${n}.ttf`, new Uint8Array(await need(f)))));
+    py.runPython(START);
+  }
+  await py.loadPackage('pillow'); await py.loadPackagesFromImports(code).catch(() => {});
+  py.globals.get('_clear')();
+  for (const [i, b] of pictures.entries()) py.FS.writeFile(`/home/pyodide/work/picture${i + 1}.png`, new Uint8Array(await b.arrayBuffer()));
+  port.postMessage({ running: true });
+  py.globals.get('_setup')();
+  const r = py.globals.get('_run')(code), [err, text, found] = r.toJs(); r.destroy();
+  if (err) throw err + (text ? '\nIt printed: ' + text.slice(0, 500) : '');
+  return { text, pictures: found.map(([type, d]) => ({ type, data: d.slice().buffer })) };
+}
+async function javascript(code, w, h, pictures) {
+  if (!self.OffscreenCanvas) throw 'This browser cannot run JavaScript drawings. Use svg or python.';
+  const canvas = new OffscreenCanvas(w, h), images = await Promise.all(pictures.map(b => createImageBitmap(b))), out = [];
+  const ctx = canvas.getContext('2d'); if (!ctx) throw 'This browser cannot run JavaScript drawings. Use svg or python.';
+  // Code written for a web page often looks for its canvas like this.
+  const document = { createElement: () => new OffscreenCanvas(w, h), getElementById: () => canvas, querySelector: () => canvas, body: { appendChild() {}, append() {} } };
+  const console = { log: (...a) => out.push(a.join(' ')) }; console.warn = console.error = console.info = console.log;
+  port.postMessage({ running: true });
+  const Fn = (async () => {}).constructor;
+  await new Fn('canvas', 'ctx', 'width', 'height', 'pictures', 'document', 'console', code)(canvas, ctx, w, h, images, document, console);
+  return { text: out.join('\n'), pictures: [{ type: 'image/png', data: await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer() }] };
+}
+self.onmessage = ({ ports }) => {
+  port = ports[0];
+  port.onmessage = async ({ data: m }) => {
+    if (m.need) { const [ok, no] = waiting.get(m.need) || []; waiting.delete(m.need); return m.data ? ok?.(m.data) : no?.(new Error(m.need + ' could not be downloaded')); }
+    try { const r = await (m.lang === 'python' ? python(m.code, m.pictures) : javascript(m.code, m.w, m.h, m.pictures)); port.postMessage(r, r.pictures.map(p => p.data)); }
+    catch (e) { port.postMessage({ error: typeof e === 'string' ? e : `${e?.name || 'Error'}: ${e?.message || e}` }); }
+  };
+};
+</script>
+<script>
+// The code runs in a worker, so that a program that never ends cannot freeze Olad.
+addEventListener('message', function once(e) {
+  if (e.source !== parent || parent === window || !e.ports[0]) return;
+  removeEventListener('message', once);
+  const w = new Worker(URL.createObjectURL(new Blob([document.getElementById('worker').textContent], { type: 'text/javascript' })));
+  w.onerror = e => parent.postMessage({ drawError: String(e.message || 'The drawing tool did not start.') }, '*');
+  w.postMessage('start', [e.ports[0]]);
+});
+parent.postMessage({ drawReady: true }, '*');
+</script>
+</body>
+</html>
