@@ -9,3 +9,6 @@
   Cache-Control: public, max-age=604800
 /fonts/*
   Cache-Control: public, max-age=604800
+/draw
+  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; frame-ancestors 'self'
+  Referrer-Policy: no-referrer

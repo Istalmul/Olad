@@ -180,7 +180,7 @@ dialog[open]{animation:rise .26s var(--ease)}dialog[open]::backdrop{animation:fa
 .stage iframe.phone{width:390px;max-width:100%;flex:0 1 844px;margin:auto;max-height:calc(100% - 40px);border-radius:28px;box-shadow:0 0 0 8px light-dark(#13162b,#2b3048)}
 .stage pre{margin:0;padding:18px;font-size:14px;line-height:1.6;min-height:100%;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
 .stage>img,.stage>video{max-width:100%;max-height:100%;margin:auto;display:block}
-.sheets{width:min(860px,100%);margin:0 auto;padding:14px;display:grid;gap:14px}
+.sheets{width:min(860px,100%);margin:0 auto;padding:14px;display:grid;gap:14px}.sheets>img{width:100%;border-radius:10px}
 .sheet{background:#fff;box-shadow:0 1px 6px #0d102b26}.sheet canvas{display:block;width:100%;height:auto}
 .paper{background:#fff;color:#14172b;color-scheme:light;width:min(860px,calc(100% - 28px));margin:14px auto;padding:clamp(24px,7vw,76px);line-height:1.6;box-shadow:0 1px 6px #0d102b26;overflow-wrap:anywhere}
 .paper h2{font-size:30px}.paper h3{font-size:22px}.paper h4{font-size:18px}.paper>:first-child{margin-top:0}.paper pre{min-height:0;background:#f3f4f9;border-radius:10px}.paper img{max-width:100%}
