@@ -14,6 +14,7 @@ You type your keys into the page. They are saved encrypted in your Olad account.
 - **Instructions:** Settings has a place to say how the AI should act. Olad adds no rules of its own. The system message holds only the user's name, instructions and memory. When the user asks for a PDF or Word file, it also gets one line that says the reply becomes a file.
 - **Memory:** after some messages, the chosen model is asked for lasting facts about the user. Only what the user typed is read, never files or replies. The user can see, add, delete and turn off memory.
 - **Artifacts:** web pages open full screen, and documents open as PDF or Word. Everything can be downloaded, and the Library lists it all.
+- **App:** "Download the app" installs Olad on a phone or computer, with its own icon and no browser bar. It is the same site, so every deploy updates the app, and it needs the internet. `public/manifest.webmanifest` holds its name and icons.
 - **Other AI services:** keys for OpenAI, Anthropic, Google Gemini, Groq, Mistral, DeepSeek and xAI add their models to the list. OpenRouter is called straight from the browser. The others go through `/api/relay/`, which passes the call on and keeps nothing.
 
 Web pages that the AI writes run at `/preview`. `public/_headers` puts that address in a sandbox, so their code cannot reach the account, keys, chats or cookies. Keep that file.
