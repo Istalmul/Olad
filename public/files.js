@@ -1,4 +1,5 @@
 // Pictures, videos and files. This browser keeps them in IndexedDB; the account keeps an encrypted copy.
+import { frames } from './video.js';
 const PART = 1.5e6;
 export const LIMIT = 20e6;
 let db, who = '';
@@ -90,7 +91,11 @@ export async function read(file) {
     catch { throw `This browser can’t open ${file.name}. Save it as JPG or PNG first.`; }
   }
   if (file.type.startsWith('video/') || VIDEO[ext]) {
-    big(); const type = VIDEO[ext] || file.type;
+    const type = VIDEO[ext] || file.type;
+    if (file.size > LIMIT) { // too big to send or keep, so only still frames of it are kept
+      let x; try { x = await frames(file); } catch { throw `This browser can’t open ${file.name}, and it is over ${LIMIT / 1e6} MB. Send a shorter one, or save it as MP4.`; }
+      return done('frames', new Blob([JSON.stringify(x)]), 'application/json');
+    }
     if (!Object.values(VIDEO).includes(type)) throw `${file.name} is a kind of video AI models can’t read. Use MP4, WebM or MOV.`;
     return done('video', file, type);
   }

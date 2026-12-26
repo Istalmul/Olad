@@ -2,7 +2,7 @@
 
 A personal chatbot that uses your own API keys. There is no build step.
 
-- `public/app.js` is the chat page, with `md.js` (Markdown), `files.js` (pictures, videos and files), `docs.js` (PDF and Word) and `web.js` (web search and reading websites).
+- `public/app.js` is the chat page, with `md.js` (Markdown), `draw.js` and `draw.html` (pictures made with code), `video.js` (still frames from videos), `files.js` (pictures, videos and files), `docs.js` (PDF and Word) and `web.js` (web search and reading websites).
 - `src/index.js` is the account server, and `src/web.js` opens websites for it.
 - `public/vendor` and `public/fonts` hold copies of open source libraries and fonts, listed in `public/vendor/LICENSES.txt`.
 
@@ -11,7 +11,9 @@ You type your keys into the page. They are saved encrypted in your Olad account.
 ## What it does
 
 - **Files:** add pictures, videos, PDF, Word and text files, up to 20 MB each. Which ones work depends on the model, and the page says so before sending. PDF and Word files work with every model, because the page reads their text when the model cannot.
-- **Instructions:** Settings has a place to say how the AI should act. Olad adds no rules of its own. The system message holds only the user's name, instructions and memory. When the user asks for a PDF or Word file, it also gets one line that says the reply becomes a file, and for deep research a few lines that say how to research.
+- **Drawing:** the AI can make pictures with any text model. It writes SVG, JavaScript or Python (Pillow, Matplotlib and others), the page runs that code, and the finished picture appears in the chat. The code runs at `/draw`, a sandbox with no internet and no access to the account. Python comes from Pyodide on jsdelivr.net the first time it is used, and every file is checked against a fingerprint in `draw.js`. Moving to another Pyodide version means changing the version and all the fingerprints.
+- **Videos:** a model that takes videos gets the video. Other models that see pictures get still frames with their times, without sound. Of videos over 20 MB, only still frames are kept.
+- **Instructions:** Settings has a place to say how the AI should act. Olad adds no rules of its own. The system message holds only the user's name, instructions and memory. When the user asks for a PDF or Word file, it also gets one line that says the reply becomes a file, and for deep research a few lines that say how to research. When the user asks a model without tools for a picture, it gets a line that says the app can draw code.
 - **Memory:** after some messages, the chosen model is asked for lasting facts about the user. Only what the user typed is read, never files or replies. The user can see, add, delete and turn off memory.
 - **Web:** the model can search the web and open websites while it writes a reply. The Web button turns this off, or picks deep research for one message: up to 15 searches and 15 pages, with links to the sources. Each reply lists what was searched and opened, and with OpenRouter models what it cost.
   - Searches use OpenRouter's web plugin with the user's OpenRouter key, also when the chat uses another service's model. They cost credit, about $0.007 each plus a little for a small model, even with free models.
@@ -22,7 +24,7 @@ You type your keys into the page. They are saved encrypted in your Olad account.
 - **Other AI services:** keys for OpenAI, Anthropic, Google Gemini, Groq, Mistral, DeepSeek and xAI add their models to the list. OpenRouter is called straight from the browser. The others go through `/api/relay/`, which passes the call on and keeps nothing.
 - **Several keys and models:** a user can keep up to 10 keys for each service. If one is refused, out of credit or over its limit, the next one is tried. Up to 3 models can answer the same message at the same time, each with its own key and its own charge. The chat continues from the answer that is open.
 
-Web pages that the AI writes run at `/preview`. `public/_headers` puts that address in a sandbox, so their code cannot reach the account, keys, chats or cookies. Keep that file.
+Web pages that the AI writes run at `/preview`, and its drawing code at `/draw`. `public/_headers` puts those addresses in a sandbox, so their code cannot reach the account, keys, chats or cookies. Keep that file.
 
 ## Safety when opening websites
 

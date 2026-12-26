@@ -2,6 +2,8 @@ import { parse, html, esc } from './md.js';
 import * as files from './files.js';
 import * as docs from './docs.js';
 import * as web from './web.js';
+import * as art from './draw.js';
+import * as video from './video.js';
 
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -201,10 +203,10 @@ const docOf = m => ({ kind: 'doc', fmt: m.doc.fmt, title: m.doc.title, md: m.doc
 
 /* ---- Drawing the chat ---- */
 const artHTML = (a, icon, title, sub, busy, thumb) => `<button class="art${busy ? ' busy' : ''}" ${a}><i ${thumb || ''}>${ICON[icon]}</i><span><b>${esc(title)}</b><small>${esc(sub)}</small></span>${busy ? '' : ICON.go}</button>`;
-const kindName = f => ({ image: 'Picture', video: 'Video', pdf: 'PDF', word: 'Word document' }[f.kind] || 'Text file');
+const kindName = f => ({ image: 'Picture', video: 'Video', frames: 'Still frames of a video', pdf: 'PDF', word: 'Word document' }[f.kind] || 'Text file');
 const fileHTML = f => f.kind === 'image' ? `<button class="pic" data-a="file" data-f="${esc(f.id)}" aria-label="Open ${esc(f.name)}"><img data-src="${esc(f.id)}" alt="${esc(f.name)}"></button>`
   : f.kind === 'video' ? `<button class="pic play" data-a="file" data-f="${esc(f.id)}" aria-label="Play ${esc(f.name)}"><video data-src="${esc(f.id)}" muted playsinline preload="metadata"></video></button>`
-  : artHTML(`data-a="file" data-f="${esc(f.id)}"`, 'doc', f.name, `${kindName(f)} · ${size(f.size)}`);
+  : artHTML(`data-a="file" data-f="${esc(f.id)}"`, f.kind === 'frames' ? 'vid' : 'doc', f.name, `${kindName(f)} · ${size(f.size)}`);
 const act = (a, icon, label, more = '') => `<button class="icon" data-a="${a}" aria-label="${label}" title="${label}" ${more}>${ICON[icon]}</button>`;
 function msgHTML(m, i) {
   const busy = !!run?.live.has(m), last = i === chat.msgs.length - 1, media = m.files?.length ? `<div class="media">${m.files.map(fileHTML).join('')}</div>` : '';
@@ -215,7 +217,7 @@ function msgHTML(m, i) {
     if (p >= 0) return artHTML(`data-a="page" data-n="${p}" ${writing ? 'disabled' : ''}`, 'web', pageName(b), writing ? `Writing… ${b.text.split('\n').length} lines` : 'Tap to open full screen', writing);
     // Loose CSS and JavaScript already run inside the page, and its Code tab shows them.
     if (pages.length && blocks.includes(b) && (b.lang === 'css' || isJs(b))) return `<p class="hint">${b.lang === 'css' ? 'Styles' : 'JavaScript'}${writing ? ': writing…' : ' included in the page.'}</p>`;
-    return `<div class="code"><div class="bar"><span>${esc(b.lang || 'text')}</span>${isJs(b) && !pages.length && !writing ? `<button data-a="run" data-n="${blocks.indexOf(b)}">Run</button>` : ''}<button data-a="code">Copy</button></div><pre tabindex="0"><code>${esc(b.text)}</code></pre></div>`;
+    return `<div class="code"><div class="bar"><span>${esc(b.lang || 'text')}</span>${!run && art.drawsIn(b) === 'python' ? `<button data-a="sketch" data-n="${blocks.indexOf(b)}">Draw it</button>` : ''}${isJs(b) && !pages.length && !writing ? `<button data-a="run" data-n="${blocks.indexOf(b)}">Run</button>` : ''}<button data-a="code">Copy</button></div><pre tabindex="0"><code>${esc(b.text)}</code></pre></div>`;
   };
   const all = replies(m).sort((a, b) => a.n - b.n);
   const tabs = all.length > 1 ? `<div class="alts" role="group" aria-label="Answers from ${all.length} models">${all.map(x => `<button data-a="alt" data-n="${x.n}" aria-pressed="${x === m}" class="${run?.live.has(x) ? 'live' : x.err ? 'bad' : ''}">${esc(x.by)}</button>`).join('')}</div>` : '';
@@ -223,7 +225,8 @@ function msgHTML(m, i) {
     + (m.content ? `<div class="txt">${html(blocks, code)}</div>` : '')
     + (media && m.content ? media.replace('"media"', '"media after"') : media)
     + (m.doc && !busy ? artHTML('data-a="doc"', 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
-    + (busy && !m.content && !m.think && !m.web?.steps.length ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
+    + (busy && m.drawing ? `<div class="wait" role="status">${MARK}${esc(m.drawing)}</div>` : '')
+    + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
     + (m.err ? `<p class="err" role="alert">${esc(m.err)}</p>` : '')
     + (m.learned?.length ? `<button class="learned" data-a="learned">${ICON.mind}<span>Remembered: ${esc(m.learned.join(' '))}</span></button>` : '')
     + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model ? `<span>${esc(m.model)}</span>` : ''}</div>${tabs && last && !run ? '<p class="hint">The chat continues from the answer you have open.</p>' : ''}`);
@@ -249,7 +252,7 @@ function hydrate(root) {
 function hello() {
   const h = new Date().getHours(), n = S.persona.name.trim();
   return `<div class="hello"><h2><em>Good ${h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}${n ? ',' : '.'}</em>${n ? ' ' + esc(n) + '.' : ''}<br>What are we making?</h2><div class="starts">
-    <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button><button data-s="?">${ICON.dig}Deep research</button><button data-s="+">${ICON.pic}Picture or video</button></div></div>`;
+    <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button><button data-s="?">${ICON.dig}Deep research</button><button data-s="Draw a picture of ">${ICON.edit}Draw a picture</button><button data-s="+">${ICON.pic}Picture or video</button></div></div>`;
 }
 function draw() {
   const log = $('log');
@@ -265,7 +268,7 @@ function drawLive() {
   requestAnimationFrame(() => {
     queued = false; if (!run || run.chat !== chat) return;
     const log = $('log'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
-    drawMsg(chat.msgs.at(-1)); if (stick) log.scrollTop = log.scrollHeight;
+    const end = chat.msgs.at(-1); for (const m of chat.msgs) if (m === end || run.live.has(m)) drawMsg(m); if (stick) log.scrollTop = log.scrollHeight;
   });
 }
 const shortName = n => n.replace(/^[^:]{2,20}: /, '');
@@ -311,20 +314,20 @@ async function attach(list) {
 }
 function drawTray() {
   $('tray').hidden = !tray.length;
-  $('tray').innerHTML = tray.map(f => `<div class="chip">${f.kind === 'image' ? `<img data-src="${f.id}" alt="">` : f.kind === 'video' ? `<video data-src="${f.id}" muted playsinline></video>` : ICON.doc}${f.kind === 'image' ? '' : `<span>${esc(f.name)}</span>`}<button type="button" class="icon" data-id="${f.id}" aria-label="Remove ${esc(f.name)}">${ICON.x}</button></div>`).join('');
+  $('tray').innerHTML = tray.map(f => `<div class="chip">${f.kind === 'image' ? `<img data-src="${f.id}" alt="">` : f.kind === 'video' ? `<video data-src="${f.id}" muted playsinline></video>` : f.kind === 'frames' ? ICON.vid : ICON.doc}${f.kind === 'image' ? '' : `<span>${esc(f.name)}</span>`}<button type="button" class="icon" data-id="${f.id}" aria-label="Remove ${esc(f.name)}">${ICON.x}</button></div>`).join('');
   hydrate($('tray')); check();
 }
 $('tray').onclick = e => { const b = e.target.closest('button'); if (!b) return; const f = tray.find(f => f.id === b.dataset.id); tray = tray.filter(x => x !== f); sweep([{ files: [f] }]); drawTray(); };
 $('teamBtn').onclick = () => openModels();
 // Which files work depends on the model, so say it before sending.
 async function check() {
-  const need = tray.some(f => f.kind === 'video') ? 'video' : tray.some(f => f.kind === 'image') ? 'image' : '';
+  const clip = tray.some(f => f.kind === 'video') && !tray.some(f => /^(image|frames)$/.test(f.kind)), need = clip || tray.some(f => /^(image|frames)$/.test(f.kind)) ? 'image' : ''; // a model that sees pictures gets a video as still frames
   if (!need) { $('warn').hidden = true; return true; }
-  const list = chosen().length ? chosen() : [S.model], can = await Promise.all(list.map(async m => (await abilities(m)).sees.includes(need)));
+  const list = chosen().length ? chosen() : [S.model], can = await Promise.all(list.map(async m => { const { sees } = await abilities(m); return sees.includes(need) || (clip && sees.includes('video')); }));
   if (!tray.length) return $('warn').hidden = true;
   const blind = list.filter((m, i) => !can[i]), ok = blind.length < list.length; // one that can is enough to send
   $('warn').hidden = !blind.length;
-  if (blind.length) { $('warn').innerHTML = `<span>${esc(blind.map(m => shortName(m.name)).join(' and '))} can’t ${need === 'video' ? 'watch videos' : 'see pictures'}.</span><button type="button">Choose one that can</button>`; $('warn').querySelector('button').onclick = () => openModels(need); }
+  if (blind.length) { $('warn').innerHTML = `<span>${esc(blind.map(m => shortName(m.name)).join(' and '))} can’t see pictures or videos.</span><button type="button">Choose one that can</button>`; $('warn').querySelector('button').onclick = () => openModels(need); }
   return ok;
 }
 addEventListener('paste', e => { const l = [...(e.clipboardData?.files || [])]; if (l.length && user && !layers.length) { e.preventDefault(); attach(l); } });
@@ -334,27 +337,36 @@ for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { if
 const fence = t => '`'.repeat(Math.max(3, ...[...t.matchAll(/`+/g)].map(m => m[0].length + 1)));
 // Only the user's own instructions and memory go in the system message. Olad adds no rules of its own.
 // Once a website's words are in the conversation, the name and memory are left out ("guarded"), so that a page cannot get at them.
-function system(fmt, research, guarded) {
+function system(fmt, research, guarded, sketch) {
   const { text } = S.persona, name = guarded ? '' : S.persona.name, mem = S.memory.on && !guarded ? S.memory.list : [], out = [];
   if (text.trim()) out.push(text.trim());
   if (name.trim()) out.push(`The user's name is ${name.trim()}.`);
   if (mem.length) out.push('What you know about the user from earlier chats:\n' + mem.map(x => '- ' + x.text).join('\n'));
   if (fmt) out.push(`The app turns this reply into a ${FMT[fmt][0]} file for the user, so write the content of the document itself, in Markdown, starting with its title as a heading.`);
   if (research) out.push(web.DEEP);
+  if (sketch) out.push(art.HINT);
   return out.join('\n\n');
 }
-async function build(msgs, a, fmt, research) {
-  const out = [], sys = system(fmt, research); let made = [];
+async function build(msgs, a, fmt, research, sketch) {
+  const out = [], sys = system(fmt, research, false, sketch); let made = [];
   if (sys) out.push({ role: 'system', content: sys });
   for (const m of msgs) {
     if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.content }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
     const parts = [], text = t => parts.push({ type: 'text', text: t }), see = url => parts.push({ type: 'image_url', image_url: { url } });
-    if (made.length && a.sees.includes('image')) { text('The picture you made earlier:'); for (const f of made.slice(-2)) try { see(await files.dataUrl(await files.get(f))); } catch {} }
+    for (const f of made.slice(-2)) try {
+      if (f.code) { const q = fence(f.code); text(`The picture "${f.name}" you made earlier, drawn with this ${f.lang} code:\n${q}\n${f.code}\n${q}`); } else if (a.sees.includes('image')) text('The picture you made earlier:');
+      if (a.sees.includes('image')) see(await files.dataUrl(await files.get(f)));
+    } catch {}
     made = [];
     for (const f of m.files || []) {
       let blob; try { blob = await files.get(f); } catch { text(`[File "${f.name}" is missing]`); continue; }
       if (f.kind === 'image') a.sees.includes('image') ? see(await files.dataUrl(blob)) : text(`[Picture "${f.name}", which this model can't see]`);
-      else if (f.kind === 'video') a.sees.includes('video') ? parts.push({ type: 'video_url', video_url: { url: (await files.dataUrl(blob)).replace(/^data:video\/quicktime/, 'data:video/mov') } }) : text(`[Video "${f.name}", which this model can't watch]`);
+      else if (f.kind === 'video' && a.sees.includes('video')) parts.push({ type: 'video_url', video_url: { url: (await files.dataUrl(blob)).replace(/^data:video\/quicktime/, 'data:video/mov') } });
+      else if (f.kind === 'video' || f.kind === 'frames') {
+        if (!a.sees.includes('image')) { text(`[Video "${f.name}", which this model can't watch]`); continue; }
+        let x; try { x = await video.framesOf(f, blob); } catch { throw { shown: `This browser can’t open ${f.name}, so no frames could be taken from it. Save it as MP4, or choose a model that watches videos.` }; }
+        text(video.about(f, x)); x.sheets.forEach(see);
+      }
       else if (f.kind === 'pdf' && a.sees.includes('file')) parts.push({ type: 'file', file: { filename: f.name, file_data: await files.dataUrl(blob) } });
       else {
         let t = ''; try { t = await docs.textOf(blob, f.kind); } catch { throw { shown: `Could not read ${f.name}. The file may be damaged or locked with a password.` }; }
@@ -429,15 +441,29 @@ async function listen(p, body, msg, r, picture) {
   return { done, details, think, calls: msg.err ? [] : calls.filter(c => c.function.name).map(({ index, ...c }, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` })) };
 }
 
+// Runs drawing code and adds the finished pictures to the message. Gives what the model gets to know about it.
+async function drawPicture(msg, { language, code, title, width, height, replace }, pics, r) {
+  const say = t => { msg.drawing = t; r.note = t; drawLive(); };
+  try {
+    const pictures = await Promise.all(/^svg$/i.test(language) ? [] : pics.map(async f => { const b = await files.get(f); return b.type === 'image/png' ? b : files.toImage(b, 'image/png', 3000); }));
+    const out = await art.run({ lang: language, code, width, height, pictures, signal: r.ctl.signal, note: say }), name = slug(String(title || 'Picture')), lang = art.LANGS[language.toLowerCase()];
+    if (replace === true) { const old = (msg.files || []).filter(f => f.code), last = old.filter(f => f.code === old.at(-1).code); if (last.length) { msg.files = msg.files.filter(f => !last.includes(f)); sweep([{ files: last }]); } }
+    for (const [i, b] of out.pictures.entries()) { await addFile(msg, b, `${name}${i ? ' ' + (i + 1) : ''}.${b.type.split('/')[1].replace('jpeg', 'jpg')}`, 'image'); Object.assign(msg.files.at(-1), { code, lang }); }
+    return out;
+  } finally { delete msg.drawing; drawLive(); }
+}
+
 const NEEDS_WEB = /\b(search|google|look ?up|browse|online|internet|latest|news|today|tonight|yesterday|current(ly)?|right now|this (week|month|year)|price of|who won|score)\b/i;
 // Gets the reply. The model may search and open websites first: each round runs what it asked for and sends back the results.
 async function converse({ p, model, a, msg, r, history, last, fmt, draws, picture }) {
   r.cost = 0;
   const signal = r.ctl.signal, research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), lim = web.LIMITS[research ? 'deep' : 'on'], used = { search: 0, open: 0 };
-  let able = on && a.tools !== false, guarded = false;
-  const messages = await build(history, a, fmt, research && able), body = { model, messages, stream: true };
+  const pics = filesIn(history).filter(f => f.kind === 'image').slice(-4), sketch = !draws && !fmt && art.wanted(last?.content || '');
+  let able = !draws && a.tools !== false, guarded = false, drawn = 0;
+  const hint = () => sketch && !able;
+  const messages = await build(history, a, fmt, research && able, hint()), body = { model, messages, stream: true };
   if (draws) body.modalities = ['image', 'text'];
-  const setSystem = () => { const sys = system(fmt, research && able, guarded), had = messages[0]?.role === 'system'; if (sys) messages.splice(0, had ? 1 : 0, { role: 'system', content: sys }); else if (had) messages.shift(); };
+  const setSystem = () => { const sys = system(fmt, research && able, guarded, hint()), had = messages[0]?.role === 'system'; if (sys) messages.splice(0, had ? 1 : 0, { role: 'system', content: sys }); else if (had) messages.shift(); };
   const gate = web.gate([S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], history.flatMap(m => m.web?.found || []));
   const w = msg.web = { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
   const step = (s, note) => { w.steps.push(s); r.note = note; drawLive(); return s; };
@@ -483,32 +509,59 @@ async function converse({ p, model, a, msg, r, history, last, fmt, draws, pictur
   }
   if (on && !able) await ahead();
   for (let round = 0; ; round++) {
-    if (able) { body.tools = web.tools(!!S.key); if (round >= lim.rounds) body.tool_choice = 'none'; } else delete body.tools;
+    if (able) { body.tools = [...(on ? web.tools(!!S.key) : []), art.tool(pics)]; if (round >= lim.rounds) body.tool_choice = 'none'; } else delete body.tools;
     if (!w.steps.length) r.note = ''; else r.note = 'Thinking about what was found';
     drawLive();
     let got; const from = msg.content.length;
     try { got = await listen(p, body, msg, r, picture); }
     catch (e) {
+      // Not every place that runs a model takes videos the way the list says. Then it gets still frames instead.
+      if (!round && a.sees.includes('video') && a.sees.includes('image') && [400, 404, 413, 415, 422].includes(e?.status) && filesIn(history).some(f => f.kind === 'video')) {
+        a = { ...a, sees: a.sees.filter(x => x !== 'video') }; messages.splice(0, messages.length, ...await build(history, a, fmt, research && able, hint())); if (on && !able) await ahead(); setSystem(); round = -1; continue;
+      }
       // The model list can be wrong about tools. Then the same message goes again without them.
-      if (able && !round && [400, 404, 422].includes(e?.status) && /tool|function/i.test(e.shown || '')) { able = false; setSystem(); await ahead(); round = -1; continue; }
+      if (able && !round && [400, 404, 422].includes(e?.status) && /tool|function/i.test(e.shown || '')) { able = false; setSystem(); if (on) await ahead(); round = -1; continue; }
       pay(); throw e;
     }
     pay();
     if (!got.calls.length || !able || round >= lim.rounds) { if (!w.steps.length) delete msg.web; return got.done; }
     // What the model wrote on the way ("Let me look that up") belongs with its thoughts, not in the answer.
     const said = msg.content.slice(from); msg.content = msg.content.slice(0, from);
-    msg.think = [msg.think, said.trim()].filter(Boolean).join('\n\n') + '\n\n';
+    if (said.trim()) msg.think = [msg.think, said.trim()].filter(Boolean).join('\n\n');
+    if (msg.think) msg.think += '\n\n';
     messages.push({ role: 'assistant', content: said || null, tool_calls: got.calls, ...(p === 'openrouter' && got.details.length ? { reasoning_details: got.details } : {}), ...(p === 'deepseek' && got.think ? { reasoning_content: got.think } : {}) });
     const results = await Promise.all(got.calls.map(async c => {
       let x; try { x = JSON.parse(c.function.arguments || '{}'); } catch { return 'The request was not valid JSON.'; }
-      if (c.function.name === 'search_web' && S.key && typeof x?.query === 'string' && x.query.trim()) return find(x.query.trim());
-      if (c.function.name === 'open_website') return visit(x?.url, x?.design === true);
+      if (c.function.name === 'draw_picture') {
+        if (drawn++ >= 5) return SPENT;
+        try {
+          const out = await drawPicture(msg, x || {}, pics, r), more = out.text ? ' The code printed: ' + out.text.slice(0, 2000) : '';
+          if (!a.sees.includes('image')) return 'The picture is finished and the user can see it.' + more;
+          const small = await files.toImage(out.pictures.at(-1), 'image/jpeg', 768);
+          return { text: 'The picture is finished and the user can see it. If something in it is wrong, draw it again with replace on.' + more, drawn: await files.dataUrl(small) };
+        } catch (e) { if (signal.aborted || e?.shown) throw e; if (typeof e !== 'string') console.error(e); return 'The picture was not made. ' + (typeof e === 'string' ? e : 'Something went wrong in the app.'); }
+      }
+      if (on && c.function.name === 'search_web' && S.key && typeof x?.query === 'string' && x.query.trim()) return find(x.query.trim());
+      if (on && c.function.name === 'open_website') return visit(x?.url, x?.design === true);
       return 'There is no such tool, or something is missing in the request.';
     }));
     got.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text || results[i] }));
     const shots = results.filter(x => x.shot); if (shots.length) messages.push({ role: 'user', content: shots.flatMap(pictureOf) });
+    const made = results.filter(x => x.drawn); if (made.length) messages.push({ role: 'user', content: made.flatMap(x => [{ type: 'text', text: 'The picture made by the draw_picture tool:' }, { type: 'image_url', image_url: { url: x.drawn } }]) });
     if (guarded) setSystem();
   }
+}
+
+async function drawBlock(c, msg, b, pics, r) {
+  try { await drawPicture(msg, { language: art.drawsIn(b), code: b.text, title: c.title }, pics, r); msg.err = ''; }
+  catch (e) { if (r.ctl.signal.aborted) throw e; if (typeof e !== 'string' && !e?.shown) console.error(e); msg.err = e?.shown || 'The code for this picture did not work' + (typeof e === 'string' ? ': ' + e.trim().split('\n').at(-1).slice(0, 300) : '.'); }
+}
+
+// The "Draw it" button on code that makes a picture.
+async function sketchNow(m, b) {
+  const c = chat, ctl = new AbortController(), live = new Map([[m, '']]), r = { ctl, get note() { return live.get(m); }, set note(t) { live.set(m, t); } }; run = { chat: c, ctl, live }; m.err = ''; draw();
+  try { await drawBlock(c, m, b, filesIn(c.msgs.slice(0, c.msgs.indexOf(m))).filter(f => f.kind === 'image').slice(-4), r); } catch {}
+  run = null; if (chats.includes(c)) save(c); draw();
 }
 
 // Sends the chat to every chosen model at the same time.
@@ -535,7 +588,7 @@ async function ask() {
   if (msg.err || !chats.includes(c)) return;
   // Code that makes a web page opens full screen by itself.
   const page = pagesOf(msg).at(-1);
-  if (page && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
+  if (page && !msg.files && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
   if (last?.content) learn(c, msg, models[msg.n || 0]).catch(() => {});
 }
 // Puts another model's answer in the chat in place of the one on screen.
@@ -564,6 +617,11 @@ async function answer(c, msg, model, history, last, r) {
       done = await converse({ p, model: model.id, a, msg, r, history, last: msg.n ? { ...last, deep: false } : last, fmt, draws, picture });
     }
     for (const u of pics) await addPicture(msg, u);
+    // Some models answer with the code for a picture instead of drawing it. Then the app draws it.
+    if (done && !msg.files && !msg.err && !draws && !fmt && art.wanted(last?.content || '')) {
+      const b = blocksOf(msg).findLast(art.drawsIn);
+      if (b) await drawBlock(c, msg, b, filesIn(history).filter(f => f.kind === 'image').slice(-4), r);
+    }
     if (!done) msg.err = 'The connection dropped before the reply finished.';
     else if (!msg.content && !msg.files && !msg.err) msg.err = 'The model sent back an empty reply.';
     if (fmt && msg.content && !msg.err) msg.doc = { fmt, title: docs.titleOf(msg.content, c.title) };
@@ -627,7 +685,7 @@ async function convert(fmt, list) {
 async function submit() {
   const t = $('box').value.trim(); if ((!t && !tray.length) || run || submit.busy) return;
   const conv = t.length < 120 && t.match(CONVERT), prev = chat.msgs.findLast(m => m.role === 'assistant' && m.content);
-  const local = conv && (tray.length ? tray.every(f => f.kind !== 'video') : prev);
+  const local = conv && (tray.length ? tray.every(f => !/^(video|frames)$/.test(f.kind)) : prev);
   if (!local) { submit.busy = true; try { if (!await check()) return; } finally { submit.busy = false; } }
   const list = tray; tray = [];
   if (!chat.title) chat.title = (t || list[0].name).replace(/\s+/g, ' ').slice(0, 60);
@@ -670,10 +728,11 @@ $('log').onclick = e => {
   else if (a === 'alt') { const next = replies(m).find(x => x.n === n); if (next && next !== m) { open(chat, i, next); if (!run && chats.includes(chat)) save(); drawMsg(next); $('log').querySelector(`[data-i="${i}"] [data-a=alt][data-n="${n}"]`)?.focus(); } }
   else if (a === 'export') menu(b, ['pdf', 'word'].map(fmt => ['doc', 'Save as ' + (fmt === 'pdf' ? 'PDF' : 'Word'), () => { m.doc = { ...m.doc, fmt, title: m.doc?.title || docs.titleOf(m.content, chat.title) }; if (chats.includes(chat)) save(); drawMsg(m); openView(docOf(m)); }]));
   else if (run) return;
+  else if (a === 'sketch') sketchNow(m, blocksOf(m)[n]);
   else if (a === 'retry') {
     const old = m.role === 'assistant' ? [chat.msgs.pop()] : []; if (old.length) sweep(old);
     const u = chat.msgs.at(-1), conv = u?.content.length < 120 && u?.content.match(CONVERT), prev = chat.msgs.findLast(m => m.role === 'assistant' && m.content);
-    if (conv && (u.files ? u.files.every(f => f.kind !== 'video') : prev)) convert(fmtOf(conv[1]), u.files || []); else ask();
+    if (conv && (u.files ? u.files.every(f => !/^(video|frames)$/.test(f.kind)) : prev)) convert(fmtOf(conv[1]), u.files || []); else ask();
   } else if (a === 'edit') {
     const cut = chat.msgs.slice(i); $('box').value = m.content; deep = !!m.deep; const old = tray; tray = m.files || []; chat.msgs.length = i;
     if (chat.read > i) chat.read = i;
@@ -691,7 +750,7 @@ function openView(v) {
   const page = v.kind === 'page';
   $('viewTitle').textContent = v.file?.name || v.title;
   $('viewSub').textContent = v.file ? `${kindName(v.file)} · ${size(v.file.size)}` : page ? 'Preview' : FMT[v.fmt][0];
-  $('viewSeg').hidden = $('viewSize').hidden = $('viewAgain').hidden = !page;
+  $('viewSize').hidden = $('viewAgain').hidden = !page; $('viewSeg').hidden = !page && !v.file?.code; $('viewSave').hidden = v.file?.kind === 'frames';
   $('viewCopy').hidden = !(page || v.kind === 'doc' || ['text', 'word', 'pdf'].includes(v.file?.kind));
   show($('view')); drawView();
 }
@@ -700,8 +759,8 @@ async function drawView() {
   const v = view, stage = $('stage'); clearView();
   for (const b of $('viewSeg').children) b.setAttribute('aria-pressed', b.dataset.v === v.tab);
   const fail = t => { if (view === v) stage.innerHTML = `<p class="none">${esc(t)}</p>`; }, el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+  if (v.tab === 'code') { const pre = el('pre'), c = el('code'); c.textContent = v.code || v.file.code; pre.append(c); return stage.append(pre); }
   if (v.kind === 'page') {
-    if (v.tab === 'code') { const pre = el('pre'), c = el('code'); c.textContent = v.code; pre.append(c); return stage.append(pre); }
     frame = el('iframe'); frame.title = v.title; frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock'); frame.allow = 'fullscreen';
     frame.classList.toggle('phone', $('viewSize').getAttribute('aria-pressed') === 'true'); frame.src = '/preview'; frame.sent = false;
     return stage.append(frame);
@@ -713,6 +772,7 @@ async function drawView() {
     if (v.kind === 'doc') { if (v.fmt === 'word') paper(v.md); else { if (!docs.pdfCanWrite(v.md)) toast('This has letters the PDF font does not include. Download it as Word instead.'); v.blob ??= await docs.makePdf(v.md, v.title); if (view === v) await pdf(v.blob); } }
     else if (f.kind === 'image') { const i = el('img'); i.src = await files.url(f); i.alt = f.name; if (view === v) stage.replaceChildren(i); }
     else if (f.kind === 'video') { const i = el('video'); i.src = await files.url(f); i.controls = i.playsInline = true; if (view === v) { stage.replaceChildren(i); i.play().catch(() => {}); } }
+    else if (f.kind === 'frames') { const x = JSON.parse(await (await files.get(f)).text()), d = el('div', 'sheets'); d.append(...x.sheets.map((s, n) => { const i = el('img'); i.src = s; i.alt = `Still frames, part ${n + 1}`; return i; })); if (view === v) stage.replaceChildren(d); }
     else if (f.kind === 'pdf') await pdf(await files.get(f));
     else { const t = await docs.textOf(await files.get(f), f.kind); if (view !== v) return; if (f.kind === 'word' || /\.(md|markdown)$/i.test(f.name)) paper(t); else { const p = el('pre'); p.textContent = t; stage.replaceChildren(p); } }
   } catch (e) { console.error(e); fail(e?.error || 'This could not be opened here. You can still try to download it.'); }
@@ -745,7 +805,7 @@ $('viewSave').onclick = () => {
 let shelf = [];
 $('libBtn').onclick = () => {
   nav(false);
-  shelf = chats.flatMap(c => c.msgs.flatMap(replies).flatMap(m => [...pagesOf(m).map(b => ({ c, icon: 'web', title: pageName(b), sub: 'Web page', open: () => openPage(m, b) })), ...(m.doc ? [{ c, icon: 'doc', title: m.doc.title, sub: FMT[m.doc.fmt][0], open: () => openView(docOf(m)) }] : []), ...(m.files || []).map(f => ({ c, f, icon: f.kind === 'image' ? 'pic' : f.kind === 'video' ? 'vid' : 'doc', title: f.name, sub: kindName(f), open: () => openView({ kind: 'file', file: f }) }))]).reverse());
+  shelf = chats.flatMap(c => c.msgs.flatMap(replies).flatMap(m => [...pagesOf(m).map(b => ({ c, icon: 'web', title: pageName(b), sub: 'Web page', open: () => openPage(m, b) })), ...(m.doc ? [{ c, icon: 'doc', title: m.doc.title, sub: FMT[m.doc.fmt][0], open: () => openView(docOf(m)) }] : []), ...(m.files || []).map(f => ({ c, f, icon: f.kind === 'image' ? 'pic' : /^(video|frames)$/.test(f.kind) ? 'vid' : 'doc', title: f.name, sub: kindName(f), open: () => openView({ kind: 'file', file: f }) }))]).reverse());
   $('libList').innerHTML = shelf.map((x, i) => artHTML(`data-i="${i}"`, x.icon, x.title, `${x.sub} · ${x.c.title}`)).join('') || '<p class="none">Web pages, documents, pictures and files from your chats will show up here.</p>';
   show($('lib'));
   shelf.slice(0, 60).forEach((x, i) => { if (x.f?.kind === 'image') files.url(x.f).then(u => { const im = new Image; im.src = u; im.alt = ''; $('libList').children[i]?.querySelector('i').replaceChildren(im); }, () => {}); });
