@@ -351,12 +351,16 @@ async function ask() {
   if (run) return;
   const models = chosen(), p = svc();
   if (!models.length) { pending = true; return openSettings('keys', p); }
-  const c = chat, history = c.msgs.slice(), last = history.at(-1), ctl = new AbortController();
-  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', ...(models.length > 1 ? { n, by: shortName(m.name) } : {}) }));
+  const c = chat, history = c.msgs.slice(), last = history.findLast(m => m.role === 'user'), ctl = new AbortController();
+  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', ...(models.length > 1 ? { n, by: shortName(m.name).replace(' (automatic)', '') } : {}) }));
   if (msgs.length > 1) msgs[0].others = msgs.slice(1);
   run = { chat: c, ctl, live: new Map(msgs.map(m => [m, ''])) };
   c.msgs.push(msgs[0]); draw();
-  await Promise.all(msgs.map(async (msg, i) => { await answer(c, msg, models[i], history, last, run); run.live.delete(msg); drawLive(); }));
+  const live = run.live;
+  await Promise.all(msgs.map(async (msg, i) => {
+    const r = { ctl, get note() { return live.get(msg); }, set note(t) { live.set(msg, t); } };
+    await answer(c, msg, models[i], history, last, r); live.delete(msg); drawLive();
+  }));
   run = null;
   // If the answer on screen failed, open one that worked.
   if (c.msgs.at(-1).err && !c.msgs.at(-1).content) { const good = msgs.find(m => !m.err); if (good) open(c, c.msgs.length - 1, good); }
@@ -384,7 +388,7 @@ async function answer(c, msg, model, history, last, r) {
   try {
     const a = await abilities(model), draws = a.makes.includes('image'), fmt = draws ? '' : wantsDoc(last?.content || '');
     if (draws && !a.makes.includes('text')) { // models that only make pictures have their own address
-      r.live.set(msg, 'Making your picture'); drawLive();
+      r.note = 'Making your picture'; drawLive();
       const from = [...(last?.files || []).filter(f => f.kind === 'image')]; if (!from.length) from.push(...filesIn(history).filter(f => f.kind === 'image').slice(-1));
       const refs = a.sees.includes('image') ? await Promise.all(from.slice(0, 4).map(async f => ({ type: 'image_url', image_url: { url: await files.dataUrl(await files.get(f)) } }))) : [];
       const j = await (await call(p, 'images', { signal: r.ctl.signal, body: { model: model.id, prompt: last?.content || 'Improve this picture', response_format: 'b64_json', ...(refs.length ? { input_references: refs } : {}) } })).json();
