@@ -5,8 +5,8 @@
 <title>Olad</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="referrer" content="no-referrer">
-<!-- The page may only talk to OpenRouter. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https://openrouter.ai; base-uri 'none'; form-action 'none'">
+<!-- The page may only talk to OpenRouter and to its own account server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://openrouter.ai; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%232440e8'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
 <style>
 :root{color-scheme:light dark;
@@ -69,6 +69,20 @@ dialog input[type=text],dialog input[type=password],dialog input[type=search]{wi
 #models small{display:block;color:var(--soft);overflow-wrap:anywhere}
 .chk{display:flex;align-items:center;gap:10px;min-height:44px}.chk input{width:20px;height:20px}
 #shade{display:none}
+body:not(.in)>aside,body:not(.in)>main,.in>#auth{display:none}
+#auth{flex:1;overflow-y:auto;display:flex;padding:24px 20px}
+#auth form{width:100%;max-width:400px;margin:auto}
+#auth .brand{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:0 0 28px}
+#auth h1{font-size:clamp(30px,8vw,40px);line-height:1.1;letter-spacing:-.03em;margin:0 0 10px;text-wrap:balance}
+#auth p{margin:0 0 20px;color:var(--soft)}
+#auth label{display:block;font-weight:600;margin:0 0 6px}
+#auth input{width:100%;height:50px;padding:0 14px;margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:var(--fill)}
+#auth input[readonly]{color:var(--soft)}
+#auth .err{color:var(--bad);margin:0 0 16px}
+#auth .solid{width:100%;height:50px}
+#auth .alt{display:block;margin:8px auto 0;color:var(--brand)}
+#who{color:var(--soft);font-size:14px;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+aside>.foot{display:flex;flex-direction:column}
 @media(max-width:760px){
 #menu{display:block}
 aside{position:fixed;inset:0 auto 0 0;width:min(310px,86vw);z-index:2;visibility:hidden;transform:translateX(-100%);transition:transform .18s,visibility .18s}
@@ -78,11 +92,32 @@ aside{position:fixed;inset:0 auto 0 0;width:min(310px,86vw);z-index:2;visibility
 </style>
 </head>
 <body>
+<div id="auth">
+  <form id="authForm" novalidate hidden>
+    <div class="brand">Olad</div>
+    <h1 id="authTitle"></h1>
+    <p id="authText"></p>
+    <label for="email">Email</label>
+    <input id="email" type="email" name="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="name@example.com" maxlength="254" aria-describedby="authErr">
+    <div id="passRow" hidden>
+      <label for="pass">Password</label>
+      <input id="pass" type="password" name="password" maxlength="200" aria-describedby="authErr">
+    </div>
+    <p class="err" id="authErr" role="alert" hidden></p>
+    <button class="solid" id="authOk"></button>
+    <button type="button" class="alt" id="authBack" hidden>Use a different email</button>
+  </form>
+  <noscript>Olad needs JavaScript to run.</noscript>
+</div>
 <aside id="side" aria-label="Chats">
   <h1>Olad</h1>
   <button id="new" class="solid">New chat</button>
   <ul id="chats"></ul>
-  <button id="keyBtn">OpenRouter key</button>
+  <div class="foot">
+    <button id="keyBtn">OpenRouter key</button>
+    <button id="outBtn">Log out</button>
+    <div id="who"></div>
+  </div>
 </aside>
 <div id="shade"></div>
 <main>
@@ -124,13 +159,15 @@ aside{position:fixed;inset:0 auto 0 0;width:min(310px,86vw);z-index:2;visibility
 {
 const API='https://openrouter.ai/api/v1', $=id=>document.getElementById(id);
 const ICON={send:'<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',stop:'<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor"/></svg>',del:'<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>'};
+let user=null;
+// Each account has its own key, model and chats in this browser.
+const at=k=>'olad.'+user.id+'.'+k;
 const store={
-  get(k,d){try{return JSON.parse(localStorage.getItem('olad.'+k))??d}catch{return d}},
-  set(k,v){try{localStorage.setItem('olad.'+k,JSON.stringify(v));return true}catch{return false}},
-  del(k){try{localStorage.removeItem('olad.'+k)}catch{}}
+  get(k,d){try{return JSON.parse(localStorage.getItem(at(k)))??d}catch{return d}},
+  set(k,v){try{localStorage.setItem(at(k),JSON.stringify(v));return true}catch{return false}},
+  del(k){try{localStorage.removeItem(at(k))}catch{}}
 };
-let key=store.get('key',''), model=store.get('model',{id:'openrouter/free',name:'Free models (automatic)'});
-let chats=store.get('chats',[]), chat=null, run=null, list=null, pending=false;
+let key='', model={id:'openrouter/free',name:'Free models (automatic)'}, chats=[], chat=null, run=null, list=null, pending=false;
 const blank=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',msgs:[]});
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 
@@ -326,8 +363,73 @@ $('model').onclick=async()=>{
 $('find').oninput=$('free').onchange=drawModels;$('modNo').onclick=()=>$('modDlg').close();
 $('models').onclick=e=>{const b=e.target.closest('button');if(!b)return;model={id:b.dataset.id,name:b.dataset.name};store.set('model',model);$('modDlg').close();drawSide()};
 
-chat=chats[0]||blank();draw();
-if(!key)openKey();
+/* Accounts: ask for the email first, then sign up or log in. */
+let step='email';
+async function api(path,body){
+  let r,j;
+  try{r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});j=await r.json()}
+  catch{throw{error:'Could not reach Olad. Check your internet connection and try again.'}}
+  if(!r.ok)throw j;
+  return j;
+}
+const STEPS={
+  email:['Welcome to Olad','Enter your email to log in or get an account.','Continue'],
+  login:['Log in to your email','Welcome back. Enter your password.','Log in'],
+  signup:['Create your account','Choose a password with at least 8 characters.','Create account'],
+  offline:['Olad is not loading','','Try again']
+};
+function showAuth(to,err=''){
+  step=to;const[t,p,b]=STEPS[to],pw=to==='login'||to==='signup';
+  $('authTitle').textContent=t;$('authText').textContent=p;$('authOk').textContent=b;
+  $('email').readOnly=pw;$('email').hidden=document.querySelector('label[for=email]').hidden=to==='offline';
+  $('passRow').hidden=$('authBack').hidden=!pw;$('pass').value='';
+  $('pass').autocomplete=to==='signup'?'new-password':'current-password';
+  authErr(err);$('authForm').hidden=false;
+  if(to!=='offline')$(pw?'pass':'email').focus();
+}
+function authErr(t){$('authErr').textContent=t;$('authErr').hidden=!t}
+$('authBack').onclick=()=>showAuth('email');
+$('authForm').onsubmit=async e=>{
+  e.preventDefault();if($('authOk').disabled)return;
+  if(step==='offline')return boot();
+  const email=$('email').value.trim(),password=$('pass').value;authErr('');
+  if(step!=='email'&&!password)return authErr('Enter your password.');
+  if(step==='signup'&&password.length<8)return authErr('Use at least 8 characters.');
+  $('authOk').disabled=true;
+  try{
+    if(step==='email')showAuth((await api('check',{email})).exists?'login':'signup');
+    else{const u=(await api(step,{email,password})).user;signal();start(u)}
+  }catch(x){
+    if(x.code==='exists')showAuth('login',x.error);
+    else if(x.code==='unknown')showAuth('signup',x.error);
+    else{authErr(x.error||'Something went wrong. Try again.');if(x.code==='wrong')$('pass').select()}
+  }finally{$('authOk').disabled=false}
+};
+$('outBtn').onclick=async()=>{
+  $('outBtn').disabled=true;
+  try{await api('logout',{});signal();location.reload()}
+  catch(x){$('outBtn').disabled=false;nav(false);toast='You are still logged in. '+(x.error||'Try again.');draw();toast=''}
+};
+// Other open tabs follow a login or a logout.
+const signal=()=>{try{localStorage.setItem('olad.changed',Date.now())}catch{}};
+addEventListener('storage',e=>{if(e.key==='olad.changed')location.reload()});
+function start(u){
+  user=u;
+  // Chats and the key saved before accounts existed go to the first account used in this browser.
+  try{for(const k of['key','model','chats']){const v=localStorage.getItem('olad.'+k);if(v!==null){if(localStorage.getItem(at(k))===null)localStorage.setItem(at(k),v);localStorage.removeItem('olad.'+k)}}}catch{}
+  key=store.get('key','');model=store.get('model',model);chats=store.get('chats',[]);
+  $('who').textContent=user.email;$('pass').value='';
+  document.body.classList.add('in');
+  chat=chats[0]||blank();draw();
+  if(!key)openKey();
+}
+async function boot(){
+  $('authOk').disabled=true;
+  try{const u=(await api('me')).user;u?start(u):showAuth('email')}
+  catch(x){showAuth('offline',x.error||'Something went wrong. Try again.')}
+  finally{$('authOk').disabled=false}
+}
+boot();
 }
 </script>
 </body>

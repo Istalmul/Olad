@@ -1,8 +1,14 @@
 {
-  // Cloudflare serves the files in "public". There is no build step.
+  // Cloudflare serves the files in "public" and runs src/index.js for /api/. There is no build step.
   "name": "olad",
+  "main": "src/index.js",
   "compatibility_date": "2026-12-17",
   "assets": {
     "directory": "./public"
-  }
+  },
+  // The accounts live in this Durable Object. Cloudflare creates it on the first deploy.
+  "durable_objects": {
+    "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }]
 }
