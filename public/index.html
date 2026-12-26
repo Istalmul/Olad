@@ -61,7 +61,7 @@
       <textarea id="box" rows="1" placeholder="Message Olad" aria-label="Message"></textarea>
       <div class="tools">
         <button type="button" id="plus" class="icon" aria-label="Add pictures, videos or files"></button>
-        <span class="gap"></span>
+        <span class="gap"><button type="button" id="teamBtn" hidden></button></span>
         <button id="send" class="solid" aria-label="Send"></button>
       </div>
     </div>
@@ -110,7 +110,7 @@
     <button id="mClear" class="bad">Forget everything</button>
   </section>
   <section role="tabpanel" id="p-keys" aria-labelledby="t-keys">
-    <p>Add a key from any of these services, and its models join the model list. Keys are saved encrypted in your account.</p>
+    <p>Add as many keys as you like. They all stay active, and adding one never replaces another. Keys are saved encrypted in your account.</p>
     <form id="kAdd">
       <label for="kSvc">Service</label>
       <select id="kSvc"></select>
@@ -120,6 +120,7 @@
       <p class="err" id="kErr" role="alert" hidden></p>
       <button class="solid" id="kOk">Add key</button>
     </form>
+    <h3 id="kHave">Your keys</h3>
     <ul id="kList" class="rows"></ul>
   </section>
   <section role="tabpanel" id="p-acc" aria-labelledby="t-acc">
@@ -134,8 +135,11 @@
   <div class="chips" id="need" role="group" aria-label="Show only models that">
     <button data-n="free">Free</button><button data-n="image">See pictures</button><button data-n="video">Watch videos</button><button data-n="draw">Make pictures</button>
   </div>
+  <label class="switch"><input type="checkbox" id="several" role="switch"><span><b>Use several models at once</b><small>Up to 3 models answer every message, from any of your keys. Each answer is charged separately, so 3 models cost about 3 times as much.</small></span></label>
+  <ul id="chosen" class="rows" hidden></ul>
   <div id="models"></div>
   <button id="modKeys" class="line">Add another API key</button>
+  <button id="modDone" class="solid" hidden></button>
 </dialog>
 
 <dialog id="getDlg" class="page" aria-labelledby="getTitle">
