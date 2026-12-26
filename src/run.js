@@ -17,7 +17,7 @@ export class Run {
   async start(key, job) {
     if (this.live || this.over || await this.storage.get('end') || await this.storage.get('live')) return this.watch(key);
     const p = job?.p, keys = job?.keys;
-    if (!Object.hasOwn(SERVICES, p) || !keys || !Object.values(keys).every(l => Array.isArray(l) && l.length < 20 && l.every(goodKey)) || typeof job.model !== 'string') return null;
+    if (!Object.hasOwn(SERVICES, p) || !keys || !Object.values(keys).every(l => Array.isArray(l) && l.length < 20 && l.every(goodKey)) || typeof job.model !== 'string' || ![...(job.next || []), ...(job.state?.next || []), job.state?.use || job].every(m => Object.hasOwn(SERVICES, m?.p))) return null;
     if (this.live) return this.watch(key); // the same request came twice at the same moment
     this.live = true; this.key = key; this.ctl = new AbortController; this.text = ''; this.pics = []; this.was = { c: '', t: '', m: '' };
     this.msg = { ...job.msg, content: job.msg?.content || '' };

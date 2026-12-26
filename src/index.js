@@ -7,6 +7,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 import * as web from './web.js';
 import { read } from '../public/web.js';
 import { Run } from './run.js';
+import { picks } from './picks.js';
 import { SERVICES, goodKey, send } from './services.js';
 import { seal, unseal } from './seal.js';
 
@@ -162,6 +163,7 @@ export class Accounts extends DurableObject {
     return r || fail('lost');
   }
   alarm() { return this.run.alarm(); }
+  picks() { return this.sorting ??= picks(this.ctx.storage).finally(() => { this.sorting = null; }); }
   // Reads one website for a reply. This is an object of its own, so that big pages do not slow the reply down.
   async readSite(url, options, site) {
     const open = async r => { if (!r.ok) throw (await r.json().catch(() => null))?.error || 'The website could not be opened.'; return r; };
@@ -256,6 +258,7 @@ export default {
       if (token) await db.logout(token);
       return json({}, 200, cookie('', 0));
     }
+    if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat)$/);
     if (relayed) return token && await db.me(token) ? relay(req, relayed[1], relayed[2]) : fail('session');
     if (path === '/api/web/get' || path === '/api/web/shot') {

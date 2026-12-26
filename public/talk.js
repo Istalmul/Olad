@@ -53,10 +53,10 @@ const CONTINUE = 'Your reply was cut off. Go on from exactly where it stopped. D
 
 // Sends one request and reads the reply as it is written. Text goes into msg; requests for tools are returned.
 // Throws { again: true } when the service stopped by itself, so that trying again makes sense.
-async function listen(p, body, msg, io, state, patience) {
+async function listen(p, body, msg, io, state, first, patience) {
   const ctl = new AbortController(), stop = () => ctl.abort(io.signal.reason), head = msg.content; io.signal.throwIfAborted(); io.signal.addEventListener('abort', stop);
-  let timer; const wait = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), patience); }; wait();
-  try { return await hear(p, body, msg, io, state, ctl.signal, head, wait); }
+  let timer; const wait = ms => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), ms); }; wait(first);
+  try { return await hear(p, body, msg, io, state, ctl.signal, head, () => wait(patience)); }
   catch (e) { if (io.signal.aborted || e?.shown) throw e; throw { again: true, shown: ctl.signal.aborted ? 'The model stopped answering.' : 'The connection to the model dropped.' }; }
   finally { clearTimeout(timer); io.signal.removeEventListener('abort', stop); ctl.abort(); }
 }
@@ -126,6 +126,7 @@ export const SPENT = 'The limit for this reply is reached. Answer now with what 
      able, on, research         may use tools, may use the web, is deep research
      canSearch, cheap           has an OpenRouter key, and the model to search with
      quick                      asks a model that thinks first to think less
+     next                       models that take over, in order, when one fails: [{ p, model, quick }]
      words, texts, links        the user's message, and what decides which addresses may be opened
      pageTools                  tools that only the page can run
      base, state                how many of the messages are the chat itself, and where an earlier part of this reply got to
@@ -133,17 +134,19 @@ export const SPENT = 'The limit for this reply is reached. Answer now with what 
    msg: the reply, filled in here. io: call, read (a website), picture, note, change and signal.
    Returns { done: true }, or what the page has to do before the reply can go on: { calls, messages, after, state }, or { frames }. */
 export async function talk(job, msg, io) {
-  const { p, sys, messages } = job, { signal } = io;
+  const { sys, messages } = job, { signal } = io;
   if (job.image) {
     io.note('Making your picture');
-    const j = await (await io.call(p, 'images', { signal, body: job.image })).json();
+    const j = await (await io.call(job.p, 'images', { signal, body: job.image })).json();
     for (const d of j.data || []) io.picture(d.b64_json ? `data:${d.media_type || 'image/png'};base64,${d.b64_json}` : d.url);
     msg.model = job.model; return { done: true };
   }
-  const lim = web.LIMITS[job.research ? 'deep' : 'on'], state = job.state || { round: 0, search: 0, open: 0, guarded: false, cost: 0 }, body = { model: job.model, stream: true };
+  const lim = web.LIMITS[job.research ? 'deep' : 'on'], state = job.state || { round: 0, search: 0, open: 0, guarded: false, cost: 0 }, body = { stream: true };
+  // The model at work, and those that can take over.
+  let { p } = job, next = state.next || job.next || [];
+  const use = m => { p = m.p; body.model = m.model; if (m.quick) body.reasoning = { effort: 'low' }; else delete body.reasoning; }; use(state.use || job);
   let able = job.able;
   if (job.draws) body.modalities = ['image', 'text'];
-  if (job.quick) body.reasoning = { effort: 'low' };
   const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
   const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
   const step = (s, note) => { w.steps.push(s); io.note(note); return s; };
@@ -185,27 +188,29 @@ export async function talk(job, msg, io) {
     m.content = parts.every(x => x.type === 'text') ? parts.map(x => x.text).join('\n') : parts;
   }
   // One request, and more of them when the model stops too early. What it wrote stays, and the next one goes on from there.
-  // A free model that fails is replaced by another free one. A paid model is never replaced, because that changes the price.
   async function ask(from) {
     const base = body.messages; let fails = 0, cuts = 0;
     for (;;) {
       const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
       body.messages = said ? [...base, { role: 'assistant', content: said }, { role: 'user', content: CONTINUE }] : base;
       try {
-        const got = await listen(p, body, msg, io, state, free ? 60e3 : 240e3);
+        const got = await listen(p, body, msg, io, state, next.length ? 30e3 : free ? 60e3 : 240e3, free ? 60e3 : 240e3);
         if (!got.cut) return got;
         if (msg.content.length - from - said.length < 200 || ++cuts > 3) { msg.err = 'The reply was cut off at the model’s length limit. Ask it to go on, or pick a model that can write longer replies.'; return got; }
         io.note('Writing the rest');
       } catch (e) {
-        if (signal.aborted || !(e?.again || (free && e?.status === 429))) throw e;
+        // The free models of one key share a limit for the day, so another one would not help.
+        const spent = e?.status === 429 && free && /per[- ]day|daily/i.test(e.shown || ''), other = next.find(m => !spent || !/(^openrouter\/free|:free)$/.test(m.model));
+        if (spent && !other) throw { shown: `Your free messages at OpenRouter are used up for today. Try again tomorrow, or choose a paid model. (${e.shown})` };
+        if (signal.aborted || !e?.shown || !(other || (!spent && (e.again || (free && e.status === 429))))) throw e;
         msg.think = think; // thoughts that led nowhere
-        if (++fails > 2) {
-          const kept = msg.content.length > from ? ' What was written so far is kept.' : '';
-          throw { shown: `The model stopped ${fails} times before it finished.${kept} ` + (free ? 'Free models often stop in the middle of big jobs, such as a whole website. A stronger model can finish it: tap the model name at the top to choose one.' : 'Try again, or pick another model.') + ` (${e.shown})` };
-        }
-        if (free) { body.model = 'openrouter/free'; delete body.reasoning; }
-        io.note(free ? 'That free model stopped. Trying another one' : 'The model stopped. Trying again');
-        await new Promise(ok => setTimeout(ok, 1000 * fails));
+        const kept = msg.content.length > from;
+        if (other ? ++fails > 5 : ++fails > 2) throw { shown: `The model stopped ${fails} times before it finished.${kept ? ' What was written so far is kept.' : ''} ` + (free ? 'Free models often stop in the middle of big jobs, such as a whole website. A stronger model can finish it: tap the model name at the top to choose one, or to let Automatic use paid models.' : 'Try again, or pick another model.') + ` (${e.shown})` };
+        if (other) {
+          if (kept && msg.content.length - from > said.length) msg.before = [...(msg.before || []), msg.model || body.model];
+          next = next.slice(next.indexOf(other) + 1); use(other); if (!w.steps.length) io.note('Trying another model');
+        } else { io.note('The model stopped. Trying again'); await new Promise(ok => setTimeout(ok, 1000 * fails)); }
+        state.use = { p, model: body.model, quick: !!body.reasoning }; state.next = next;
       }
     }
   }
