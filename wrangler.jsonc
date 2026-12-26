@@ -10,5 +10,11 @@
   "durable_objects": {
     "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }],
+  // Test copies of pull requests get their own empty Accounts, never the live ones.
+  "previews": {
+    "durable_objects": {
+      "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
+    }
+  }
 }
