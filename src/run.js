@@ -1,0 +1,91 @@
+// Writes one reply on the server, so that it goes on when the page is closed. Each reply has a Durable Object of its own.
+// The user's API keys come with the request and stay in memory only. The finished reply waits here for the page,
+// encrypted with a key that only the user's login can open, and is deleted once the page has saved it to the chat.
+import { talk, caller } from '../public/talk.js';
+import { SERVICES, goodKey, send } from './services.js';
+import { seal, unseal } from './seal.js';
+
+const BEAT = 25e3, PING = 15e3, KEEP = 14 * 86400e3, PART = 1.5e6;
+const line = x => new TextEncoder().encode((x ? JSON.stringify(x) : '') + '\n');
+const HEADERS = { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Content-Type-Options': 'nosniff' };
+
+export class Run {
+  // "read" opens a website: (url, options) => what web.read() gives, or { error }.
+  constructor(storage, read) { this.storage = storage; this.read = read; this.pages = new Set; this.live = false; this.over = false; }
+
+  // Asking twice for the same reply gives the one that is already there, so a page that lost its connection can simply ask again.
+  async start(key, job) {
+    if (this.live || this.over || await this.storage.get('end') || await this.storage.get('live')) return this.watch(key);
+    const p = job?.p, keys = job?.keys;
+    if (!Object.hasOwn(SERVICES, p) || !keys || !Object.values(keys).every(l => Array.isArray(l) && l.length < 20 && l.every(goodKey)) || typeof job.model !== 'string') return null;
+    if (this.live) return this.watch(key); // the same request came twice at the same moment
+    this.live = true; this.key = key; this.ctl = new AbortController; this.text = ''; this.pics = []; this.was = { c: '', t: '', m: '' };
+    this.msg = { ...job.msg, content: job.msg?.content || '' };
+    // The alarm keeps this object awake while the reply is written, and tells afterwards if it was cut off.
+    this.storage.put('live', Date.now(), { allowUnconfirmed: true }); this.storage.setAlarm(Date.now() + BEAT, { allowUnconfirmed: true });
+    this.ping = setInterval(() => this.tell(null), PING);
+    this.work(job);
+    return this.watch(key);
+  }
+  async work(job) {
+    const { keys, ...ask } = job, signal = this.ctl.signal;
+    const call = caller((p, what, key, o) => send(p, what, key, { ...o, body: o.body && JSON.stringify(o.body) }), p => keys[p] || []);
+    let end;
+    try {
+      end = await talk(ask, this.msg, {
+        call, signal, change: () => this.change(), note: t => { this.text = t; this.change(); },
+        picture: u => { if (typeof u === 'string' && !this.pics.includes(u)) { this.pics.push(u); this.tell({ pic: u }); } },
+        read: async (url, o) => { const x = await this.read(url, o); signal.throwIfAborted(); if (x.error) throw x.error; return x; },
+      });
+    } catch (e) {
+      if (!e?.shown && !signal.aborted) console.error(e);
+      end = { error: e?.shown || 'The reply stopped because of a problem. Try again.' };
+    }
+    if (this.over) return;
+    this.flush();
+    try {
+      const { msg, pics } = this, all = Buffer.from(JSON.stringify({ msg, pics, end })), parts = Math.ceil(all.length / PART);
+      for (let i = 0; i < parts; i++) await this.storage.put('part' + i, new Uint8Array(seal(this.key, 'reply ' + i, all.subarray(i * PART, (i + 1) * PART))));
+      await this.storage.put('end', parts); await this.storage.delete('live'); await this.storage.setAlarm(Date.now() + KEEP);
+    } catch (e) { console.error(e); }
+    if (this.over) return;
+    this.tell({ end }); this.close();
+  }
+  close() { this.live = false; clearInterval(this.ping); clearTimeout(this.timer); for (const c of this.pages) try { c.close(); } catch {} this.pages.clear(); this.msg = this.pics = this.key = null; }
+
+  /* What the pages are told: first everything so far, then only what is new. */
+  tell(x) { const b = line(x); for (const c of this.pages) try { c.enqueue(b); } catch { this.pages.delete(c); } }
+  rest() { const { content, think, ...m } = this.msg; return { m, note: this.text }; }
+  change() { this.timer ??= setTimeout(() => this.flush(), 40); }
+  flush() {
+    clearTimeout(this.timer); this.timer = null; if (!this.msg) return;
+    const { content: c, think: t = '' } = this.msg, was = this.was, out = {}, m = JSON.stringify(this.rest());
+    if (c !== was.c) c.startsWith(was.c) ? out.c = c.slice(was.c.length) : out.content = c;
+    if (t !== was.t) t.startsWith(was.t) ? out.t = t.slice(was.t.length) : out.think = t;
+    if (m !== was.m) Object.assign(out, this.rest());
+    this.was = { c, t, m };
+    if (Object.keys(out).length) this.tell(out);
+  }
+  async watch(key) {
+    if (this.over) return null;
+    if (this.live) {
+      if (!this.key.equals(key)) return null;
+      this.flush(); let me;
+      const first = line({ content: this.msg.content, think: this.msg.think || '', ...this.rest(), pics: this.pics });
+      return new Response(new ReadableStream({ start: c => { c.enqueue(first); this.pages.add(me = c); }, cancel: () => { this.pages.delete(me); } }), { headers: HEADERS });
+    }
+    const parts = await this.storage.get('end');
+    if (!parts) return await this.storage.get('live') || await this.storage.get('cut') ? new Response(line({ end: { cut: true } }), { headers: HEADERS }) : null;
+    const all = [];
+    try { for (let i = 0; i < parts; i++) all.push(unseal(key, 'reply ' + i, await this.storage.get('part' + i))); } catch { return null; }
+    const { msg: { content, think = '', ...m }, pics, end } = JSON.parse(Buffer.concat(all).toString());
+    return new Response(Buffer.concat([line({ content, think, m, note: '', pics }), line({ end })]), { headers: HEADERS });
+  }
+  // Stops the reply if it is still being written, and forgets it.
+  async stop() { this.over = true; this.ctl?.abort(); this.close(); await this.storage.deleteAlarm(); await this.storage.deleteAll(); }
+  async alarm() {
+    if (this.live) return this.storage.setAlarm(Date.now() + BEAT);
+    if (await this.storage.get('live')) { await this.storage.put('cut', 1); await this.storage.delete('live'); return this.storage.setAlarm(Date.now() + KEEP); }
+    await this.storage.deleteAll();
+  }
+}
