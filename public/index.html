@@ -8,8 +8,10 @@
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0e101b">
 <!-- The page may only talk to OpenRouter and to its own account server, which passes calls on to other AI services. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; connect-src 'self' https://openrouter.ai blob: data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; manifest-src 'self'; connect-src 'self' https://openrouter.ai blob: data:; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%232a3fe0'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
 <link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
@@ -29,6 +31,7 @@
     <p class="err" id="authErr" role="alert" hidden></p>
     <button class="solid" id="authOk"></button>
     <button type="button" class="alt" id="authBack" hidden>Use a different email</button>
+    <button type="button" class="alt" data-get hidden></button>
   </form>
   <noscript>Olad needs JavaScript to run.</noscript>
 </div>
@@ -39,6 +42,7 @@
   <button id="libBtn" class="row"></button>
   <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats">
   <ul id="chats"></ul>
+  <button class="row" data-get hidden></button>
   <button id="setBtn" class="row foot"></button>
 </aside>
 <div id="shade"></div>
@@ -132,6 +136,14 @@
   </div>
   <div id="models"></div>
   <button id="modKeys" class="line">Add another API key</button>
+</dialog>
+
+<dialog id="getDlg" class="page" aria-labelledby="getTitle">
+  <header><h2 id="getTitle">Download Olad</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <p id="getText"></p>
+  <ol id="getSteps"></ol>
+  <button id="getLink" class="line">Copy link to Olad</button>
+  <p class="hint">Olad needs the internet to reply, also as an app.</p>
 </dialog>
 
 <dialog id="pop" aria-label="Options"></dialog>

@@ -631,6 +631,25 @@ $('need').onclick = e => { const b = e.target.closest('button'); if (b) { need =
 $('models').onclick = e => { const b = e.target.closest('button'); if (!b) return; change('model', { p: b.dataset.p, id: b.dataset.id, name: b.dataset.name }); $('modDlg').close(); drawSide(); check(); };
 $('modKeys').onclick = () => { $('modDlg').close(); openSettings('keys'); };
 
+/* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
+let installer = null;
+const asApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const getButtons = document.querySelectorAll('[data-get]');
+for (const b of getButtons) { b.innerHTML = ICON.save + 'Download the app'; b.hidden = asApp; b.onclick = getApp; }
+// Browsers that can install straight away hand over this event. It works once.
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
+addEventListener('appinstalled', () => { installer = null; for (const b of getButtons) b.hidden = true; if ($('getDlg').open) $('getDlg').close(); toast('Olad is installed. Open it from your apps.'); });
+function getApp() {
+  nav(false);
+  if (installer) { const e = installer; installer = null; e.prompt(); return; }
+  const ua = navigator.userAgent, apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const [text, steps] = apple ? ['Add Olad to your Home Screen from Safari.', ['Open this page in Safari.', 'Tap the Share button.', 'Tap <b>Add to Home Screen</b>, then <b>Add</b>.']]
+    : /Android/.test(ua) ? ['Install Olad from Chrome. If you already did, open it from your apps.', ['Open this page in Chrome.', 'Tap the three dots at the top right.', 'Tap <b>Install app</b> or <b>Add to Home screen</b>, then <b>Install</b>.']]
+    : ['Install Olad from Chrome or Edge. If you already did, open it from your apps.', ['Open this page in Chrome or Edge.', 'Click the install button at the right end of the address bar.', 'Click <b>Install</b>.']];
+  $('getText').textContent = text; $('getSteps').innerHTML = steps.map(s => `<li>${s}</li>`).join(''); show($('getDlg'));
+}
+$('getLink').onclick = () => copy(location.origin, $('getLink'));
+
 /* ---- Accounts: ask for the email first, then sign up or log in ---- */
 let step = 'email';
 async function api(path, body) {
