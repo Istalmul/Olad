@@ -1,5 +1,5 @@
 // Accounts for Olad: sign up, log in and log out with an email and a password.
-// Each account also keeps its OpenRouter key, model and chats, so they follow the user to every device.
+// Each account also keeps its API keys, model, instructions, memory, chats and files, so they follow the user to every device.
 // They are encrypted with a data key that is itself stored only locked: once with the user's password,
 // and once per login with that login's cookie. The database alone cannot open them.
 import { DurableObject } from 'cloudflare:workers';
@@ -7,6 +7,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync, 
 
 const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
 const SCRYPT = { N: 16384, r: 8, p: 5, maxmem: 64 << 20 };
+const MAX_PART = 1.6e6, MAX_PARTS = 20, MAX_FILES = 150e6, MAX_RELAY = 45e6;
 const MAX_ITEM = 1.8e6, MAX_USER = 30e6, MAX_ITEMS = 3000, MAX_REPLY = 4e6;
 const sha = s => createHash('sha256').update(s).digest('hex');
 // The first half of the result is stored to check the password; the second half unlocks the data key.
@@ -31,7 +32,8 @@ export class Accounts extends DurableObject {
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, created TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS tries(k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS items(user TEXT NOT NULL, id TEXT NOT NULL, t INTEGER NOT NULL, data BLOB, PRIMARY KEY(user, id));`);
+      CREATE TABLE IF NOT EXISTS items(user TEXT NOT NULL, id TEXT NOT NULL, t INTEGER NOT NULL, data BLOB, PRIMARY KEY(user, id));
+      CREATE TABLE IF NOT EXISTS files(id TEXT NOT NULL, part INTEGER NOT NULL, parts INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id, part));`);
     // Accounts made before data was kept here get their data key at the next login.
     if (!this.sql.exec('PRAGMA table_info(users)').toArray().some(c => c.name === 'dek')) {
       this.sql.exec('ALTER TABLE users ADD COLUMN dek BLOB; ALTER TABLE sessions ADD COLUMN dek BLOB; DELETE FROM sessions;');
@@ -128,6 +130,25 @@ export class Accounts extends DurableObject {
     this.sql.exec('INSERT INTO items VALUES(?,?,?,?) ON CONFLICT(user,id) DO UPDATE SET t=excluded.t, data=excluded.data', s.user, b.id, b.t, data);
     return { text: '{}' };
   }
+
+  // Files are too big for the shared object, so each user's files sit in an object of their own (same class,
+  // named after the user). The login is checked here, and the key it returns opens only that user's files.
+  fileKey(token, claimed) {
+    const s = this.session(token, claimed);
+    return s && { user: s.user, key: createHash('sha256').update('files').update(s.dek).digest() };
+  }
+  putPart(key, id, part, parts, data) {
+    const used = this.one('SELECT COALESCE(SUM(size),0) AS size FROM files WHERE NOT (id=? AND part=?)', id, part).size;
+    if (used + data.byteLength > MAX_FILES) return { error: 'files' };
+    this.sql.exec('INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)', id, part, parts, data.byteLength, seal(key, id + ' ' + part, data));
+    return {};
+  }
+  getPart(key, id, part) {
+    const f = this.one('SELECT parts, data FROM files WHERE id=? AND part=?', id, part);
+    return f ? { parts: f.parts, data: unseal(key, id + ' ' + part, f.data) } : { error: 'gone' };
+  }
+  dropFiles(ids) { for (const id of ids) this.sql.exec('DELETE FROM files WHERE id=?', id); }
+
   logout(token) { this.sql.exec('DELETE FROM sessions WHERE token=?', sha(token)); }
 }
 
@@ -141,6 +162,10 @@ const ERRORS = {
   session: [401, 'You are logged out. Log in again.'],
   big: [413, 'This chat is too long to save to your account. It stays in this browser only.'],
   full: [507, 'Your account is full, so new chats stay in this browser only. Delete some old chats.'],
+  files: [507, 'Your account has no room for more files, so this one stays in this browser only. Delete some old chats with files.'],
+  gone: [404, 'This file is no longer in your account.'],
+  heavy: [413, 'These files are too big to send together.'],
+  service: [502, 'Olad could not reach this AI service. Try again.'],
   request: [400, 'That request was not understood.'],
 };
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -154,6 +179,36 @@ const address = req => {
   if (b !== undefined) { const tail = b ? b.split(':') : []; while (head.length + tail.length < 8) head.push('0'); head.push(...tail); }
   return head.slice(0, 4).join(':');
 };
+
+// Other AI services a user can add a key for. Most of them refuse calls straight from a web page, so
+// the page sends those here and they are passed on. Nothing about the call is kept.
+const SERVICES = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+  google: 'https://generativelanguage.googleapis.com/v1beta/openai',
+  groq: 'https://api.groq.com/openai/v1',
+  mistral: 'https://api.mistral.ai/v1',
+  deepseek: 'https://api.deepseek.com',
+  xai: 'https://api.x.ai/v1',
+};
+async function relay(req, service, what) {
+  const key = req.headers.get('X-Service-Key') || '';
+  if (!Object.hasOwn(SERVICES, service) || !/^[\x21-\x7e]{8,400}$/.test(key)) return fail('request');
+  const headers = service === 'anthropic' && what === 'models'
+    ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + key };
+  let r;
+  try {
+    if (what === 'models') r = await fetch(SERVICES[service] + '/models' + (service === 'anthropic' ? '?limit=1000' : ''), { headers, redirect: 'manual' });
+    else {
+      if (+(req.headers.get('Content-Length') || 0) > MAX_RELAY) return fail('heavy');
+      const body = await req.arrayBuffer();
+      if (body.byteLength > MAX_RELAY) return fail('heavy');
+      r = await fetch(SERVICES[service] + '/chat/completions', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body, redirect: 'manual', signal: req.signal });
+    }
+  } catch { return fail('service'); }
+  // Marked, so the page can tell the service's own errors from Olad's.
+  return new Response(r.body, { status: r.status < 300 || r.status > 399 ? r.status : 502, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Service': service } });
+}
 
 export default {
   async fetch(req, env) {
@@ -170,6 +225,32 @@ export default {
     if (path === '/api/logout') {
       if (token) await db.logout(token);
       return json({}, 200, cookie('', 0));
+    }
+    const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat)$/);
+    if (relayed) return token && await db.me(token) ? relay(req, relayed[1], relayed[2]) : fail('session');
+    if (path.startsWith('/api/file/')) {
+      const q = url.searchParams, id = q.get('id') || '', part = +q.get('part'), parts = +q.get('parts');
+      const s = token && await db.fileKey(token, q.get('user'));
+      if (!s) return fail('session');
+      const box = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('files ' + s.user));
+      if (path === '/api/file/delete') {
+        const ids = id.split(',').filter(x => /^[\w-]{1,40}$/.test(x)).slice(0, 200);
+        await box.dropFiles(ids);
+        return json({});
+      }
+      if (!/^[\w-]{1,40}$/.test(id) || !Number.isInteger(part) || part < 0 || part >= MAX_PARTS) return fail('request');
+      if (path === '/api/file/get') {
+        const f = await box.getPart(s.key, id, part);
+        return f.error ? fail(f.error) : new Response(f.data, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Parts': String(f.parts) } });
+      }
+      if (path === '/api/file/put') {
+        if (!Number.isInteger(parts) || parts <= part || parts > MAX_PARTS || +(req.headers.get('Content-Length') || 0) > MAX_PART) return fail('request');
+        const data = await req.arrayBuffer();
+        if (data.byteLength > MAX_PART) return fail('request');
+        const f = await box.putPart(s.key, id, part, parts, data);
+        return f.error ? fail(f.error) : json({});
+      }
+      return json({ error: 'Not found' }, 404);
     }
     if (path === '/api/sync' || path === '/api/save') {
       const raw = await req.arrayBuffer();

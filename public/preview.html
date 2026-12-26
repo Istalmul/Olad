@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview</title>
+<script>
+// Runs a page that an AI wrote. "public/_headers" puts this address in a sandbox of its own, so
+// the code here cannot read the account, the saved keys, the chats or the cookies.
+addEventListener('message', function once(e) {
+  if (e.source !== parent || parent === window || typeof e.data?.olad !== 'string') return;
+  removeEventListener('message', once);
+  const memory = () => { const m = new Map; return { getItem: k => m.get(String(k)) ?? null, setItem: (k, v) => void m.set(String(k), String(v)), removeItem: k => void m.delete(String(k)), clear: () => m.clear(), key: i => [...m.keys()][i] ?? null, get length() { return m.size } } };
+  // The sandbox has no storage. Pages that expect it get one that lasts until the preview closes.
+  for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { value: memory(), configurable: true });
+  document.open(); document.write(e.data.olad); document.close();
+});
+parent.postMessage({ oladReady: true }, '*');
+</script>
+</head>
+<body></body>
+</html>

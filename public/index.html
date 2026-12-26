@@ -5,96 +5,19 @@
 <title>Olad</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="referrer" content="no-referrer">
-<!-- The page may only talk to OpenRouter and to its own account server. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://openrouter.ai; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%232440e8'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
-<style>
-:root{color-scheme:light dark;
---bg:light-dark(#fff,#0c1130);--ink:light-dark(#10163a,#eef0ff);--soft:light-dark(#5a6186,#a5add6);
---fill:light-dark(#eef0fb,#1a2150);--line:light-dark(#d9ddf2,#2b3470);--me:#2440e8;--brand:light-dark(#2440e8,#94a3ff);--bad:light-dark(#b3143a,#ff93a8)}
-*{box-sizing:border-box;min-width:0}
-html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,Roboto,"Segoe UI",sans-serif;display:flex;height:100dvh;overflow:hidden}
-button,input,textarea{font:inherit;color:inherit}
-button{background:none;border:0;border-radius:12px;min-height:44px;min-width:44px;padding:0 12px;cursor:pointer}
-button:hover{background:var(--fill)}
-button:disabled{opacity:.4;cursor:default}
-:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
-svg{width:22px;height:22px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-[hidden]{display:none!important}
-.solid{background:var(--me);color:#fff;font-weight:600}.solid:hover{background:#1a30ba}
-aside{width:270px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px;padding-bottom:max(12px,env(safe-area-inset-bottom));gap:8px;background:var(--bg)}
-aside h1{font-size:26px;line-height:1.1;margin:6px 8px;letter-spacing:-.02em}
-#chats{flex:1;overflow-y:auto;list-style:none;margin:0;padding:3px}
-#chats li{display:flex;border-radius:12px}
-#chats li.on{background:var(--fill)}
-#chats .open{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#chats .del{color:var(--soft)}
-main{flex:1;display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:4px;padding:8px;padding-top:max(8px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
-#model{flex:1;text-align:left;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#menu{display:none}
-#log{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:20px 16px}
-#log>div{max-width:760px;margin:0 auto 20px}
-.empty{font-size:clamp(30px,8vw,44px);line-height:1.08;font-weight:700;letter-spacing:-.03em;padding-top:14vh}
-.me .txt{background:var(--me);color:#fff;border-radius:20px 20px 4px 20px;padding:10px 16px;width:fit-content;max-width:86%;margin-left:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-.bot .txt{overflow-wrap:anywhere}
-.txt>:first-child{margin-top:0}.txt>:last-child{margin-bottom:0}
-.txt h3{font-size:19px;line-height:1.3;margin:20px 0 6px}
-.txt a{color:var(--brand)}
-.txt pre,.tbl{overflow-x:auto}
-.txt pre{background:var(--fill);padding:14px;border-radius:12px;font-size:14px;line-height:1.5}
-code{font-family:ui-monospace,"Roboto Mono",monospace;font-size:.92em}
-:not(pre)>code{background:var(--fill);padding:2px 5px;border-radius:5px}
-blockquote{margin:12px 0;padding-left:14px;border-left:2px solid var(--line);color:var(--soft)}
-table{border-collapse:collapse;font-size:15px}td,th{border:1px solid var(--line);padding:6px 10px;text-align:left}
-hr{border:0;border-top:1px solid var(--line)}
-details{color:var(--soft);font-size:14px;margin-bottom:8px}summary{cursor:pointer;padding:8px 0}details div{white-space:pre-wrap;overflow-wrap:anywhere}
-.acts{display:flex;align-items:center;color:var(--soft);font-size:14px;margin-left:-12px}
-.me .acts{justify-content:flex-end;margin:0 -12px 0 0}
-.err{color:var(--bad);margin:8px 0 0}
-.wait{color:var(--soft)}
-#form{display:flex;align-items:flex-end;gap:8px;width:100%;max-width:792px;margin:auto;padding:8px 16px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
-#box{flex:1;resize:none;max-height:38dvh;min-height:48px;padding:11px 16px;border:1px solid var(--line);border-radius:24px;background:var(--fill)}
-#send{border-radius:50%;width:48px;height:48px;padding:0;flex:none}
-dialog{border:0;border-radius:20px;padding:20px;width:min(520px,calc(100vw - 24px));max-height:88dvh;background:var(--bg);color:var(--ink)}
-dialog::backdrop{background:#050820a6}
-dialog h2{margin:0 0 8px;font-size:24px;line-height:1.15}
-dialog p{margin:0 0 14px}
-dialog input[type=text],dialog input[type=password],dialog input[type=search]{width:100%;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--fill)}
-.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px}
-#models{height:46dvh;overflow-y:auto;margin-top:8px}
-#models button{display:block;width:100%;text-align:left;padding:8px 12px}
-#models button[aria-current=true]{background:var(--fill)}
-#models small{display:block;color:var(--soft);overflow-wrap:anywhere}
-.chk{display:flex;align-items:center;gap:10px;min-height:44px}.chk input{width:20px;height:20px}
-#shade{display:none}
-body:not(.in)>aside,body:not(.in)>main,.in>#auth{display:none}
-#auth{flex:1;overflow-y:auto;display:flex;padding:24px 20px}
-#auth form{width:100%;max-width:400px;margin:auto}
-#auth .brand{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:0 0 28px}
-#auth h1{font-size:clamp(30px,8vw,40px);line-height:1.1;letter-spacing:-.03em;margin:0 0 10px;text-wrap:balance}
-#auth p{margin:0 0 20px;color:var(--soft)}
-#auth label{display:block;font-weight:600;margin:0 0 6px}
-#auth input{width:100%;height:50px;padding:0 14px;margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:var(--fill)}
-#auth input[readonly]{color:var(--soft)}
-#auth .err{color:var(--bad);margin:0 0 16px}
-#auth .solid{width:100%;height:50px}
-#auth .alt{display:block;margin:8px auto 0;color:var(--brand)}
-#who{color:var(--soft);font-size:14px;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-aside>.foot{display:flex;flex-direction:column}
-@media(max-width:760px){
-#menu{display:block}
-aside{position:fixed;inset:0 auto 0 0;width:min(310px,86vw);z-index:2;visibility:hidden;transform:translateX(-100%);transition:transform .18s,visibility .18s}
-.nav aside{transform:none;visibility:visible}
-.nav #shade{display:block;position:fixed;inset:0;background:#050820a6;z-index:1}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+<meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0e101b">
+<!-- The page may only talk to OpenRouter and to its own account server, which passes calls on to other AI services. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; connect-src 'self' https://openrouter.ai blob: data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%232a3fe0'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
+<link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
 </head>
 <body>
 <div id="auth">
   <form id="authForm" novalidate hidden>
-    <div class="brand">Olad</div>
+    <div class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z"/><circle cx="16" cy="16" r="5"/></svg>Olad</div>
     <h1 id="authTitle"></h1>
     <p id="authText"></p>
     <label for="email">Email</label>
@@ -109,391 +32,109 @@ aside{position:fixed;inset:0 auto 0 0;width:min(310px,86vw);z-index:2;visibility
   </form>
   <noscript>Olad needs JavaScript to run.</noscript>
 </div>
+
 <aside id="side" aria-label="Chats">
-  <h1>Olad</h1>
-  <button id="new" class="solid">New chat</button>
+  <div class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z"/><circle cx="16" cy="16" r="5"/></svg>Olad</div>
+  <button id="new" class="row"></button>
+  <button id="libBtn" class="row"></button>
+  <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats">
   <ul id="chats"></ul>
-  <div class="foot">
-    <button id="keyBtn">OpenRouter key</button>
-    <button id="outBtn">Log out</button>
-    <div id="who"></div>
-  </div>
+  <button id="setBtn" class="row foot"></button>
 </aside>
 <div id="shade"></div>
+
 <main>
   <header>
-    <button id="menu" aria-label="Show chats"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+    <button id="menu" class="icon" aria-label="Show chats"></button>
     <button id="model" title="Change model"></button>
-    <button id="new2" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="new2" class="icon" aria-label="New chat"></button>
   </header>
   <div id="log"></div>
   <form id="form">
-    <textarea id="box" rows="1" placeholder="Message" aria-label="Message"></textarea>
-    <button id="send" class="solid" aria-label="Send"></button>
-  </form>
-</main>
-
-<dialog id="keyDlg" aria-labelledby="keyTitle">
-  <form id="keyForm">
-    <h2 id="keyTitle">Add your OpenRouter key</h2>
-    <p>The key is saved in your Olad account, encrypted, so you only add it once. It is used only with OpenRouter. You can make one at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener" style="color:var(--brand)">openrouter.ai/settings/keys</a>.</p>
-    <input id="key" type="password" placeholder="sk-or-v1-…" aria-label="OpenRouter API key" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <p class="err" id="keyErr" role="alert" hidden></p>
-    <div class="row">
-      <button type="button" id="keyDel">Remove key</button>
-      <button type="button" id="keyNo">Cancel</button>
-      <button class="solid" id="keyOk">Save key</button>
+    <div id="warn" role="status" hidden></div>
+    <div id="card">
+      <div id="tray" hidden></div>
+      <textarea id="box" rows="1" placeholder="Message Olad" aria-label="Message"></textarea>
+      <div class="tools">
+        <button type="button" id="plus" class="icon" aria-label="Add pictures, videos or files"></button>
+        <span class="gap"></span>
+        <button id="send" class="solid" aria-label="Send"></button>
+      </div>
     </div>
   </form>
+  <input id="pick" type="file" multiple hidden>
+</main>
+
+<dialog id="view" aria-labelledby="viewTitle">
+  <header>
+    <button id="viewX" class="icon" aria-label="Close"></button>
+    <div class="ttl"><b id="viewTitle"></b><small id="viewSub"></small></div>
+    <div class="seg" id="viewSeg" role="group" aria-label="Show"><button data-v="run">Preview</button><button data-v="code">Code</button></div>
+    <button id="viewSize" class="icon" aria-pressed="false" aria-label="Phone size"></button>
+    <button id="viewAgain" class="icon" aria-label="Start again"></button>
+    <button id="viewCopy" class="icon" aria-label="Copy"></button>
+    <button id="viewSave" class="solid" aria-label="Download"></button>
+  </header>
+  <div class="stage" id="stage" tabindex="-1"></div>
+  <div id="oops" role="alert" hidden><span></span><button id="fix">Ask Olad to fix it</button></div>
 </dialog>
 
-<dialog id="modDlg" aria-labelledby="modTitle">
-  <h2 id="modTitle">Choose a model</h2>
+<dialog id="lib" class="page" aria-labelledby="libTitle">
+  <header><h2 id="libTitle">Library</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <div id="libList"></div>
+</dialog>
+
+<dialog id="set" class="page" aria-labelledby="setTitle">
+  <header><h2 id="setTitle">Settings</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-t="act" id="t-act" aria-controls="p-act">Instructions</button>
+    <button role="tab" data-t="mem" id="t-mem" aria-controls="p-mem">Memory</button>
+    <button role="tab" data-t="keys" id="t-keys" aria-controls="p-keys">API keys</button>
+    <button role="tab" data-t="acc" id="t-acc" aria-controls="p-acc">Account</button>
+  </div>
+  <section role="tabpanel" id="p-act" aria-labelledby="t-act">
+    <label for="pName">What should Olad call you?</label>
+    <input id="pName" type="text" maxlength="60" autocomplete="given-name">
+    <label for="pText">How should Olad act and reply?</label>
+    <textarea id="pText" rows="9" maxlength="8000" placeholder="For example: Keep replies short. Explain things in simple English. Always show prices in naira."></textarea>
+    <p class="hint">Olad follows this in every chat. Leave it empty for no instructions. <span id="pSaved" role="status"></span></p>
+  </section>
+  <section role="tabpanel" id="p-mem" aria-labelledby="t-mem">
+    <label class="switch"><input type="checkbox" id="mOn" role="switch"><span><b>Learn about me as we chat</b><small>Olad saves lasting facts from what you type and uses them in every chat. Saving sometimes uses one extra request with the model you are chatting with.</small></span></label>
+    <form id="mAdd" class="inline"><input id="mText" type="text" maxlength="300" placeholder="Add something Olad should know" aria-label="Add something Olad should know"><button class="solid">Add</button></form>
+    <ul id="mList" class="rows"></ul>
+    <button id="mClear" class="bad">Forget everything</button>
+  </section>
+  <section role="tabpanel" id="p-keys" aria-labelledby="t-keys">
+    <p>Add a key from any of these services, and its models join the model list. Keys are saved encrypted in your account.</p>
+    <form id="kAdd">
+      <label for="kSvc">Service</label>
+      <select id="kSvc"></select>
+      <label for="kText">API key</label>
+      <input id="kText" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="kErr">
+      <p class="hint"><a id="kLink" target="_blank" rel="noopener"></a></p>
+      <p class="err" id="kErr" role="alert" hidden></p>
+      <button class="solid" id="kOk">Add key</button>
+    </form>
+    <ul id="kList" class="rows"></ul>
+  </section>
+  <section role="tabpanel" id="p-acc" aria-labelledby="t-acc">
+    <p>You are logged in as <b id="who"></b>.</p>
+    <button id="outBtn" class="line">Log out</button>
+  </section>
+</dialog>
+
+<dialog id="modDlg" class="page" aria-labelledby="modTitle">
+  <header><h2 id="modTitle">Choose a model</h2><button class="icon" data-close aria-label="Close"></button></header>
   <input id="find" type="search" placeholder="Search models" aria-label="Search models">
-  <label class="chk"><input id="free" type="checkbox"> Free models only</label>
+  <div class="chips" id="need" role="group" aria-label="Show only models that">
+    <button data-n="free">Free</button><button data-n="image">See pictures</button><button data-n="video">Watch videos</button><button data-n="draw">Make pictures</button>
+  </div>
   <div id="models"></div>
-  <div class="row"><button type="button" id="modNo">Close</button></div>
+  <button id="modKeys" class="line">Add another API key</button>
 </dialog>
 
-<script>
-{
-const API='https://openrouter.ai/api/v1', $=id=>document.getElementById(id);
-const ICON={send:'<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',stop:'<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor"/></svg>',del:'<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>'};
-let user=null;
-// Each account has its own copy of the key, model and chats in this browser. sync() keeps it and the account the same.
-const at=k=>'olad.'+user.id+'.'+k;
-const store={
-  get(k,d){try{return JSON.parse(localStorage.getItem(at(k)))??d}catch{return d}},
-  set(k,v){try{localStorage.setItem(at(k),JSON.stringify(v));return true}catch{return false}}
-};
-let key='', model={id:'openrouter/free',name:'Free models (automatic)'}, chats=[], chat=null, run=null, list=null, pending=false;
-let times={}, gone={};
-// A change is always newer than what it replaces, even if this device's clock is behind.
-const stamp=t=>Math.max(Date.now(),(t||0)+1);
-const setKey=k=>{key=k;times.key=stamp(times.key);keep();queueSync()};
-const setModel=m=>{model=m;times.model=stamp(times.model);keep();queueSync()};
-function drop(c){chats=chats.filter(x=>x!==c);gone[c.id]=stamp(c.t);keep();queueSync()}
-function keep(){store.set('key',key);store.set('model',model);store.set('times',times);store.set('gone',gone);return store.set('chats',chats)}
-const blank=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',msgs:[]});
-const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-
-/* Markdown: everything is escaped before any tag is added. */
-function inline(s){
-  const codes=[];
-  s=s.replace(/\u0000/g,'').replace(/(`+)(.+?)\1/g,(_,t,c)=>'\u0000'+(codes.push('<code>'+esc(c)+'</code>')-1)+'\u0000');
-  s=esc(s)
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(_,t,u)=>'\u0000'+(codes.push('<a href="'+u+'" target="_blank" rel="noopener noreferrer">'+t+'</a>')-1)+'\u0000')
-    .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
-    .replace(/(^|[^\w*])\*([^\s*][^*]*?)\*(?!\w)/g,'$1<em>$2</em>')
-    .replace(/~~(.+?)~~/g,'<del>$1</del>');
-  for(let i=0;i<3;i++)s=s.replace(/\u0000(\d+)\u0000/g,(_,n)=>codes[n]);
-  return s;
-}
-function md(src){
-  const L=src.replace(/\r/g,'').split('\n');let out='',i=0,m;
-  const item=/^(\s*)([-*+]|\d+[.)])\s+(.*)$/, cells=r=>r.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
-  const isRule=r=>r!==undefined&&r.includes('-')&&/^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(r);
-  const starts=l=>/^\s*(```|~~~)|^#{1,6}\s|^>|^\s*([-*_])(\s*\2){2,}\s*$/.test(l)||item.test(l);
-  while(i<L.length){
-    const l=L[i];
-    if(!l.trim()){i++;continue}
-    if(m=l.match(/^\s*(```+|~~~+)/)){const f=m[1],b=[];i++;while(i<L.length&&!L[i].trim().startsWith(f))b.push(L[i++]);i++;out+='<pre><code>'+esc(b.join('\n'))+'</code></pre>';continue}
-    if(m=l.match(/^#{1,6}\s+(.*)/)){out+='<h3>'+inline(m[1])+'</h3>';i++;continue}
-    if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)){out+='<hr>';i++;continue}
-    if(l[0]==='>'){const b=[];while(i<L.length&&L[i][0]==='>')b.push(L[i++].replace(/^>\s?/,''));out+='<blockquote>'+md(b.join('\n'))+'</blockquote>';continue}
-    if(l.includes('|')&&isRule(L[i+1])){
-      out+='<div class="tbl"><table><tr>'+cells(l).map(c=>'<th>'+inline(c)+'</th>').join('')+'</tr>';i+=2;
-      while(i<L.length&&L[i].includes('|'))out+='<tr>'+cells(L[i++]).map(c=>'<td>'+inline(c)+'</td>').join('')+'</tr>';
-      out+='</table></div>';continue}
-    if(m=l.match(item)){
-      const base=m[1].length,num=/\d/.test(m[2]),items=[];
-      while(i<L.length){
-        const n=L[i].match(item);
-        if(n&&n[1].length<=base){if(/\d/.test(n[2])!==num||n[1].length<base)break;items.push([n[3]]);i++}
-        else if(!L[i].trim()){const x=L[i+1];if(x!==undefined&&(/^\s{2,}\S/.test(x)||(x.match(item)||[])[1]?.length===base)){items.at(-1).push('');i++}else break}
-        else if(/^\s/.test(L[i])||!starts(L[i])){items.at(-1).push(L[i].replace(new RegExp('^\\s{0,'+(base+(num?3:2))+'}'),''));i++}
-        else break}
-      const t=num?'ol':'ul',start=num?' start="'+parseInt(m[2])+'"':'';
-      out+='<'+t+start+'>'+items.map(b=>{const k=b.findIndex((x,j)=>j&&(starts(x)||!x.trim()));const head=k<0?b:b.slice(0,k);return '<li>'+head.map(inline).join('<br>')+(k<0?'':md(b.slice(k).join('\n')))+'</li>'}).join('')+'</'+t+'>';continue}
-    const p=[l];i++;
-    while(i<L.length&&L[i].trim()&&!starts(L[i])&&!(L[i].includes('|')&&isRule(L[i+1])))p.push(L[i++]);
-    out+='<p>'+p.map(inline).join('<br>')+'</p>';
-  }
-  return out;
-}
-
-function save(){
-  if(chat.msgs.length&&!chats.includes(chat))chats.unshift(chat);
-  chat.t=stamp(Math.max(chat.t||0,gone[chat.id]||0));delete gone[chat.id];
-  if(!keep())toast='This browser is out of storage, so new messages are kept only in your account. Delete some old chats.';
-  queueSync();
-}
-let toast='';
-function drawSide(){
-  $('chats').innerHTML=chats.map((c,i)=>`<li class="${c===chat?'on':''}"><button class="open" data-i="${i}">${esc(c.title||'New chat')}</button><button class="del" data-i="${i}" aria-label="Delete chat ${esc(c.title)}">${ICON.del}</button></li>`).join('');
-  $('model').textContent=model.name+' ▾';
-}
-function msgHTML(m,i){
-  const busy=run&&run.msg===m,last=i===chat.msgs.length-1;
-  if(m.role==='user')return `<div class="txt">${esc(m.content)}</div><div class="acts">${last&&!run?'<button data-a="retry">Send again</button>':''}<button data-a="edit" ${run?'disabled':''}>Edit</button></div>`;
-  return (m.think?`<details ${m.open?'open':''}><summary>${busy&&!m.content?'Thinking…':'Thoughts'}</summary><div>${esc(m.think)}</div></details>`:'')
-    +`<div class="txt">${md(m.content)}</div>`
-    +(busy&&!m.content&&!m.think?'<div class="wait">Waiting for a reply…</div>':'')
-    +(m.err?`<p class="err" role="alert">${esc(m.err)}</p>`:'')
-    +(busy?'':`<div class="acts">${m.content?'<button data-a="copy">Copy</button>':''}${last&&!run?'<button data-a="retry">Try again</button>':''}${m.model?`<span>${esc(m.model)}</span>`:''}</div>`);
-}
-function draw(){
-  const log=$('log');
-  log.innerHTML=(toast?`<div class="err" role="alert">${esc(toast)}</div>`:'')+(chat.msgs.length?chat.msgs.map((m,i)=>`<div class="${m.role==='user'?'me':'bot'}" data-i="${i}">${msgHTML(m,i)}</div>`).join(''):'<div class="empty">What’s on your mind?</div>');
-  log.scrollTop=log.scrollHeight;
-  $('send').innerHTML=run?ICON.stop:ICON.send;$('send').setAttribute('aria-label',run?'Stop':'Send');
-  drawSide();
-}
-let queued=false;
-function drawLive(){
-  if(queued)return;queued=true;
-  requestAnimationFrame(()=>{queued=false;
-    if(!run||run.chat!==chat)return;
-    const i=chat.msgs.indexOf(run.msg),el=$('log').querySelector(`[data-i="${i}"]`),log=$('log');if(!el)return;
-    const stick=log.scrollHeight-log.scrollTop-log.clientHeight<90;
-    el.innerHTML=msgHTML(run.msg,i);
-    if(stick)log.scrollTop=log.scrollHeight;
-  });
-}
-
-function explain(status,msg){
-  const why={401:'OpenRouter did not accept this key. Open “OpenRouter key” and check it.',402:'Your OpenRouter account is out of credit for this model. Add credit, or pick a free model.',429:'Too many requests, or the free daily limit is used up. Wait a little, or pick another model.',502:'This model is down right now. Try again, or pick another model.',503:'No provider can run this model right now. Pick another model.'}[status];
-  return [why,msg&&'OpenRouter says: '+msg].filter(Boolean).join(' ')||'OpenRouter returned error '+status+'.';
-}
-async function ask(){
-  if(run)return;
-  if(!key){pending=true;return openKey()}
-  // Only the conversation is sent: no system prompt and no extra settings.
-  const messages=chat.msgs.filter(m=>m.content).map(({role,content})=>({role,content}));
-  const msg={role:'assistant',content:''},r=run={chat,msg,ctl:new AbortController()};
-  chat.msgs.push(msg);draw();
-  let done=false;
-  try{
-    const res=await fetch(API+'/chat/completions',{method:'POST',signal:r.ctl.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:model.id,messages,stream:true})});
-    if(!res.ok){const j=await res.json().catch(()=>null);throw{shown:explain(res.status,j?.error?.message)}}
-    const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
-    const line=s=>{
-      if(!s.startsWith('data:'))return;
-      s=s.slice(5).trim();if(s==='[DONE]'){done=true;return}
-      let j;try{j=JSON.parse(s)}catch{return}
-      if(j.error)throw{shown:explain(+j.error.code||0,j.error.message)};
-      if(j.model)msg.model=j.model;
-      const c=j.choices?.[0];if(!c)return;
-      if(c.delta?.content)msg.content+=c.delta.content;
-      if(typeof c.delta?.reasoning==='string')msg.think=(msg.think||'')+c.delta.reasoning;
-      if(c.finish_reason){done=true;if(c.finish_reason==='length')msg.err='The reply was cut off at the model’s length limit.'}
-      drawLive();
-    };
-    for(;;){
-      const{done:end,value}=await rd.read();
-      buf+=end?dec.decode():dec.decode(value,{stream:true});
-      const parts=buf.split(/\r?\n/);buf=end?'':parts.pop();
-      parts.forEach(line);
-      if(end)break;
-    }
-    if(!done)msg.err='The connection dropped before the reply finished.';
-    else if(!msg.content&&!msg.err)msg.err='The model sent back an empty reply.';
-  }catch(e){
-    if(e?.name==='AbortError')msg.err=msg.content?'':'Stopped.';
-    else msg.err=e?.shown||'Could not reach OpenRouter. Check your internet connection and try again.';
-  }
-  run=null;
-  if(chats.includes(r.chat)){const now=chat;chat=r.chat;save();chat=now}
-  if(r.chat===chat)draw();else{$('send').innerHTML=ICON.send;$('send').setAttribute('aria-label','Send');draw()}
-}
-function submit(){
-  const t=$('box').value.trim();if(!t||run)return;
-  if(!chat.title)chat.title=t.replace(/\s+/g,' ').slice(0,60);
-  chat.msgs.push({role:'user',content:t});$('box').value='';fit();save();draw();ask();
-}
-function fit(){const b=$('box');b.style.height='auto';b.style.height=b.scrollHeight+2+'px'}
-const nav=on=>document.body.classList.toggle('nav',on);
-function go(c){chat=c;nav(false);draw()}
-
-$('form').onsubmit=e=>{e.preventDefault();run?run.ctl.abort():submit()};
-$('box').oninput=fit;
-$('box').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();submit()}};
-$('new').onclick=$('new2').onclick=()=>{go(blank());$('box').focus()};
-$('menu').onclick=()=>nav(true);$('shade').onclick=()=>nav(false);
-addEventListener('keydown',e=>{if(e.key==='Escape')nav(false)});
-let armed=null;
-$('chats').onclick=e=>{
-  const b=e.target.closest('button');if(!b)return;const c=chats[b.dataset.i];
-  if(b.className==='open')return go(c);
-  if(armed!==c){armed=c;b.textContent='Delete?';b.style.color='var(--bad)';setTimeout(()=>{if(armed===c){armed=null;drawSide()}},3000);return}
-  armed=null;if(run?.chat===c)run.ctl.abort();
-  drop(c);toast='';if(c===chat)chat=blank();draw();
-};
-$('log').addEventListener('toggle',e=>{const i=e.target.closest('[data-i]')?.dataset.i;if(i&&chat.msgs[i])chat.msgs[i].open=e.target.open},true);
-$('log').onclick=async e=>{
-  const b=e.target.closest('button[data-a]');if(!b)return;
-  const i=+b.closest('[data-i]').dataset.i,m=chat.msgs[i];
-  if(b.dataset.a==='copy'){try{await navigator.clipboard.writeText(m.content);b.textContent='Copied'}catch{b.textContent='Copy failed'}setTimeout(()=>b.textContent='Copy',1500)}
-  else if(run)return;
-  else if(b.dataset.a==='retry'){if(m.role==='assistant')chat.msgs.pop();ask()}
-  else if(b.dataset.a==='edit'){$('box').value=m.content;chat.msgs.length=i;if(!i){chat.title='';drop(chat)}else save();draw();fit();$('box').focus()}
-};
-
-function openKey(){nav(false);$('key').value='';$('keyErr').hidden=true;$('keyDel').hidden=!key;$('keyTitle').textContent=key?'Change your OpenRouter key':'Add your OpenRouter key';$('keyDlg').showModal()}
-$('keyBtn').onclick=openKey;$('keyNo').onclick=()=>$('keyDlg').close();
-$('keyDlg').onclose=()=>{pending=false};
-$('keyDel').onclick=()=>{setKey('');$('keyDlg').close()};
-$('keyForm').onsubmit=async e=>{
-  e.preventDefault();const k=$('key').value.trim(),bad=t=>{$('keyErr').textContent=t;$('keyErr').hidden=false};
-  if(!/^[\x21-\x7e]+$/.test(k))return bad('Paste your key first. It starts with sk-or-.');
-  $('keyOk').disabled=true;
-  try{const r=await fetch(API+'/key',{headers:{Authorization:'Bearer '+k}});if(r.status===401)return bad('OpenRouter did not accept this key. Check that you copied all of it.')}
-  catch{return bad('Could not reach OpenRouter to check the key. Check your connection and try again.')}
-  finally{$('keyOk').disabled=false}
-  setKey(k);const p=pending;$('keyDlg').close();if(p)ask();
-};
-
-function drawModels(){
-  const q=$('find').value.toLowerCase().split(/\s+/).filter(Boolean),free=$('free').checked;
-  const top=[{id:'openrouter/free',name:'Free models (automatic)',note:'OpenRouter picks a free model for you',free:true},{id:'openrouter/auto',name:'Best model (automatic)',note:'OpenRouter picks a model; uses credit'}];
-  const price=m=>{const a=+m.pricing?.prompt,b=+m.pricing?.completion;return a===0&&b===0?'Free':a>=0&&b>=0?`$${+(a*1e6).toFixed(3)} in, $${+(b*1e6).toFixed(3)} out per million tokens`:'Price varies'};
-  const all=top.concat((Array.isArray(list)?list:[]).filter(m=>!top.some(t=>t.id===m.id)&&(m.architecture?.output_modalities||['text']).includes('text')).map(m=>({id:m.id,name:m.name||m.id,note:m.id+' · '+price(m),free:price(m)==='Free'})));
-  const hit=all.filter(m=>(!free||m.free)&&q.every(w=>(m.name+' '+m.id).toLowerCase().includes(w)));
-  $('models').innerHTML=hit.slice(0,150).map(m=>`<button data-id="${esc(m.id)}" data-name="${esc(m.name)}" aria-current="${m.id===model.id}">${esc(m.name)}<small>${esc(m.note)}</small></button>`).join('')
-    +(list===null?'<p class="wait">Loading models…</p>':list==='bad'?'<p class="err">Could not load the full model list. Close this and open it again to retry.</p>':!hit.length?'<p>No models match. Try a shorter search.</p>':hit.length>150?'<p class="wait">Search to see more.</p>':'');
-}
-$('model').onclick=async()=>{
-  $('modDlg').showModal();if(Array.isArray(list))return drawModels();
-  list=null;drawModels();
-  try{const r=await fetch(API+'/models');if(!r.ok)throw 0;list=(await r.json()).data;if(!Array.isArray(list))throw 0}catch{list='bad'}
-  drawModels();
-};
-$('find').oninput=$('free').onchange=drawModels;$('modNo').onclick=()=>$('modDlg').close();
-$('models').onclick=e=>{const b=e.target.closest('button');if(!b)return;setModel({id:b.dataset.id,name:b.dataset.name});$('modDlg').close();drawSide()};
-
-/* Accounts: ask for the email first, then sign up or log in. */
-let step='email';
-async function api(path,body){
-  let r,j;
-  try{r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)}:{cache:'no-store',signal:AbortSignal.timeout(30000)});j=await r.json()}
-  catch{throw{error:'Could not reach Olad. Check your internet connection and try again.'}}
-  if(!r.ok)throw j;
-  return j;
-}
-const STEPS={
-  email:['Welcome to Olad','Enter your email to log in or get an account.','Continue'],
-  login:['Log in to your email','Welcome back. Enter your password.','Log in'],
-  signup:['Create your account','Choose a password with at least 8 characters.','Create account'],
-  offline:['Olad is not loading','','Try again']
-};
-function showAuth(to,err=''){
-  step=to;const[t,p,b]=STEPS[to],pw=to==='login'||to==='signup';
-  $('authTitle').textContent=t;$('authText').textContent=p;$('authOk').textContent=b;
-  $('email').readOnly=pw;$('email').hidden=document.querySelector('label[for=email]').hidden=to==='offline';
-  $('passRow').hidden=$('authBack').hidden=!pw;$('pass').value='';
-  $('pass').autocomplete=to==='signup'?'new-password':'current-password';
-  authErr(err);$('authForm').hidden=false;
-  if(to!=='offline')$(pw?'pass':'email').focus();
-}
-function authErr(t){$('authErr').textContent=t;$('authErr').hidden=!t}
-$('authBack').onclick=()=>showAuth('email');
-$('authForm').onsubmit=async e=>{
-  e.preventDefault();if($('authOk').disabled)return;
-  if(step==='offline')return boot();
-  const email=$('email').value.trim(),password=$('pass').value;authErr('');
-  if(step!=='email'&&!password)return authErr('Enter your password.');
-  if(step==='signup'&&password.length<8)return authErr('Use at least 8 characters.');
-  $('authOk').disabled=true;
-  try{
-    if(step==='email')showAuth((await api('check',{email})).exists?'login':'signup');
-    else{const u=(await api(step,{email,password})).user;signal();await start(u)}
-  }catch(x){
-    if(x.code==='exists')showAuth('login',x.error);
-    else if(x.code==='unknown')showAuth('signup',x.error);
-    else{authErr(x.error||'Something went wrong. Try again.');if(x.code==='wrong')$('pass').select()}
-  }finally{$('authOk').disabled=false}
-};
-$('outBtn').onclick=async()=>{
-  $('outBtn').disabled=true;
-  // Once everything is safely in the account, this browser forgets it.
-  try{const safe=await sync().catch(()=>false);await api('logout',{});if(safe)forget();signal();location.reload()}
-  catch(x){$('outBtn').disabled=false;nav(false);toast='You are still logged in. '+(x.error||'Try again.');draw();toast=''}
-};
-// Other open tabs follow a login or a logout.
-const signal=()=>{try{localStorage.setItem('olad.changed',Date.now())}catch{}};
-addEventListener('storage',e=>{if(e.key==='olad.changed')location.reload()});
-const forget=()=>{try{for(const k of Object.keys(localStorage))if(k.startsWith(at('')))localStorage.removeItem(k)}catch{}};
-
-/* Keeping this browser and the account the same: the newest version of each item wins. */
-const stuck=new Set();let syncing=null,again=false,timer=0;
-function mine(id){
-  if(id==='key')return times.key&&{t:times.key,v:key};
-  if(id==='model')return times.model&&{t:times.model,v:model};
-  const c=chats.find(c=>c.id===id);
-  return c?{t:c.t,v:{title:c.title,msgs:c.msgs}}:gone[id]&&{t:gone[id],v:null};
-}
-function take({id,t,v}){
-  if((mine(id)?.t||0)>=t||run?.chat.id===id)return false;
-  if(id==='key'){key=v;times.key=t}
-  else if(id==='model'){model=v;times.model=t}
-  else{
-    const i=chats.findIndex(c=>c.id===id),old=chats[i],c=v&&{id,t,title:v.title,msgs:v.msgs};
-    if(i>=0)chats.splice(i,1);
-    if(c){chats.push(c);chats.sort((a,b)=>a.id<b.id?1:-1);delete gone[id]}
-    if(old&&old===chat)chat=c||blank();
-  }
-  return true;
-}
-async function pass(){
-  let safe=true;
-  for(;;){
-    const have={...gone,...times};for(const c of chats)have[c.id]=c.t;
-    const r=await api('sync',{user:user.id,have}),took=r.items.filter(take).length;
-    if(took){keep();if(document.body.classList.contains('in')&&!run)draw()}
-    for(const id of r.want){
-      const m=mine(id);if(!m)continue;
-      if(stuck.has(id)||run?.chat.id===id){safe=false;continue}
-      try{await api('save',{user:user.id,id,...m});if(m.v===null&&gone[id]===m.t){delete gone[id];keep()}}
-      catch(x){if(x.code!=='big'&&x.code!=='full')throw x;stuck.add(id);safe=false;toast=x.error;if(!run)draw()}
-    }
-    if(!r.more||!took)return safe&&!r.more;
-  }
-}
-// Runs one pass at a time; a call during a pass gets one more pass after it.
-function sync(){
-  clearTimeout(timer);
-  if(syncing){again=true;return syncing}
-  return syncing=(async()=>{try{let ok;do{again=false;ok=await pass()}while(again);return ok}finally{syncing=null}})();
-}
-function trySync(){sync().catch(x=>{if(x.code==='session'&&!run&&!$('box').value)location.reload()})}
-function queueSync(){clearTimeout(timer);timer=setTimeout(trySync,700)}
-document.addEventListener('visibilitychange',()=>{if(user&&!document.hidden)trySync()});
-addEventListener('online',()=>{if(user)trySync()});
-
-async function start(u){
-  user=u;
-  // Chats and the key saved before accounts existed go to the first account used in this browser.
-  try{for(const k of['key','model','chats']){const v=localStorage.getItem('olad.'+k);if(v!==null){if(localStorage.getItem(at(k))===null)localStorage.setItem(at(k),v);localStorage.removeItem('olad.'+k)}}}catch{}
-  key=store.get('key','');model=store.get('model',model);chats=store.get('chats',[]);
-  times=store.get('times',{});gone=store.get('gone',{});stuck.clear();
-  // Items from before accounts kept data count as old, so they never replace what the account has.
-  if(key)times.key??=1;if(store.get('model',null))times.model??=1;
-  for(const c of chats)c.t??=1;
-  // Without a key here, wait for the account's own key before asking for one.
-  if(!key)await sync();else trySync();
-  $('who').textContent=user.email;$('pass').value='';
-  document.body.classList.add('in');
-  chat=chats[0]||blank();draw();
-  if(!key)openKey();
-}
-async function boot(){
-  $('authOk').disabled=true;
-  try{const u=(await api('me')).user;if(u)await start(u);else showAuth('email')}
-  catch(x){showAuth('offline',x.error||'Something went wrong. Try again.')}
-  finally{$('authOk').disabled=false}
-}
-boot();
-}
-</script>
+<dialog id="pop" aria-label="Options"></dialog>
+<div id="toast" role="status" popover="manual"></div>
 </body>
 </html>
