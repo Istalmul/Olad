@@ -32,8 +32,9 @@ const store = {
   set(k, v) { try { localStorage.setItem(at(k), JSON.stringify(v)); return true; } catch { return false; } }
 };
 const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
-// Settings that follow the account: the OpenRouter key, other keys, the model, instructions, memory and web search.
-const DEFAULTS = { key: '', keys: {}, model: FREE, persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on' };
+// Settings that follow the account. "key" and "keys" hold the first key of each service, "more" the rest.
+// "model" answers every message, and the models in "team" answer beside it.
+const DEFAULTS = { key: '', keys: {}, more: {}, model: FREE, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on' };
 let S = structuredClone(DEFAULTS), chats = [], chat = null, run = null, tray = [], times = {}, gone = {};
 let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
@@ -46,7 +47,9 @@ function keep() {
   return store.set('chats', chats);
 }
 const blank = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', msgs: [] });
-const filesIn = msgs => msgs.flatMap(m => m.files || []);
+// A message can be answered by several models. The reply on screen is in the chat, and it holds the others.
+const replies = m => [m, ...(m.others || [])];
+const filesIn = msgs => msgs.flatMap(replies).flatMap(m => m.files || []);
 const inUse = () => new Set([...chats, chat].filter(Boolean).flatMap(c => filesIn(c.msgs)).concat(tray).map(f => f.id));
 // Deletes the files of removed messages, unless something else still shows them.
 function sweep(msgs) {
@@ -106,8 +109,12 @@ const SERVICES = {
   deepseek: { name: 'DeepSeek', link: 'https://platform.deepseek.com/api_keys', sees: [] },
   xai: { name: 'xAI', link: 'https://console.x.ai', like: /^xai-/, sees: ['image'] },
 };
-const svc = () => S.model.p || 'openrouter';
+const svcOf = m => m.p || 'openrouter', svc = () => svcOf(S.model), TEAM = 3;
 const keyOf = p => p === 'openrouter' ? S.key : S.keys[p] || '';
+const keysOf = p => [keyOf(p), ...(S.more[p] || [])].filter(Boolean);
+const sameModel = (a, b) => a.id === b.id && svcOf(a) === svcOf(b);
+// Every chosen model that has a key, the main one first.
+const chosen = () => [S.model, ...S.team].filter((m, i, all) => keyOf(svcOf(m)) && all.findIndex(x => sameModel(x, m)) === i).slice(0, TEAM);
 function explain(p, status, msg) {
   const n = SERVICES[p].name, or = p === 'openrouter';
   const why = {
@@ -119,7 +126,19 @@ function explain(p, status, msg) {
   return [why, msg && `${n} says: ${msg}`].filter(Boolean).join(' ') || `${n} returned error ${status}.`;
 }
 // Calls a service. OpenRouter is called directly, the others through Olad's own server.
-async function call(p, what, { key = keyOf(p), body, signal } = {}) {
+// With several keys for a service, the next one is tried when a key is refused, out of credit or over its limit.
+const works = {}; // the key that worked last
+async function call(p, what, { key, ...o } = {}) {
+  const all = key !== undefined ? [key] : keysOf(p), at = all.indexOf(works[p]);
+  if (at > 0) all.unshift(...all.splice(at, 1));
+  let first;
+  for (const k of all.length ? all : ['']) {
+    try { const r = await callWith(p, what, k, o); if (key === undefined) works[p] = k; return r; }
+    catch (e) { if (![401, 402, 403, 429].includes(e?.status)) throw e; first ??= e; }
+  }
+  throw first;
+}
+async function callWith(p, what, key, { body, signal }) {
   const direct = { models: '/models?output_modalities=all', chat: '/chat/completions', key: '/key', images: '/images' };
   const init = p === 'openrouter'
     ? { method: body ? 'POST' : 'GET', headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) } }
@@ -145,8 +164,8 @@ function loadList(p) {
     return [auto(FREE.id, FREE.name, 'OpenRouter picks a free model for you'), auto('openrouter/auto', 'Best model (automatic)', 'OpenRouter picks a model; uses credit'), ...out];
   })().catch(e => { delete lists[p]; throw e; });
 }
-async function abilities() {
-  const p = svc(), m = await loadList(p).then(l => l.find(m => m.id === S.model.id), () => null);
+async function abilities(model = S.model) {
+  const p = svcOf(model), m = await loadList(p).then(l => l.find(m => m.id === model.id), () => null);
   return m || { sees: SERVICES[p].sees || ['text', 'image'], makes: ['text'] };
 }
 
@@ -190,7 +209,7 @@ const fileHTML = f => f.kind === 'image' ? `<button class="pic" data-a="file" da
   : artHTML(`data-a="file" data-f="${esc(f.id)}"`, f.kind === 'frames' ? 'vid' : 'doc', f.name, `${kindName(f)} · ${size(f.size)}`);
 const act = (a, icon, label, more = '') => `<button class="icon" data-a="${a}" aria-label="${label}" title="${label}" ${more}>${ICON[icon]}</button>`;
 function msgHTML(m, i) {
-  const busy = run?.msg === m, last = i === chat.msgs.length - 1, media = m.files?.length ? `<div class="media">${m.files.map(fileHTML).join('')}</div>` : '';
+  const busy = !!run?.live.has(m), last = i === chat.msgs.length - 1, media = m.files?.length ? `<div class="media">${m.files.map(fileHTML).join('')}</div>` : '';
   if (m.role === 'user') return media + (m.content ? `<div class="txt">${esc(m.content)}</div>` : '') + `<div class="acts">${last && !run ? act('retry', 'again', 'Send again') : ''}${act('edit', 'edit', 'Edit', run ? 'disabled' : '')}${m.content ? act('copy', 'copy', 'Copy') : ''}</div>`;
   const blocks = blocksOf(m), pages = blocks.filter(isPage);
   const code = b => {
@@ -200,15 +219,17 @@ function msgHTML(m, i) {
     if (pages.length && blocks.includes(b) && (b.lang === 'css' || isJs(b))) return `<p class="hint">${b.lang === 'css' ? 'Styles' : 'JavaScript'}${writing ? ': writing…' : ' included in the page.'}</p>`;
     return `<div class="code"><div class="bar"><span>${esc(b.lang || 'text')}</span>${!run && art.drawsIn(b) === 'python' ? `<button data-a="sketch" data-n="${blocks.indexOf(b)}">Draw it</button>` : ''}${isJs(b) && !pages.length && !writing ? `<button data-a="run" data-n="${blocks.indexOf(b)}">Run</button>` : ''}<button data-a="code">Copy</button></div><pre tabindex="0"><code>${esc(b.text)}</code></pre></div>`;
   };
-  return webHTML(m, busy) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
+  const all = replies(m).sort((a, b) => a.n - b.n);
+  const tabs = all.length > 1 ? `<div class="alts" role="group" aria-label="Answers from ${all.length} models">${all.map(x => `<button data-a="alt" data-n="${x.n}" aria-pressed="${x === m}" class="${run?.live.has(x) ? 'live' : x.err ? 'bad' : ''}">${esc(x.by)}</button>`).join('')}</div>` : '';
+  return tabs + webHTML(m, busy) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
     + (m.content ? `<div class="txt">${html(blocks, code)}</div>` : '')
     + (media && m.content ? media.replace('"media"', '"media after"') : media)
     + (m.doc && !busy ? artHTML('data-a="doc"', 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
     + (busy && m.drawing ? `<div class="wait" role="status">${MARK}${esc(m.drawing)}</div>` : '')
-    + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length ? `<div class="wait" role="status">${MARK}${esc(run.note || 'Thinking')}</div>` : '')
+    + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
     + (m.err ? `<p class="err" role="alert">${esc(m.err)}</p>` : '')
     + (m.learned?.length ? `<button class="learned" data-a="learned">${ICON.mind}<span>Remembered: ${esc(m.learned.join(' '))}</span></button>` : '')
-    + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model ? `<span>${esc(m.model)}</span>` : ''}</div>`);
+    + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model ? `<span>${esc(m.model)}</span>` : ''}</div>${tabs && last && !run ? '<p class="hint">The chat continues from the answer you have open.</p>' : ''}`);
 }
 const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -216,7 +237,7 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function webHTML(m, busy) {
   const w = m.web; if (!w?.steps.length) return '';
   const s = w.steps.filter(x => x.k === 'search').length, o = w.steps.length - s;
-  const sum = busy && run.note ? run.note + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ');
+  const sum = busy && run.live.get(m) ? run.live.get(m) + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ');
   const row = x => x.k === 'search' ? `<li>${ICON.dig}<span>${esc(x.q)}<small>${esc(x.err || count(x.n ?? 0, 'result', 'results'))}</small></span></li>`
     : `<li>${ICON.web}<span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || host(x.url))}</a><small>${esc(x.err || host(x.url))}</small></span></li>`;
   return `<details class="web" ${w.open ? 'open' : ''}><summary>${ICON.globe}<span>${esc(sum)}</span></summary><ul>${w.steps.map(row).join('')}</ul></details>` + (w.note ? `<p class="err">${esc(w.note)}</p>` : '');
@@ -247,7 +268,7 @@ function drawLive() {
   requestAnimationFrame(() => {
     queued = false; if (!run || run.chat !== chat) return;
     const log = $('log'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
-    drawMsg(run.msg); if (stick) log.scrollTop = log.scrollHeight;
+    const end = chat.msgs.at(-1); for (const m of chat.msgs) if (m === end || run.live.has(m)) drawMsg(m); if (stick) log.scrollTop = log.scrollHeight;
   });
 }
 const shortName = n => n.replace(/^[^:]{2,20}: /, '');
@@ -258,7 +279,9 @@ function drawSide() {
     const t = parseInt(c.id.slice(0, -4), 36), g = q ? '' : t >= day ? 'Today' : t >= day - 6 * 864e5 ? 'This week' : 'Earlier', head = g !== group ? `<h3>${g}</h3>` : ''; group = g;
     return `${head}<li class="${c === chat ? 'on' : ''}"><button class="open" data-id="${esc(c.id)}">${esc(c.title || 'New chat')}</button><button class="del" data-id="${esc(c.id)}" aria-label="Delete chat ${esc(c.title)}">${ICON.x}</button></li>`;
   }).join('') || `<p>${q ? 'No chats match.' : 'Your chats will be listed here.'}</p>`;
-  $('model').innerHTML = `<span>${esc(shortName(S.model.name))}</span>${ICON.down}`;
+  const team = chosen().length;
+  $('model').innerHTML = `<span>${esc(shortName(S.model.name))}</span>${team > 1 ? `<b>+${team - 1}</b>` : ''}${ICON.down}`;
+  $('teamBtn').hidden = team < 2; $('teamBtn').textContent = `${team} charges`; $('teamBtn').title = `${team} models answer each message, and each one charges separately`;
   $('setBtn').innerHTML = ICON.set + '<span>Settings</span>';
 }
 
@@ -295,14 +318,16 @@ function drawTray() {
   hydrate($('tray')); check();
 }
 $('tray').onclick = e => { const b = e.target.closest('button'); if (!b) return; const f = tray.find(f => f.id === b.dataset.id); tray = tray.filter(x => x !== f); sweep([{ files: [f] }]); drawTray(); };
+$('teamBtn').onclick = () => openModels();
 // Which files work depends on the model, so say it before sending.
 async function check() {
   const clip = tray.some(f => f.kind === 'video') && !tray.some(f => /^(image|frames)$/.test(f.kind)), need = clip || tray.some(f => /^(image|frames)$/.test(f.kind)) ? 'image' : ''; // a model that sees pictures gets a video as still frames
   if (!need) { $('warn').hidden = true; return true; }
-  const a = await abilities(), ok = a.sees.includes(need) || (clip && a.sees.includes('video'));
+  const list = chosen().length ? chosen() : [S.model], can = await Promise.all(list.map(async m => { const { sees } = await abilities(m); return sees.includes(need) || (clip && sees.includes('video')); }));
   if (!tray.length) return $('warn').hidden = true;
-  $('warn').hidden = ok;
-  if (!ok) { $('warn').innerHTML = `<span>${esc(shortName(S.model.name))} can’t see pictures or videos.</span><button type="button">Choose one that can</button>`; $('warn').querySelector('button').onclick = () => openModels(need); }
+  const blind = list.filter((m, i) => !can[i]), ok = blind.length < list.length; // one that can is enough to send
+  $('warn').hidden = !blind.length;
+  if (blind.length) { $('warn').innerHTML = `<span>${esc(blind.map(m => shortName(m.name)).join(' and '))} can’t see pictures or videos.</span><button type="button">Choose one that can</button>`; $('warn').querySelector('button').onclick = () => openModels(need); }
   return ok;
 }
 addEventListener('paste', e => { const l = [...(e.clipboardData?.files || [])]; if (l.length && user && !layers.length) { e.preventDefault(); attach(l); } });
@@ -527,68 +552,92 @@ async function converse({ p, model, a, msg, r, history, last, fmt, draws, pictur
   }
 }
 
-async function drawBlock(msg, b, pics, r) {
-  try { await drawPicture(msg, { language: art.drawsIn(b), code: b.text, title: chat.title }, pics, r); msg.err = ''; }
+async function drawBlock(c, msg, b, pics, r) {
+  try { await drawPicture(msg, { language: art.drawsIn(b), code: b.text, title: c.title }, pics, r); msg.err = ''; }
   catch (e) { if (r.ctl.signal.aborted) throw e; if (typeof e !== 'string' && !e?.shown) console.error(e); msg.err = e?.shown || 'The code for this picture did not work' + (typeof e === 'string' ? ': ' + e.trim().split('\n').at(-1).slice(0, 300) : '.'); }
 }
 
 // The "Draw it" button on code that makes a picture.
 async function sketchNow(m, b) {
-  const c = chat, r = run = { chat: c, msg: m, ctl: new AbortController() }; m.err = ''; draw();
-  try { await drawBlock(m, b, filesIn(c.msgs.slice(0, c.msgs.indexOf(m))).filter(f => f.kind === 'image').slice(-4), r); } catch {}
+  const c = chat, ctl = new AbortController(), live = new Map([[m, '']]), r = { ctl, get note() { return live.get(m); }, set note(t) { live.set(m, t); } }; run = { chat: c, ctl, live }; m.err = ''; draw();
+  try { await drawBlock(c, m, b, filesIn(c.msgs.slice(0, c.msgs.indexOf(m))).filter(f => f.kind === 'image').slice(-4), r); } catch {}
   run = null; if (chats.includes(c)) save(c); draw();
 }
 
+// Sends the chat to every chosen model at the same time.
 async function ask() {
   if (run) return;
-  const p = svc();
-  if (!keyOf(p)) { pending = true; return openSettings('keys', p); }
-  const c = chat, msg = { role: 'assistant', content: '' }, r = run = { chat: c, msg, ctl: new AbortController() }, history = c.msgs.slice(), last = history.findLast(m => m.role === 'user');
-  c.msgs.push(msg); draw();
+  const models = chosen(), p = svc();
+  if (!models.length) { pending = true; return openSettings('keys', p); }
+  const c = chat, history = c.msgs.slice(), last = history.findLast(m => m.role === 'user'), ctl = new AbortController();
+  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', ...(models.length > 1 ? { n, by: shortName(m.name).replace(' (automatic)', '') } : {}) }));
+  if (msgs.length > 1) msgs[0].others = msgs.slice(1);
+  run = { chat: c, ctl, live: new Map(msgs.map(m => [m, ''])) };
+  c.msgs.push(msgs[0]); draw();
+  const live = run.live;
+  await Promise.all(msgs.map(async (msg, i) => {
+    const r = { ctl, get note() { return live.get(msg); }, set note(t) { live.set(msg, t); } };
+    await answer(c, msg, models[i], history, last, r); live.delete(msg); drawLive();
+  }));
+  run = null;
+  // If the answer on screen failed, open one that worked.
+  if (c.msgs.at(-1).err && !c.msgs.at(-1).content) { const good = msgs.find(m => !m.err); if (good) open(c, c.msgs.length - 1, good); }
+  if (chats.includes(c)) save(c); else sweep(msgs);
+  draw();
+  const msg = c.msgs.at(-1);
+  if (msg.err || !chats.includes(c)) return;
+  // Code that makes a web page opens full screen by itself.
+  const page = pagesOf(msg).at(-1);
+  if (page && !msg.files && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
+  if (last?.content) learn(c, msg, models[msg.n || 0]).catch(() => {});
+}
+// Puts another model's answer in the chat in place of the one on screen.
+function open(c, i, next) {
+  const now = c.msgs[i]; if (next === now) return;
+  const others = replies(now).filter(m => m !== next); delete now.others;
+  next.others = others; c.msgs[i] = next;
+  if (now.learned) { next.learned = now.learned; delete now.learned; }
+}
+// Fills msg with one model's answer. Problems end up in msg.err.
+async function answer(c, msg, model, history, last, r) {
+  const p = svcOf(model);
   let done = false; const pics = [], seen = new Set;
   const picture = x => { const u = x?.image_url?.url || x?.url; if (u && !seen.has(u)) { seen.add(u); pics.push(u); } };
   try {
-    const a = await abilities(), draws = a.makes.includes('image'), fmt = draws ? '' : wantsDoc(last?.content || '');
+    const a = await abilities(model), draws = a.makes.includes('image'), fmt = draws ? '' : wantsDoc(last?.content || '');
     if (draws && !a.makes.includes('text')) { // models that only make pictures have their own address
       r.note = 'Making your picture'; drawLive();
       const from = [...(last?.files || []).filter(f => f.kind === 'image')]; if (!from.length) from.push(...filesIn(history).filter(f => f.kind === 'image').slice(-1));
       const refs = a.sees.includes('image') ? await Promise.all(from.slice(0, 4).map(async f => ({ type: 'image_url', image_url: { url: await files.dataUrl(await files.get(f)) } }))) : [];
-      const j = await (await call(p, 'images', { signal: r.ctl.signal, body: { model: S.model.id, prompt: last?.content || 'Improve this picture', response_format: 'b64_json', ...(refs.length ? { input_references: refs } : {}) } })).json();
+      const j = await (await call(p, 'images', { signal: r.ctl.signal, body: { model: model.id, prompt: last?.content || 'Improve this picture', response_format: 'b64_json', ...(refs.length ? { input_references: refs } : {}) } })).json();
       for (const d of j.data || []) picture({ url: d.b64_json ? `data:${d.media_type || 'image/png'};base64,${d.b64_json}` : d.url });
-      msg.model = S.model.id; done = true;
+      msg.model = model.id; done = true;
     } else {
-      done = await converse({ p, model: S.model.id, a, msg, r, history, last, fmt, draws, picture });
+      // With several models, only the first does deep research, because each one pays for its own searches.
+      done = await converse({ p, model: model.id, a, msg, r, history, last: msg.n ? { ...last, deep: false } : last, fmt, draws, picture });
     }
     for (const u of pics) await addPicture(msg, u);
     // Some models answer with the code for a picture instead of drawing it. Then the app draws it.
     if (done && !msg.files && !msg.err && !draws && !fmt && art.wanted(last?.content || '')) {
       const b = blocksOf(msg).findLast(art.drawsIn);
-      if (b) await drawBlock(msg, b, filesIn(history).filter(f => f.kind === 'image').slice(-4), r);
+      if (b) await drawBlock(c, msg, b, filesIn(history).filter(f => f.kind === 'image').slice(-4), r);
     }
     if (!done) msg.err = 'The connection dropped before the reply finished.';
     else if (!msg.content && !msg.files && !msg.err) msg.err = 'The model sent back an empty reply.';
     if (fmt && msg.content && !msg.err) msg.doc = { fmt, title: docs.titleOf(msg.content, c.title) };
   } catch (e) {
     if (e?.name === 'AbortError') msg.err = msg.content ? '' : 'Stopped.';
-    else { if (!e?.shown) console.error(e); msg.err = e?.shown || 'The reply stopped because of a problem on this page or your connection. Try again.'; r.failed = true; }
+    else { if (!e?.shown) console.error(e); msg.err = e?.shown || 'The reply stopped because of a problem on this page or your connection. Try again.'; }
   }
-  run = null;
-  if (chats.includes(c)) save(c); else sweep([msg]);
-  draw();
-  if (msg.err || !chats.includes(c)) return;
-  // Code that makes a web page opens full screen by itself.
-  const page = pagesOf(msg).at(-1);
-  if (page && !msg.files && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
-  if (last?.content) learn(c, msg, p).catch(() => {});
 }
 
 // Reads what the user typed for lasting facts about them. Files and replies are never read for this.
 const ABOUT = /\b(i|i'm|im|i’m|i've|my|mine|me|we|our|us|remember|call me|always|never|prefer|na me|wetin)\b/i;
-async function learn(c, msg, p) {
+async function learn(c, msg, chosenModel) {
   if (!S.memory.on) return;
   const fresh = c.msgs.slice(c.read || 0).filter(m => m.role === 'user' && m.content).map(m => m.content.slice(0, 2000));
   if (!fresh.length || !(ABOUT.test(fresh.at(-1)) || fresh.length > 3)) return;
-  const model = S.model.id, known = S.memory.list, a = await abilities();
+  const p = svcOf(chosenModel), model = chosenModel.id, known = S.memory.list, a = await abilities(chosenModel);
   if (!a.makes.includes('text')) return;
   const prompt = `Update the saved notes about a user.\n\nSaved notes (JSON):\n${JSON.stringify(known.map(({ id, text }) => ({ id, text })))}\n\nWhat the user just wrote (JSON):\n${JSON.stringify(fresh)}\n\nAdd only lasting facts the user states about themselves: name, work, place, language, people, goals, projects, likes, and how they want replies. Leave out one-time requests, guesses, passwords, keys and card numbers. Do not repeat a saved note. If a saved note is now wrong, or the user asks to forget it, list its id under "remove". Write each note as one short sentence in English that starts with "The user". Usually there is nothing to add.\n\nReply with JSON only: {"add": ["..."], "remove": ["id"]}`;
   const j = await (await call(p, 'chat', { body: { model, messages: [{ role: 'user', content: prompt }], stream: false }, signal: AbortSignal.timeout(60000) })).json();
@@ -624,7 +673,7 @@ async function convertFiles(list, fmt) {
 }
 async function convert(fmt, list) {
   const c = chat, msg = { role: 'assistant', content: '' }, prev = c.msgs.slice(0, -1).findLast(m => m.role === 'assistant' && m.content);
-  c.msgs.push(msg); run = { chat: c, msg, ctl: new AbortController(), note: 'Making your file' }; draw();
+  c.msgs.push(msg); run = { chat: c, ctl: new AbortController(), live: new Map([[msg, 'Making your file']]) }; draw();
   try {
     if (list.length) { const b = await convertFiles(list, fmt); await addFile(msg, b, slug(bare(list[0].name)) + '.' + FMT[fmt][1], fmt); }
     else msg.doc = { fmt, title: prev.doc?.title || docs.titleOf(prev.content, c.title), md: prev.doc?.md ?? prev.content };
@@ -676,6 +725,7 @@ $('log').onclick = e => {
   else if (a === 'doc') openView(docOf(m));
   else if (a === 'file') openView({ kind: 'file', file: findFile(b.dataset.f) });
   else if (a === 'learned') openSettings('mem');
+  else if (a === 'alt') { const next = replies(m).find(x => x.n === n); if (next && next !== m) { open(chat, i, next); if (!run && chats.includes(chat)) save(); drawMsg(next); $('log').querySelector(`[data-i="${i}"] [data-a=alt][data-n="${n}"]`)?.focus(); } }
   else if (a === 'export') menu(b, ['pdf', 'word'].map(fmt => ['doc', 'Save as ' + (fmt === 'pdf' ? 'PDF' : 'Word'), () => { m.doc = { ...m.doc, fmt, title: m.doc?.title || docs.titleOf(m.content, chat.title) }; if (chats.includes(chat)) save(); drawMsg(m); openView(docOf(m)); }]));
   else if (run) return;
   else if (a === 'sketch') sketchNow(m, blocksOf(m)[n]);
@@ -755,7 +805,7 @@ $('viewSave').onclick = () => {
 let shelf = [];
 $('libBtn').onclick = () => {
   nav(false);
-  shelf = chats.flatMap(c => c.msgs.flatMap(m => [...pagesOf(m).map(b => ({ c, icon: 'web', title: pageName(b), sub: 'Web page', open: () => openPage(m, b) })), ...(m.doc ? [{ c, icon: 'doc', title: m.doc.title, sub: FMT[m.doc.fmt][0], open: () => openView(docOf(m)) }] : []), ...(m.files || []).map(f => ({ c, f, icon: f.kind === 'image' ? 'pic' : /^(video|frames)$/.test(f.kind) ? 'vid' : 'doc', title: f.name, sub: kindName(f), open: () => openView({ kind: 'file', file: f }) }))]).reverse());
+  shelf = chats.flatMap(c => c.msgs.flatMap(replies).flatMap(m => [...pagesOf(m).map(b => ({ c, icon: 'web', title: pageName(b), sub: 'Web page', open: () => openPage(m, b) })), ...(m.doc ? [{ c, icon: 'doc', title: m.doc.title, sub: FMT[m.doc.fmt][0], open: () => openView(docOf(m)) }] : []), ...(m.files || []).map(f => ({ c, f, icon: f.kind === 'image' ? 'pic' : /^(video|frames)$/.test(f.kind) ? 'vid' : 'doc', title: f.name, sub: kindName(f), open: () => openView({ kind: 'file', file: f }) }))]).reverse());
   $('libList').innerHTML = shelf.map((x, i) => artHTML(`data-i="${i}"`, x.icon, x.title, `${x.sub} · ${x.c.title}`)).join('') || '<p class="none">Web pages, documents, pictures and files from your chats will show up here.</p>';
   show($('lib'));
   shelf.slice(0, 60).forEach((x, i) => { if (x.f?.kind === 'image') files.url(x.f).then(u => { const im = new Image; im.src = u; im.alt = ''; $('libList').children[i]?.querySelector('i').replaceChildren(im); }, () => {}); });
@@ -773,7 +823,8 @@ function drawSet(tab) {
   if (tab) for (const b of $('set').querySelectorAll('[role=tab]')) { const on = b.dataset.t === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('p-' + b.dataset.t).hidden = !on; }
   $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length;
   $('mList').innerHTML = S.memory.list.map(x => `<li><span>${esc(x.text)}</span><button class="bad" data-id="${esc(x.id)}" aria-label="Forget: ${esc(x.text)}">Forget</button></li>`).toReversed().join('') || '<li><span class="hint">Nothing saved yet. Tell Olad about yourself in any chat, or add something above.</span></li>';
-  $('kList').innerHTML = Object.keys(SERVICES).filter(keyOf).map(p => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(keyOf(p).slice(-4))}</small></span><button class="bad" data-p="${p}">Remove</button></li>`).join('');
+  $('kList').innerHTML = Object.keys(SERVICES).flatMap(p => keysOf(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
+  $('kHave').hidden = !Object.keys(SERVICES).some(keyOf);
   drawKey(); $('who').textContent = user.email;
 }
 $('setBtn').onclick = () => openSettings();
@@ -788,34 +839,46 @@ $('mAdd').onsubmit = e => { e.preventDefault(); const t = $('mText').value.trim(
 $('mList').onclick = e => { const b = e.target.closest('button'); if (b) { change('memory', { ...S.memory, list: S.memory.list.filter(x => x.id !== b.dataset.id) }); drawSet(); } };
 $('mClear').onclick = () => { const b = $('mClear'); if (b.dataset.sure) { change('memory', { ...S.memory, list: [] }); drawSet(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to forget everything'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Forget everything'; }, 3000); } };
 $('kSvc').innerHTML = Object.entries(SERVICES).map(([p, s]) => `<option value="${p}">${s.name}</option>`).join('');
-function drawKey() { const p = $('kSvc').value, s = SERVICES[p]; $('kLink').href = s.link; $('kLink').textContent = `Get a key from ${s.name}`; $('kOk').textContent = keyOf(p) ? 'Replace key' : 'Add key'; }
+function drawKey() { const p = $('kSvc').value, s = SERVICES[p]; $('kLink').href = s.link; $('kLink').textContent = `Get a key from ${s.name}`; }
 $('kSvc').onchange = drawKey;
 $('kText').oninput = () => { const p = Object.keys(SERVICES).find(p => SERVICES[p].like?.test($('kText').value.trim())); if (p) { $('kSvc').value = p; drawKey(); } };
-const setKey = (p, k) => { if (p === 'openrouter') change('key', k); else { const keys = { ...S.keys }; if (k) keys[p] = k; else delete keys[p]; change('keys', keys); } delete lists[p]; };
-$('kList').onclick = e => { const b = e.target.closest('button'); if (b) { setKey(b.dataset.p, ''); drawSet(); } };
+function setKeys(p, list) {
+  const [first = '', ...rest] = list;
+  if (first !== keyOf(p)) { if (p === 'openrouter') change('key', first); else { const keys = { ...S.keys }; if (first) keys[p] = first; else delete keys[p]; change('keys', keys); } }
+  const more = { ...S.more }; if (rest.length) more[p] = rest; else delete more[p]; change('more', more);
+  delete lists[p]; delete works[p];
+}
+$('kList').onclick = e => { const b = e.target.closest('button'); if (b) { setKeys(b.dataset.p, keysOf(b.dataset.p).filter((k, i) => i !== +b.dataset.i)); drawSet(); drawSide(); } };
 $('kAdd').onsubmit = async e => {
   e.preventDefault(); const k = $('kText').value.trim(), p = $('kSvc').value, bad = t => { $('kErr').textContent = t; $('kErr').hidden = false; };
   $('kErr').hidden = true;
   if (!/^[\x21-\x7e]{8,400}$/.test(k)) return bad('Paste your whole key first.');
+  if (keysOf(p).includes(k)) return bad('You already added this key.');
+  if (keysOf(p).length > 9) return bad(`You can keep up to 10 keys for ${SERVICES[p].name}.`);
   $('kOk').disabled = true;
   try { await call(p, p === 'openrouter' ? 'key' : 'models', { key: k }); }
   catch (x) { return bad([400, 401, 403].includes(x.status) ? `${SERVICES[p].name} did not accept this key. Check the service, and that you copied all of the key.` : x.shown || 'Could not check this key. Try again.'); }
   finally { $('kOk').disabled = false; }
-  setKey(p, k); $('kText').value = ''; drawSet();
-  if (pending && keyOf(svc())) { $('set').close(); ask(); }
-  else if (svc() !== p) { const again = pending; $('set').close(); openModels('', p); toast(`${SERVICES[p].name} is added. Choose a model${again ? ', then send your message again' : ''}.`); }
-  else toast(`${SERVICES[p].name} is added.`);
+  const extra = keysOf(p).length; setKeys(p, [...keysOf(p), k]); $('kText').value = ''; drawSet();
+  if (pending && chosen().length) { $('set').close(); ask(); }
+  else if (!extra && !chosen().some(m => svcOf(m) === p)) { const again = pending; $('set').close(); openModels('', p); toast(`${SERVICES[p].name} is added. Your other keys still work. Choose a model${again ? ', then send your message again' : ''}.`); }
+  else toast(extra ? `Added. You now have ${extra + 1} ${SERVICES[p].name} keys.` : `${SERVICES[p].name} is added.`);
 };
 
 /* ---- Model picker ---- */
-let need = '', ready = {}, only = '';
+let need = '', ready = {}, only = '', several = false;
 async function openModels(n = '', p = '') {
-  need = n; only = p; $('find').value = ''; show($('modDlg')); ready = {}; drawModels();
+  need = n; only = p; several = S.team.length > 0; $('find').value = ''; show($('modDlg')); ready = {}; drawModels();
   const all = Object.keys(SERVICES).filter(p => keyOf(p) || p === 'openrouter');
   await Promise.all(all.map(async p => { try { ready[p] = await loadList(p); } catch (e) { ready[p] = e?.shown || 'Could not load the models. Close this and open it again.'; } drawModels(); }));
 }
 const FITS = { free: m => m.note === 'Free' || m.id === FREE.id, image: m => m.sees.includes('image'), video: m => m.sees.includes('video'), draw: m => m.makes.includes('image') };
 function drawModels() {
+  const picked = [S.model, ...S.team], on = m => picked.some(x => sameModel(x, m));
+  $('several').checked = several; $('modDone').hidden = !several;
+  $('modDone').textContent = picked.length > 1 ? `Use these ${picked.length} models` : 'Use this model';
+  $('chosen').hidden = !several;
+  $('chosen').innerHTML = picked.map((m, i) => `<li><span><b>${esc(shortName(m.name))}</b><small>${SERVICES[svcOf(m)].name}${keyOf(svcOf(m)) ? '' : ' · no key, so it is skipped'}</small></span>${picked.length > 1 ? `<button class="icon" data-i="${i}" aria-label="Remove ${esc(m.name)}">${ICON.x}</button>` : ''}</li>`).join('');
   for (const b of $('need').children) b.setAttribute('aria-pressed', b.dataset.n === need);
   const q = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), order = Object.keys(SERVICES).filter(p => keyOf(p) || p === 'openrouter').sort((a, b) => (b === only) - (a === only));
   $('models').innerHTML = order.map(p => {
@@ -825,12 +888,25 @@ function drawModels() {
     const hit = l.filter(m => (!need || FITS[need](m)) && q.every(w => (m.name + ' ' + m.id).toLowerCase().includes(w)));
     if (!hit.length) return order.length > 1 && (q.length || need) ? '' : head + '<p class="none">No models match.</p>';
     const can = m => [m.note, m.sees.includes('video') ? 'pictures and video' : m.sees.includes('image') && p === 'openrouter' ? 'pictures' : '', m.makes.includes('image') ? 'makes pictures' : ''].filter(Boolean).join(' · ');
-    return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" aria-current="${m.id === S.model.id && p === svc()}">${esc(m.name)}<small>${esc(can(m) || m.id)}</small></button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
+    return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${sameModel(m, S.model)}"`}>${esc(m.name)}<small>${esc(can(m) || m.id)}</small></button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
   }).join('') || '<p class="none">No models match. Try a shorter search.</p>';
 }
 $('model').onclick = () => openModels(); $('find').oninput = drawModels;
 $('need').onclick = e => { const b = e.target.closest('button'); if (b) { need = need === b.dataset.n ? '' : b.dataset.n; drawModels(); } };
-$('models').onclick = e => { const b = e.target.closest('button'); if (!b) return; change('model', { p: b.dataset.p, id: b.dataset.id, name: b.dataset.name }); $('modDlg').close(); drawSide(); check(); };
+function setModels([first, ...rest]) { change('model', first); change('team', rest); drawSide(); check(); }
+$('models').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const m = { p: b.dataset.p, id: b.dataset.id, name: b.dataset.name }, now = [S.model, ...S.team];
+  if (!several) { setModels([m]); return $('modDlg').close(); }
+  const rest = now.filter(x => !sameModel(x, m));
+  if (rest.length < now.length) { if (rest.length) setModels(rest); }
+  else if (now.length >= TEAM) return toast(`You can use up to ${TEAM} models at once. Remove one first.`);
+  else setModels([...now, m]);
+  drawModels();
+};
+$('several').onchange = () => { several = $('several').checked; if (!several) setModels([S.model]); drawModels(); };
+$('chosen').onclick = e => { const b = e.target.closest('button'); if (b) { setModels([S.model, ...S.team].filter((m, i) => i !== +b.dataset.i)); drawModels(); } };
+$('modDone').onclick = () => $('modDlg').close();
 $('modKeys').onclick = () => { $('modDlg').close(); openSettings('keys'); };
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
@@ -914,7 +990,7 @@ function mine(id) {
 }
 function take({ id, t, v }) {
   if ((mine(id)?.t || 0) >= t || run?.chat.id === id) return false;
-  if (id in DEFAULTS) { S[id] = v ?? structuredClone(DEFAULTS[id]); times[id] = t; if (id === 'key' || id === 'keys') for (const p in lists) delete lists[p]; }
+  if (id in DEFAULTS) { S[id] = v ?? structuredClone(DEFAULTS[id]); times[id] = t; if (id === 'key' || id === 'keys' || id === 'more') for (const p in lists) delete lists[p]; }
   else {
     if (v && !Array.isArray(v.msgs)) return false;
     const i = chats.findIndex(c => c.id === id), old = chats[i], c = v && { id, t, title: v.title || '', msgs: v.msgs, read: v.read };
@@ -968,8 +1044,8 @@ async function start(u) {
   if (S.key) times.key ??= 1; if (store.get('model', null) && S.model.id !== FREE.id) times.model ??= 1;
   for (const c of chats) c.t ??= 1;
   // Without a key here, wait for the account's own key before asking for one.
-  const first = keyOf(svc()) ? trySync() : sync();
-  if (!keyOf(svc())) await first;
+  const first = chosen().length ? trySync() : sync();
+  if (!chosen().length) await first;
   $('pass').value = ''; document.body.classList.add('in');
   chat = blank(); draw();
   if (!Object.keys(SERVICES).some(keyOf)) openSettings('keys', 'openrouter');

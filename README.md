@@ -22,6 +22,7 @@ You type your keys into the page. They are saved encrypted in your Olad account.
 - **Artifacts:** web pages open full screen, and documents open as PDF or Word. Everything can be downloaded, and the Library lists it all.
 - **App:** "Download the app" installs Olad on a phone or computer, with its own icon and no browser bar. It is the same site, so every deploy updates the app, and it needs the internet. `public/manifest.webmanifest` holds its name and icons.
 - **Other AI services:** keys for OpenAI, Anthropic, Google Gemini, Groq, Mistral, DeepSeek and xAI add their models to the list. OpenRouter is called straight from the browser. The others go through `/api/relay/`, which passes the call on and keeps nothing.
+- **Several keys and models:** a user can keep up to 10 keys for each service. If one is refused, out of credit or over its limit, the next one is tried. Up to 3 models can answer the same message at the same time, each with its own key and its own charge. The chat continues from the answer that is open.
 
 Web pages that the AI writes run at `/preview`, and its drawing code at `/draw`. `public/_headers` puts those addresses in a sandbox, so their code cannot reach the account, keys, chats or cookies. Keep that file.
 

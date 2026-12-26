@@ -159,6 +159,16 @@ dialog[open]{animation:rise .26s var(--ease)}dialog[open]::backdrop{animation:fa
 #models small{display:block;overflow-wrap:anywhere}
 #getSteps{padding-left:1.4em;margin:0 0 22px}#getSteps li{margin:0 0 12px;padding-left:6px}#getLink{margin-bottom:18px}
 #modKeys{width:100%;margin-top:16px}
+#modDlg .switch{margin:12px 0 4px}#chosen{border-top:1px solid var(--line);margin:14px 0 0}
+#models button[aria-pressed=true]{background:var(--me);box-shadow:inset 3px 0 var(--solid)}
+#modDone{position:sticky;bottom:0;width:100%;min-height:50px;margin-top:10px;box-shadow:0 14px 0 14px var(--bg)}
+#kHave{margin:30px 0 0;font-size:17px;font-weight:600}
+#teamBtn{font-size:14px;white-space:nowrap;color:var(--soft);padding:0 8px}
+#model b{font-size:13px;font-weight:650;background:var(--me);color:var(--brand);border-radius:8px;padding:1px 7px}
+.alts{display:flex;gap:6px;overflow-x:auto;margin:0 0 14px;padding:3px;scrollbar-width:none}
+.alts button{flex:none;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--line);font-size:15px;font-weight:500;color:var(--soft)}
+.alts [aria-pressed=true]{background:var(--me);border-color:var(--brand);color:var(--brand);font-weight:600}.alts .bad{color:var(--bad)}
+.alts .live::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--brand);margin-right:8px;animation:pulse .8s infinite alternate}
 #libList{display:grid;grid-template-columns:1fr;gap:4px;padding-top:8px}
 #libList .art{max-width:none;margin:0;box-shadow:none;border-color:transparent;background:none;border-radius:16px;padding:8px}
 .none{color:var(--soft);padding:16px 0}
