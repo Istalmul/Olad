@@ -2,7 +2,7 @@
 
 A personal chatbot that uses your own OpenRouter API key. The page is `public/index.html` and the account server is `src/index.js`. There is no build step.
 
-You type the key into the page. It is saved in that browser only and sent only to OpenRouter. Never put the key in this repository.
+You type the key into the page. It is saved encrypted in your Olad account and used only with OpenRouter. Never put the key in this repository.
 
 ## Put it online with Cloudflare
 
@@ -18,8 +18,9 @@ Every later push to the production branch updates the site.
 Visitors enter their email first. A new email gets "Create your account"; an email that already has an account gets "Log in to your email". Both use a password.
 
 - Accounts are stored in a Cloudflare Durable Object, which the first deploy creates. Passwords are stored only as salted scrypt hashes.
-- Chats and OpenRouter keys are not stored on the server. They stay in each browser, separately for each account.
+- Each account keeps its own OpenRouter key, model and chats, so they appear on every device after login. They are encrypted with a key that only the user's password or a current login can open. If a password is lost, that data cannot be recovered.
+- The browser keeps a working copy, which logging out removes.
 - Olad sends no email, so addresses are not verified and there is no "forgot password".
-- To see or delete accounts, open **Durable Objects** in the Cloudflare dashboard, select the `Accounts` class, open **Data Studio** and enter the name `accounts`. The table is `users`. Deleting a row lets that email sign up again as a new account; chats saved under the old one will no longer show.
+- To see or delete accounts, open **Durable Objects** in the Cloudflare dashboard, select the `Accounts` class, open **Data Studio** and enter the name `accounts`. The table is `users`. Deleting a row lets that email sign up again as a new, empty account.
 
 To run it on a computer: `npx wrangler dev`.

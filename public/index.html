@@ -136,7 +136,7 @@ aside{position:fixed;inset:0 auto 0 0;width:min(310px,86vw);z-index:2;visibility
 <dialog id="keyDlg" aria-labelledby="keyTitle">
   <form id="keyForm">
     <h2 id="keyTitle">Add your OpenRouter key</h2>
-    <p>The key is saved in this browser and sent only to OpenRouter. You can make one at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener" style="color:var(--brand)">openrouter.ai/settings/keys</a>.</p>
+    <p>The key is saved in your Olad account, encrypted, so you only add it once. It is used only with OpenRouter. You can make one at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener" style="color:var(--brand)">openrouter.ai/settings/keys</a>.</p>
     <input id="key" type="password" placeholder="sk-or-v1-…" aria-label="OpenRouter API key" autocomplete="off" autocapitalize="off" spellcheck="false">
     <p class="err" id="keyErr" role="alert" hidden></p>
     <div class="row">
@@ -160,14 +160,20 @@ aside{position:fixed;inset:0 auto 0 0;width:min(310px,86vw);z-index:2;visibility
 const API='https://openrouter.ai/api/v1', $=id=>document.getElementById(id);
 const ICON={send:'<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',stop:'<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor"/></svg>',del:'<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>'};
 let user=null;
-// Each account has its own key, model and chats in this browser.
+// Each account has its own copy of the key, model and chats in this browser. sync() keeps it and the account the same.
 const at=k=>'olad.'+user.id+'.'+k;
 const store={
   get(k,d){try{return JSON.parse(localStorage.getItem(at(k)))??d}catch{return d}},
-  set(k,v){try{localStorage.setItem(at(k),JSON.stringify(v));return true}catch{return false}},
-  del(k){try{localStorage.removeItem(at(k))}catch{}}
+  set(k,v){try{localStorage.setItem(at(k),JSON.stringify(v));return true}catch{return false}}
 };
 let key='', model={id:'openrouter/free',name:'Free models (automatic)'}, chats=[], chat=null, run=null, list=null, pending=false;
+let times={}, gone={};
+// A change is always newer than what it replaces, even if this device's clock is behind.
+const stamp=t=>Math.max(Date.now(),(t||0)+1);
+const setKey=k=>{key=k;times.key=stamp(times.key);keep();queueSync()};
+const setModel=m=>{model=m;times.model=stamp(times.model);keep();queueSync()};
+function drop(c){chats=chats.filter(x=>x!==c);gone[c.id]=stamp(c.t);keep();queueSync()}
+function keep(){store.set('key',key);store.set('model',model);store.set('times',times);store.set('gone',gone);return store.set('chats',chats)}
 const blank=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',msgs:[]});
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 
@@ -218,7 +224,9 @@ function md(src){
 
 function save(){
   if(chat.msgs.length&&!chats.includes(chat))chats.unshift(chat);
-  if(!store.set('chats',chats))toast='This browser is out of storage, so new messages are not being saved. Delete some old chats.';
+  chat.t=stamp(Math.max(chat.t||0,gone[chat.id]||0));delete gone[chat.id];
+  if(!keep())toast='This browser is out of storage, so new messages are kept only in your account. Delete some old chats.';
+  queueSync();
 }
 let toast='';
 function drawSide(){
@@ -295,7 +303,7 @@ async function ask(){
     else msg.err=e?.shown||'Could not reach OpenRouter. Check your internet connection and try again.';
   }
   run=null;
-  if(chats.includes(r.chat)){save();}
+  if(chats.includes(r.chat)){const now=chat;chat=r.chat;save();chat=now}
   if(r.chat===chat)draw();else{$('send').innerHTML=ICON.send;$('send').setAttribute('aria-label','Send');draw()}
 }
 function submit(){
@@ -319,7 +327,7 @@ $('chats').onclick=e=>{
   if(b.className==='open')return go(c);
   if(armed!==c){armed=c;b.textContent='Delete?';b.style.color='var(--bad)';setTimeout(()=>{if(armed===c){armed=null;drawSide()}},3000);return}
   armed=null;if(run?.chat===c)run.ctl.abort();
-  chats=chats.filter(x=>x!==c);store.set('chats',chats);toast='';if(c===chat)chat=blank();draw();
+  drop(c);toast='';if(c===chat)chat=blank();draw();
 };
 $('log').addEventListener('toggle',e=>{const i=e.target.closest('[data-i]')?.dataset.i;if(i&&chat.msgs[i])chat.msgs[i].open=e.target.open},true);
 $('log').onclick=async e=>{
@@ -328,13 +336,13 @@ $('log').onclick=async e=>{
   if(b.dataset.a==='copy'){try{await navigator.clipboard.writeText(m.content);b.textContent='Copied'}catch{b.textContent='Copy failed'}setTimeout(()=>b.textContent='Copy',1500)}
   else if(run)return;
   else if(b.dataset.a==='retry'){if(m.role==='assistant')chat.msgs.pop();ask()}
-  else if(b.dataset.a==='edit'){$('box').value=m.content;chat.msgs.length=i;if(!i){chat.title='';chats=chats.filter(c=>c!==chat);store.set('chats',chats)}else save();draw();fit();$('box').focus()}
+  else if(b.dataset.a==='edit'){$('box').value=m.content;chat.msgs.length=i;if(!i){chat.title='';drop(chat)}else save();draw();fit();$('box').focus()}
 };
 
 function openKey(){nav(false);$('key').value='';$('keyErr').hidden=true;$('keyDel').hidden=!key;$('keyTitle').textContent=key?'Change your OpenRouter key':'Add your OpenRouter key';$('keyDlg').showModal()}
 $('keyBtn').onclick=openKey;$('keyNo').onclick=()=>$('keyDlg').close();
 $('keyDlg').onclose=()=>{pending=false};
-$('keyDel').onclick=()=>{key='';store.del('key');$('keyDlg').close()};
+$('keyDel').onclick=()=>{setKey('');$('keyDlg').close()};
 $('keyForm').onsubmit=async e=>{
   e.preventDefault();const k=$('key').value.trim(),bad=t=>{$('keyErr').textContent=t;$('keyErr').hidden=false};
   if(!/^[\x21-\x7e]+$/.test(k))return bad('Paste your key first. It starts with sk-or-.');
@@ -342,7 +350,7 @@ $('keyForm').onsubmit=async e=>{
   try{const r=await fetch(API+'/key',{headers:{Authorization:'Bearer '+k}});if(r.status===401)return bad('OpenRouter did not accept this key. Check that you copied all of it.')}
   catch{return bad('Could not reach OpenRouter to check the key. Check your connection and try again.')}
   finally{$('keyOk').disabled=false}
-  key=k;store.set('key',k);const p=pending;$('keyDlg').close();if(p)ask();
+  setKey(k);const p=pending;$('keyDlg').close();if(p)ask();
 };
 
 function drawModels(){
@@ -361,13 +369,13 @@ $('model').onclick=async()=>{
   drawModels();
 };
 $('find').oninput=$('free').onchange=drawModels;$('modNo').onclick=()=>$('modDlg').close();
-$('models').onclick=e=>{const b=e.target.closest('button');if(!b)return;model={id:b.dataset.id,name:b.dataset.name};store.set('model',model);$('modDlg').close();drawSide()};
+$('models').onclick=e=>{const b=e.target.closest('button');if(!b)return;setModel({id:b.dataset.id,name:b.dataset.name});$('modDlg').close();drawSide()};
 
 /* Accounts: ask for the email first, then sign up or log in. */
 let step='email';
 async function api(path,body){
   let r,j;
-  try{r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});j=await r.json()}
+  try{r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)}:{cache:'no-store',signal:AbortSignal.timeout(30000)});j=await r.json()}
   catch{throw{error:'Could not reach Olad. Check your internet connection and try again.'}}
   if(!r.ok)throw j;
   return j;
@@ -398,7 +406,7 @@ $('authForm').onsubmit=async e=>{
   $('authOk').disabled=true;
   try{
     if(step==='email')showAuth((await api('check',{email})).exists?'login':'signup');
-    else{const u=(await api(step,{email,password})).user;signal();start(u)}
+    else{const u=(await api(step,{email,password})).user;signal();await start(u)}
   }catch(x){
     if(x.code==='exists')showAuth('login',x.error);
     else if(x.code==='unknown')showAuth('signup',x.error);
@@ -407,17 +415,72 @@ $('authForm').onsubmit=async e=>{
 };
 $('outBtn').onclick=async()=>{
   $('outBtn').disabled=true;
-  try{await api('logout',{});signal();location.reload()}
+  // Once everything is safely in the account, this browser forgets it.
+  try{const safe=await sync().catch(()=>false);await api('logout',{});if(safe)forget();signal();location.reload()}
   catch(x){$('outBtn').disabled=false;nav(false);toast='You are still logged in. '+(x.error||'Try again.');draw();toast=''}
 };
 // Other open tabs follow a login or a logout.
 const signal=()=>{try{localStorage.setItem('olad.changed',Date.now())}catch{}};
 addEventListener('storage',e=>{if(e.key==='olad.changed')location.reload()});
-function start(u){
+const forget=()=>{try{for(const k of Object.keys(localStorage))if(k.startsWith(at('')))localStorage.removeItem(k)}catch{}};
+
+/* Keeping this browser and the account the same: the newest version of each item wins. */
+const stuck=new Set();let syncing=null,again=false,timer=0;
+function mine(id){
+  if(id==='key')return times.key&&{t:times.key,v:key};
+  if(id==='model')return times.model&&{t:times.model,v:model};
+  const c=chats.find(c=>c.id===id);
+  return c?{t:c.t,v:{title:c.title,msgs:c.msgs}}:gone[id]&&{t:gone[id],v:null};
+}
+function take({id,t,v}){
+  if((mine(id)?.t||0)>=t||run?.chat.id===id)return false;
+  if(id==='key'){key=v;times.key=t}
+  else if(id==='model'){model=v;times.model=t}
+  else{
+    const i=chats.findIndex(c=>c.id===id),old=chats[i],c=v&&{id,t,title:v.title,msgs:v.msgs};
+    if(i>=0)chats.splice(i,1);
+    if(c){chats.push(c);chats.sort((a,b)=>a.id<b.id?1:-1);delete gone[id]}
+    if(old&&old===chat)chat=c||blank();
+  }
+  return true;
+}
+async function pass(){
+  let safe=true;
+  for(;;){
+    const have={...gone,...times};for(const c of chats)have[c.id]=c.t;
+    const r=await api('sync',{user:user.id,have}),took=r.items.filter(take).length;
+    if(took){keep();if(document.body.classList.contains('in')&&!run)draw()}
+    for(const id of r.want){
+      const m=mine(id);if(!m)continue;
+      if(stuck.has(id)||run?.chat.id===id){safe=false;continue}
+      try{await api('save',{user:user.id,id,...m});if(m.v===null&&gone[id]===m.t){delete gone[id];keep()}}
+      catch(x){if(x.code!=='big'&&x.code!=='full')throw x;stuck.add(id);safe=false;toast=x.error;if(!run)draw()}
+    }
+    if(!r.more||!took)return safe&&!r.more;
+  }
+}
+// Runs one pass at a time; a call during a pass gets one more pass after it.
+function sync(){
+  clearTimeout(timer);
+  if(syncing){again=true;return syncing}
+  return syncing=(async()=>{try{let ok;do{again=false;ok=await pass()}while(again);return ok}finally{syncing=null}})();
+}
+function trySync(){sync().catch(x=>{if(x.code==='session'&&!run&&!$('box').value)location.reload()})}
+function queueSync(){clearTimeout(timer);timer=setTimeout(trySync,700)}
+document.addEventListener('visibilitychange',()=>{if(user&&!document.hidden)trySync()});
+addEventListener('online',()=>{if(user)trySync()});
+
+async function start(u){
   user=u;
   // Chats and the key saved before accounts existed go to the first account used in this browser.
   try{for(const k of['key','model','chats']){const v=localStorage.getItem('olad.'+k);if(v!==null){if(localStorage.getItem(at(k))===null)localStorage.setItem(at(k),v);localStorage.removeItem('olad.'+k)}}}catch{}
   key=store.get('key','');model=store.get('model',model);chats=store.get('chats',[]);
+  times=store.get('times',{});gone=store.get('gone',{});stuck.clear();
+  // Items from before accounts kept data count as old, so they never replace what the account has.
+  if(key)times.key??=1;if(store.get('model',null))times.model??=1;
+  for(const c of chats)c.t??=1;
+  // Without a key here, wait for the account's own key before asking for one.
+  if(!key)await sync();else trySync();
   $('who').textContent=user.email;$('pass').value='';
   document.body.classList.add('in');
   chat=chats[0]||blank();draw();
@@ -425,7 +488,7 @@ function start(u){
 }
 async function boot(){
   $('authOk').disabled=true;
-  try{const u=(await api('me')).user;u?start(u):showAuth('email')}
+  try{const u=(await api('me')).user;if(u)await start(u);else showAuth('email')}
   catch(x){showAuth('offline',x.error||'Something went wrong. Try again.')}
   finally{$('authOk').disabled=false}
 }
