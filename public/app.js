@@ -1,6 +1,7 @@
 import { parse, html, esc } from './md.js';
 import * as files from './files.js';
 import * as docs from './docs.js';
+import * as web from './web.js';
 
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -13,6 +14,7 @@ const ICON = {
   edit: P('<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>'), again: P('<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>'), save: P('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
   pic: P('<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M5 17l5-4 3 2 3-3 4 4"/>'), vid: P('<rect x="3.5" y="6" width="12" height="12" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3"/>'),
   doc: P('<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V4.5a1 1 0 0 1 1-1zM14 3.5V8h4M9 12h6M9 16h4"/>'), web: P('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17M6.5 7.300h.01M9 7.300h.01"/>'),
+  globe: P('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>'), dig: P('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5M11 8.5v5"/>'),
   phone: P('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'), mind: P('<path d="M12 4v16M12 6a3 3 0 0 0-5.5 1.5A3.5 3.5 0 0 0 5 14a3.5 3.5 0 0 0 7 3M12 6a3 3 0 0 1 5.5 1.5A3.5 3.5 0 0 1 19 14a3.5 3.5 0 0 1-7 3"/>'), go: P('<path d="M9 6l6 6-6 6"/>'),
 };
 const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z"/><circle cx="16" cy="16" r="5"/></svg>';
@@ -28,9 +30,10 @@ const store = {
   set(k, v) { try { localStorage.setItem(at(k), JSON.stringify(v)); return true; } catch { return false; } }
 };
 const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
-// Settings that follow the account: the OpenRouter key, other keys, the model, instructions and memory.
-const DEFAULTS = { key: '', keys: {}, model: FREE, persona: { name: '', text: '' }, memory: { on: true, list: [] } };
+// Settings that follow the account: the OpenRouter key, other keys, the model, instructions, memory and web search.
+const DEFAULTS = { key: '', keys: {}, model: FREE, persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on' };
 let S = structuredClone(DEFAULTS), chats = [], chat = null, run = null, tray = [], times = {}, gone = {};
+let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
 const stamp = t => Math.max(Date.now(), (t || 0) + 1); // a change is always newer than what it replaces, even if this clock is behind
 function change(k, v) { S[k] = v; times[k] = stamp(times[k]); keep(); queueSync(); }
@@ -76,7 +79,7 @@ document.querySelectorAll('dialog').forEach(d => {
 addEventListener('popstate', () => { if (skip) { skip--; return; } layers.pop()?.close(); });
 function menu(anchor, items) {
   const d = $('pop');
-  d.innerHTML = items.map(([icon, text], i) => `<button data-i="${i}">${ICON[icon]}${esc(text)}</button>`).join('');
+  d.innerHTML = items.map(([icon, text, , sub], i) => `<button data-i="${i}">${ICON[icon]}<span>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`).join('');
   d.onclick = e => { const b = e.target.closest('button'); if (b) { d.close(); items[b.dataset.i][2](); } };
   show(d);
   const a = anchor.getBoundingClientRect(), r = d.getBoundingClientRect();
@@ -134,9 +137,9 @@ function loadList(p) {
     if (!Array.isArray(all)) throw 0;
     if (p !== 'openrouter') return all.map(m => ({ p, id: String(m.id).replace(/^models\//, ''), name: m.display_name || String(m.id).replace(/^models\//, ''), sees: SERVICES[p].sees, makes: ['text'] })).filter(m => !NOT_CHAT.test(m.id));
     const price = m => { const a = +m.pricing?.prompt, b = +m.pricing?.completion; return a === 0 && b === 0 ? 'Free' : a >= 0 && b >= 0 ? `$${+(a * 1e6).toFixed(3)} in, $${+(b * 1e6).toFixed(3)} out per million tokens` : 'Price varies'; };
-    const out = all.map(m => ({ p, id: m.id, name: m.name || m.id, sees: m.architecture?.input_modalities || ['text'], makes: m.architecture?.output_modalities || ['text'], note: price(m) })).filter(m => m.makes.includes('text') || m.makes.includes('image'));
+    const out = all.map(m => ({ p, id: m.id, name: m.name || m.id, sees: m.architecture?.input_modalities || ['text'], makes: m.architecture?.output_modalities || ['text'], note: price(m), cost: +m.pricing?.prompt, tools: m.supported_parameters?.includes('tools') ?? true })).filter(m => m.makes.includes('text') || m.makes.includes('image'));
     for (const m of out) if (!m.makes.includes('text') && m.note === 'Free') m.note = 'Price on OpenRouter';
-    const auto = (id, name, note) => { const i = out.findIndex(m => m.id === id), m = i < 0 ? { p, id, sees: ['text', 'image'], makes: ['text'] } : out.splice(i, 1)[0]; return { ...m, makes: ['text'], name, note }; };
+    const auto = (id, name, note) => { const i = out.findIndex(m => m.id === id), m = i < 0 ? { p, id, sees: ['text', 'image'], makes: ['text'] } : out.splice(i, 1)[0]; return { ...m, makes: ['text'], tools: true, name, note }; };
     return [auto(FREE.id, FREE.name, 'OpenRouter picks a free model for you'), auto('openrouter/auto', 'Best model (automatic)', 'OpenRouter picks a model; uses credit'), ...out];
   })().catch(e => { delete lists[p]; throw e; });
 }
@@ -195,14 +198,25 @@ function msgHTML(m, i) {
     if (pages.length && blocks.includes(b) && (b.lang === 'css' || isJs(b))) return `<p class="hint">${b.lang === 'css' ? 'Styles' : 'JavaScript'}${writing ? ': writing…' : ' included in the page.'}</p>`;
     return `<div class="code"><div class="bar"><span>${esc(b.lang || 'text')}</span>${isJs(b) && !pages.length && !writing ? `<button data-a="run" data-n="${blocks.indexOf(b)}">Run</button>` : ''}<button data-a="code">Copy</button></div><pre tabindex="0"><code>${esc(b.text)}</code></pre></div>`;
   };
-  return (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
+  return webHTML(m, busy) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
     + (m.content ? `<div class="txt">${html(blocks, code)}</div>` : '')
     + (media && m.content ? media.replace('"media"', '"media after"') : media)
     + (m.doc && !busy ? artHTML('data-a="doc"', 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
-    + (busy && !m.content && !m.think ? `<div class="wait" role="status">${MARK}${esc(run.note || 'Thinking')}</div>` : '')
+    + (busy && !m.content && !m.think && !m.web?.steps.length ? `<div class="wait" role="status">${MARK}${esc(run.note || 'Thinking')}</div>` : '')
     + (m.err ? `<p class="err" role="alert">${esc(m.err)}</p>` : '')
     + (m.learned?.length ? `<button class="learned" data-a="learned">${ICON.mind}<span>Remembered: ${esc(m.learned.join(' '))}</span></button>` : '')
     + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model ? `<span>${esc(m.model)}</span>` : ''}</div>`);
+}
+const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// What was searched and read for this reply, and what it cost.
+function webHTML(m, busy) {
+  const w = m.web; if (!w?.steps.length) return '';
+  const s = w.steps.filter(x => x.k === 'search').length, o = w.steps.length - s;
+  const sum = busy && run.note ? run.note + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ');
+  const row = x => x.k === 'search' ? `<li>${ICON.dig}<span>${esc(x.q)}<small>${esc(x.err || count(x.n ?? 0, 'result', 'results'))}</small></span></li>`
+    : `<li>${ICON.web}<span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || host(x.url))}</a><small>${esc(x.err || host(x.url))}</small></span></li>`;
+  return `<details class="web" ${w.open ? 'open' : ''}><summary>${ICON.globe}<span>${esc(sum)}</span></summary><ul>${w.steps.map(row).join('')}</ul></details>` + (w.note ? `<p class="err">${esc(w.note)}</p>` : '');
 }
 const findFile = id => { for (const c of [chat, ...chats]) { const f = c && filesIn(c.msgs).find(f => f.id === id); if (f) return f; } };
 function hydrate(root) {
@@ -214,14 +228,14 @@ function hydrate(root) {
 function hello() {
   const h = new Date().getHours(), n = S.persona.name.trim();
   return `<div class="hello"><h2><em>Good ${h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}${n ? ',' : '.'}</em>${n ? ' ' + esc(n) + '.' : ''}<br>What are we making?</h2><div class="starts">
-    <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button><button data-s="+">${ICON.pic}Picture or video</button></div></div>`;
+    <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button><button data-s="?">${ICON.dig}Deep research</button><button data-s="+">${ICON.pic}Picture or video</button></div></div>`;
 }
 function draw() {
   const log = $('log');
   log.innerHTML = chat.msgs.length ? chat.msgs.map((m, i) => `<div class="${m.role === 'user' ? 'me' : 'bot'}" data-i="${i}">${msgHTML(m, i)}</div>`).join('') : hello();
   hydrate(log); log.scrollTop = chat.msgs.length ? log.scrollHeight : 0;
   $('send').innerHTML = run ? ICON.stop : ICON.send; $('send').setAttribute('aria-label', run ? 'Stop' : 'Send');
-  drawSide();
+  drawSide(); drawWeb();
 }
 function drawMsg(m) { const i = chat.msgs.indexOf(m), el = i >= 0 && $('log').querySelector(`[data-i="${i}"]`); if (el) { el.innerHTML = msgHTML(m, i); hydrate(el); } }
 let queued = false;
@@ -244,6 +258,22 @@ function drawSide() {
   $('model').innerHTML = `<span>${esc(shortName(S.model.name))}</span>${ICON.down}`;
   $('setBtn').innerHTML = ICON.set + '<span>Settings</span>';
 }
+
+/* ---- Web search button ---- */
+function drawWeb() {
+  const b = $('web'), on = deep || S.web === 'on';
+  b.innerHTML = (deep ? ICON.dig : ICON.globe) + `<span>${deep ? 'Deep research' : on ? 'Web' : 'Web off'}</span>`; b.classList.toggle('on', on);
+  b.setAttribute('aria-label', `Web search: ${deep ? 'deep research' : on ? 'on' : 'off'}`);
+  $('box').placeholder = deep ? 'What should Olad research?' : 'Message Olad';
+}
+$('web').onclick = () => {
+  const set = (d, v) => () => { deep = d; if (v !== S.web) change('web', v); drawWeb(); $('box').focus(); }, key = S.key ? '' : ' Searching needs an OpenRouter key, even with other models.';
+  menu($('web'), [
+    ['globe', 'Web on', set(false, 'on'), `The AI searches and opens websites when it needs to. Each search costs about $0.01 from your OpenRouter credit, also with free models. Opening websites has no fee.${key}`],
+    ['dig', 'Deep research', set(true, S.web), 'For your next message: up to 15 searches and 15 pages. Takes a few minutes. Searches cost up to about $0.15, and the model’s own price is added.'],
+    ['x', 'Web off', set(false, 'off'), 'The AI answers from what it already knows.'],
+  ]);
+};
 
 /* ---- Attachments ---- */
 const pick = accept => { $('pick').accept = accept; $('pick').click(); };
@@ -278,16 +308,18 @@ for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { if
 /* ---- Talking to the model ---- */
 const fence = t => '`'.repeat(Math.max(3, ...[...t.matchAll(/`+/g)].map(m => m[0].length + 1)));
 // Only the user's own instructions and memory go in the system message. Olad adds no rules of its own.
-function system(fmt) {
-  const { name, text } = S.persona, mem = S.memory.on ? S.memory.list : [], out = [];
+// Once a website's words are in the conversation, the name and memory are left out ("guarded"), so that a page cannot get at them.
+function system(fmt, research, guarded) {
+  const { text } = S.persona, name = guarded ? '' : S.persona.name, mem = S.memory.on && !guarded ? S.memory.list : [], out = [];
   if (text.trim()) out.push(text.trim());
   if (name.trim()) out.push(`The user's name is ${name.trim()}.`);
   if (mem.length) out.push('What you know about the user from earlier chats:\n' + mem.map(x => '- ' + x.text).join('\n'));
   if (fmt) out.push(`The app turns this reply into a ${FMT[fmt][0]} file for the user, so write the content of the document itself, in Markdown, starting with its title as a heading.`);
+  if (research) out.push(web.DEEP);
   return out.join('\n\n');
 }
-async function build(msgs, a, fmt) {
-  const out = [], sys = system(fmt); let made = [];
+async function build(msgs, a, fmt, research) {
+  const out = [], sys = system(fmt, research); let made = [];
   if (sys) out.push({ role: 'system', content: sys });
   for (const m of msgs) {
     if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.content }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
@@ -321,6 +353,139 @@ async function addPicture(msg, url) {
 }
 async function addFile(msg, blob, name, kind) { const id = files.newId(); await files.put(id, blob); todo.push(id); (msg.files ??= []).push({ id, name, kind, type: blob.type, size: blob.size }); }
 
+// One web search, always through OpenRouter: its web plugin searches for the message and lists the pages it found.
+// The reply itself is not used, so a cheap model writes a very short one.
+async function search(q, signal) {
+  const l = await loadList('openrouter').catch(() => []), cheap = l.filter(m => m.cost > 0 && /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/.test(m.id)).sort((a, b) => a.cost - b.cost)[0];
+  const j = await (await call('openrouter', 'chat', { signal, body: { model: cheap?.id || 'openrouter/auto', messages: [{ role: 'user', content: q }], plugins: [{ id: 'web', engine: 'exa', max_results: 5 }], max_tokens: 32, stream: false } })).json();
+  if (j.error) throw { status: +j.error.code || 0, shown: explain('openrouter', +j.error.code || 0, j.error.message) };
+  const seen = new Set, found = [];
+  for (const x of j.choices?.[0]?.message?.annotations || []) { const c = x.url_citation; if (c?.url && !seen.has(c.url)) { seen.add(c.url); found.push({ url: c.url, title: c.title || c.url, text: (c.content || '').slice(0, 1800) }); } }
+  return { found, cost: +j.usage?.cost || 0 };
+}
+
+// Sends one request and reads the reply as it is written. Text goes into msg; requests for tools are returned.
+async function listen(p, body, msg, r, picture) {
+  const res = await call(p, 'chat', { signal: r.ctl.signal, body }), rd = res.body.getReader(), dec = new TextDecoder, calls = [], details = [];
+  let buf = '', done = false, think = '';
+  const line = s => {
+    if (!s.startsWith('data:')) return;
+    s = s.slice(5).trim(); if (s === '[DONE]') { done = true; return; }
+    let j; try { j = JSON.parse(s); } catch { return; }
+    if (j.error) throw { shown: explain(p, +j.error.code || 0, j.error.message) };
+    if (j.model) msg.model = j.model;
+    if (p === 'openrouter' && j.usage?.cost) r.cost += +j.usage.cost || 0;
+    const ch = j.choices?.[0]; if (!ch) return;
+    const d = ch.delta || ch.message || {};
+    if (typeof d.content === 'string') msg.content += d.content;
+    const th = d.reasoning ?? d.reasoning_content; if (typeof th === 'string') { think += th; msg.think = (msg.think || '') + th; }
+    (d.images || []).forEach(picture);
+    for (const t of d.tool_calls || []) {
+      let c = t.index === undefined ? calls.at(-1) : calls.findLast(c => c.index === t.index);
+      if (!c || (t.id && c.id && t.id !== c.id)) calls.push(c = { type: 'function', index: t.index, function: { name: '', arguments: '' } });
+      const { index, function: f, ...rest } = t; // some services add fields of their own, and want them back
+      Object.assign(c, rest); c.function.name ||= f?.name || ''; c.function.arguments += f?.arguments || '';
+    }
+    // Some models need their own thinking back together with the results.
+    for (const t of d.reasoning_details || []) {
+      const o = details.find(o => o.index === t.index && o.type === t.type); if (!o || t.index === undefined) { details.push({ ...t }); continue; }
+      for (const k in t) if (t[k] != null) o[k] = ['text', 'summary', 'data'].includes(k) ? (o[k] || '') + t[k] : t[k];
+    }
+    if (ch.finish_reason) { done = true; if (ch.finish_reason === 'length') msg.err = 'The reply was cut off at the model’s length limit.'; }
+    drawLive();
+  };
+  for (;;) {
+    const { done: end, value } = await rd.read();
+    buf += end ? dec.decode() : dec.decode(value, { stream: true });
+    const parts = buf.split(/\r?\n/); buf = end ? '' : parts.pop();
+    parts.forEach(line);
+    if (end) break;
+  }
+  return { done, details, think, calls: msg.err ? [] : calls.filter(c => c.function.name).map(({ index, ...c }, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` })) };
+}
+
+const NEEDS_WEB = /\b(search|google|look ?up|browse|online|internet|latest|news|today|tonight|yesterday|current(ly)?|right now|this (week|month|year)|price of|who won|score)\b/i;
+// Gets the reply. The model may search and open websites first: each round runs what it asked for and sends back the results.
+async function converse({ p, model, a, msg, r, history, last, fmt, draws, picture }) {
+  r.cost = 0;
+  const signal = r.ctl.signal, research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), lim = web.LIMITS[research ? 'deep' : 'on'], used = { search: 0, open: 0 };
+  let able = on && a.tools !== false, guarded = false;
+  const messages = await build(history, a, fmt, research && able), body = { model, messages, stream: true };
+  if (draws) body.modalities = ['image', 'text'];
+  const setSystem = () => { const sys = system(fmt, research && able, guarded), had = messages[0]?.role === 'system'; if (sys) messages.splice(0, had ? 1 : 0, { role: 'system', content: sys }); else if (had) messages.shift(); };
+  const gate = web.gate([S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], history.flatMap(m => m.web?.found || []));
+  const w = msg.web = { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
+  const step = (s, note) => { w.steps.push(s); r.note = note; drawLive(); return s; };
+  const pay = () => { if (r.cost) w.cost = r.cost; };
+  const SPENT = 'The limit for this reply is reached. Answer now with what you have.';
+  async function find(q) {
+    if (used.search++ >= lim.search) return SPENT;
+    const s = step({ k: 'search', q: q.slice(0, 200) }, `Searching for ${q.slice(0, 60)}`);
+    try {
+      const { found, cost } = await search(q.slice(0, 400), signal);
+      r.cost += cost; s.n = found.length; noted(found); if (found.length) guarded = true;
+      return found.length ? web.outside(found.map(x => `${x.title}\n${x.url}\n${x.text}`).join('\n\n')) : 'No results. Try other words.';
+    } catch (e) {
+      if (e?.name === 'AbortError') throw e;
+      s.err = 'Search did not work'; if ([401, 402, 403].includes(e?.status)) { used.search = lim.search; w.note = e.status === 402 ? 'Web search needs credit on your OpenRouter account, also with free models. Opening websites still works.' : e.shown; }
+      return 'The search did not work: ' + (e?.shown || 'unknown problem') + ' Tell the user that you could not search.';
+    }
+  }
+  async function visit(link, look) {
+    const url = gate.check(link);
+    if (!url) return 'This address was not given by the user and was not shown by a search or an opened page, so it cannot be opened. Use an address exactly as shown, or open the home page of the site.';
+    if (used.open++ >= lim.open) return SPENT;
+    const s = step({ k: 'page', url }, `${look ? 'Studying' : 'Reading'} ${host(url)}`);
+    try {
+      const x = await web.read(url, { look, max: lim.text, signal });
+      guarded = true; s.title = x.title; s.url = x.url; noted([x, ...x.links]);
+      return { text: web.outside(web.show(x)), shot: a.sees.includes('image') ? x.shot : '', url: x.url };
+    } catch (e) { if (e?.name === 'AbortError') throw e; if (typeof e !== 'string') console.error(e); return s.err = typeof e === 'string' ? e : 'The website could not be read.'; }
+  }
+  const pictureOf = x => [{ type: 'text', text: `Picture of ${x.url}, taken by the open_website tool:` }, { type: 'image_url', image_url: { url: x.shot } }];
+  // Models without tools cannot ask, so the app looks up what the message needs before sending it.
+  async function ahead() {
+    const t = last?.content || '', got = [];
+    const links = web.typed(t).filter(u => /^www\.|\.(com|org|net|io|co|app|dev|ng|gov|edu|uk|me|ai|shop|store|site|xyz)$/.test(u.hostname) || t.includes(u.protocol + '//')).slice(0, 3);
+    for (const u of links) got.push(await visit(u.href, /\b(like|looks?|design|style|clone|copy|similar|build|built|works?|website|site)\b/i.test(t)));
+    if (S.key && t && (research || (!links.length && NEEDS_WEB.test(t)))) { got.push(await find(t)); if (research) for (const u of w.found.slice(-5, -1)) got.push(await visit(u)); }
+    if (!got.length) return;
+    const m = messages.findLast(m => m.role === 'user'), parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+    parts.push({ type: 'text', text: '\nFrom the web, looked up by the app for this message:\n\n' + got.map(x => x.text || x).join('\n\n') });
+    for (const x of got) if (x.shot) parts.push(...pictureOf(x));
+    m.content = parts.every(x => x.type === 'text') ? parts.map(x => x.text).join('\n') : parts;
+    setSystem();
+  }
+  if (on && !able) await ahead();
+  for (let round = 0; ; round++) {
+    if (able) { body.tools = web.tools(!!S.key); if (round >= lim.rounds) body.tool_choice = 'none'; } else delete body.tools;
+    if (!w.steps.length) r.note = ''; else r.note = 'Thinking about what was found';
+    drawLive();
+    let got; const from = msg.content.length;
+    try { got = await listen(p, body, msg, r, picture); }
+    catch (e) {
+      // The model list can be wrong about tools. Then the same message goes again without them.
+      if (able && !round && [400, 404, 422].includes(e?.status) && /tool|function/i.test(e.shown || '')) { able = false; setSystem(); await ahead(); round = -1; continue; }
+      pay(); throw e;
+    }
+    pay();
+    if (!got.calls.length || !able || round >= lim.rounds) { if (!w.steps.length) delete msg.web; return got.done; }
+    // What the model wrote on the way ("Let me look that up") belongs with its thoughts, not in the answer.
+    const said = msg.content.slice(from); msg.content = msg.content.slice(0, from);
+    msg.think = [msg.think, said.trim()].filter(Boolean).join('\n\n') + '\n\n';
+    messages.push({ role: 'assistant', content: said || null, tool_calls: got.calls, ...(p === 'openrouter' && got.details.length ? { reasoning_details: got.details } : {}), ...(p === 'deepseek' && got.think ? { reasoning_content: got.think } : {}) });
+    const results = await Promise.all(got.calls.map(async c => {
+      let x; try { x = JSON.parse(c.function.arguments || '{}'); } catch { return 'The request was not valid JSON.'; }
+      if (c.function.name === 'search_web' && S.key && typeof x?.query === 'string' && x.query.trim()) return find(x.query.trim());
+      if (c.function.name === 'open_website') return visit(x?.url, x?.design === true);
+      return 'There is no such tool, or something is missing in the request.';
+    }));
+    got.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text || results[i] }));
+    const shots = results.filter(x => x.shot); if (shots.length) messages.push({ role: 'user', content: shots.flatMap(pictureOf) });
+    if (guarded) setSystem();
+  }
+}
+
 async function ask() {
   if (run) return;
   const p = svc();
@@ -339,31 +504,7 @@ async function ask() {
       for (const d of j.data || []) picture({ url: d.b64_json ? `data:${d.media_type || 'image/png'};base64,${d.b64_json}` : d.url });
       msg.model = S.model.id; done = true;
     } else {
-      const body = { model: S.model.id, messages: await build(history, a, fmt), stream: true };
-      if (draws) body.modalities = ['image', 'text'];
-      const res = await call(p, 'chat', { signal: r.ctl.signal, body });
-      const rd = res.body.getReader(), dec = new TextDecoder; let buf = '';
-      const line = s => {
-        if (!s.startsWith('data:')) return;
-        s = s.slice(5).trim(); if (s === '[DONE]') { done = true; return; }
-        let j; try { j = JSON.parse(s); } catch { return; }
-        if (j.error) throw { shown: explain(p, +j.error.code || 0, j.error.message) };
-        if (j.model) msg.model = j.model;
-        const ch = j.choices?.[0]; if (!ch) return;
-        const d = ch.delta || ch.message || {};
-        if (typeof d.content === 'string') msg.content += d.content;
-        const th = d.reasoning ?? d.reasoning_content; if (typeof th === 'string') msg.think = (msg.think || '') + th;
-        (d.images || []).forEach(picture);
-        if (ch.finish_reason) { done = true; if (ch.finish_reason === 'length') msg.err = 'The reply was cut off at the model’s length limit.'; }
-        drawLive();
-      };
-      for (;;) {
-        const { done: end, value } = await rd.read();
-        buf += end ? dec.decode() : dec.decode(value, { stream: true });
-        const parts = buf.split(/\r?\n/); buf = end ? '' : parts.pop();
-        parts.forEach(line);
-        if (end) break;
-      }
+      done = await converse({ p, model: S.model.id, a, msg, r, history, last, fmt, draws, picture });
     }
     for (const u of pics) await addPicture(msg, u);
     if (!done) msg.err = 'The connection dropped before the reply finished.';
@@ -441,13 +582,14 @@ async function submit() {
   if (!local) { submit.busy = true; try { if (!await check()) return; } finally { submit.busy = false; } }
   const list = tray; tray = [];
   if (!chat.title) chat.title = (t || list[0].name).replace(/\s+/g, ' ').slice(0, 60);
-  chat.msgs.push({ role: 'user', content: t, ...(list.length ? { files: list } : {}) });
+  chat.msgs.push({ role: 'user', content: t, ...(list.length ? { files: list } : {}), ...(deep && !local ? { deep } : {}) });
+  deep = false;
   todo.push(...list.map(f => f.id).filter(id => !todo.includes(id)));
   $('box').value = ''; fit(); drawTray(); save(); draw();
   local ? convert(fmtOf(conv[1]), list) : ask();
 }
 function fit() { const b = $('box'); b.style.height = 'auto'; b.style.height = b.scrollHeight + 'px'; }
-function go(c) { chat = c; nav(false); draw(); }
+function go(c) { chat = c; deep = false; nav(false); draw(); }
 
 $('form').onsubmit = e => { e.preventDefault(); run ? run.ctl.abort() : submit(); };
 $('box').oninput = fit;
@@ -464,9 +606,9 @@ $('chats').onclick = e => {
   if (c === chat) chat = blank();
   drop(c); draw();
 };
-$('log').addEventListener('toggle', e => { const i = e.target.closest('[data-i]')?.dataset.i; if (i && chat.msgs[i]) chat.msgs[i].open = e.target.open; }, true);
+$('log').addEventListener('toggle', e => { const i = e.target.closest('[data-i]')?.dataset.i; const m = i && chat.msgs[i]; if (m) (e.target.className === 'web' ? m.web : m).open = e.target.open; }, true);
 $('log').onclick = e => {
-  const s = e.target.closest('[data-s]'); if (s) { if (s.dataset.s === '+') return $('plus').click(); $('box').value = s.dataset.s; fit(); return $('box').focus(); }
+  const s = e.target.closest('[data-s]'); if (s) { if (s.dataset.s === '+') return $('plus').click(); if (s.dataset.s === '?') { deep = true; drawWeb(); return $('box').focus(); } $('box').value = s.dataset.s; fit(); return $('box').focus(); }
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const i = +b.closest('[data-i]').dataset.i, m = chat.msgs[i], n = +b.dataset.n, a = b.dataset.a;
   if (a === 'copy') copy(m.content, b);
@@ -483,7 +625,7 @@ $('log').onclick = e => {
     const u = chat.msgs.at(-1), conv = u?.content.length < 120 && u?.content.match(CONVERT), prev = chat.msgs.findLast(m => m.role === 'assistant' && m.content);
     if (conv && (u.files ? u.files.every(f => f.kind !== 'video') : prev)) convert(fmtOf(conv[1]), u.files || []); else ask();
   } else if (a === 'edit') {
-    const cut = chat.msgs.slice(i); $('box').value = m.content; const old = tray; tray = m.files || []; chat.msgs.length = i;
+    const cut = chat.msgs.slice(i); $('box').value = m.content; deep = !!m.deep; const old = tray; tray = m.files || []; chat.msgs.length = i;
     if (chat.read > i) chat.read = i;
     if (!i) { chat.title = ''; drop(chat); } else save();
     sweep(cut); sweep([{ files: old }]); drawTray(); draw(); fit(); $('box').focus();

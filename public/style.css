@@ -85,6 +85,8 @@ table{border-collapse:collapse;font-size:15px;min-width:60%}td,th{border-bottom:
 hr{border:0;border-top:1px solid var(--line);margin:1.6em 0}
 blockquote{margin:1em 0;padding-left:16px;border-left:2px solid var(--line);color:var(--soft)}
 details{color:var(--soft);font-size:15px;margin-bottom:8px}summary{cursor:pointer;padding:8px 0;width:fit-content}details div{white-space:pre-wrap;overflow-wrap:anywhere;border-left:2px solid var(--line);padding-left:14px}
+.web summary{display:flex;align-items:center;gap:9px}.web svg{width:18px;height:18px;flex:none;color:var(--brand)}
+.web ul{list-style:none;margin:0 0 10px;padding:0 0 0 14px;border-left:2px solid var(--line)}.web li{display:flex;gap:10px;margin:0 0 10px;line-height:1.4}.web li svg{margin-top:1px;color:var(--soft)}.web li span{min-width:0;overflow-wrap:anywhere}.web small{display:block}
 .acts{display:flex;align-items:center;color:var(--soft);font-size:14px;margin:2px -11px 0;gap:0}
 .acts .icon{width:42px}.acts .icon svg{width:18px;height:18px}.acts .ok{color:var(--brand)}
 .acts span{padding-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -115,6 +117,7 @@ details{color:var(--soft);font-size:15px;margin-bottom:8px}summary{cursor:pointe
 #card.over{border-color:var(--brand);background:var(--me)}
 #box{display:block;resize:none;border:0;background:none;max-height:36dvh;min-height:52px;padding:15px 18px 4px;outline:0}
 .tools{display:flex;align-items:center;padding:4px 6px 6px}.gap{flex:1}
+#web{display:flex;align-items:center;gap:8px;color:var(--soft);font-size:15px;font-weight:500;padding:0 12px}#web.on{color:var(--brand)}#web svg{width:19px;height:19px}
 #send{border-radius:50%;width:44px;padding:0;display:grid;place-items:center}
 #tray{display:flex;gap:8px;overflow-x:auto;padding:12px 12px 0}
 .chip{position:relative;display:flex;align-items:center;gap:10px;height:64px;border-radius:14px;background:var(--fill);padding:0 44px 0 12px;flex:none;max-width:230px;font-size:14px}
@@ -162,7 +165,7 @@ dialog[open]{animation:rise .26s var(--ease)}dialog[open]::backdrop{animation:fa
 #pop{border-radius:18px;padding:6px;min-width:230px;box-shadow:var(--lift);border:1px solid var(--line);background:var(--raise);margin:0;position:fixed}
 #pop::backdrop{background:none}
 #pop button{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;text-align:left;font-weight:500}
-#pop svg{color:var(--soft)}
+#pop svg{color:var(--soft);flex:none}#pop small{display:block;font-weight:400;max-width:330px}#pop button:has(small){padding-block:9px}
 #toast{position:fixed;left:50%;bottom:calc(136px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:14px;padding:11px 18px;font-size:15px;line-height:1.4;width:max-content;max-width:min(440px,calc(100vw - 32px));z-index:9;border:0;margin:0;inset-inline-end:auto;top:auto}
 
 #view{width:100vw;height:100dvh;margin:0;overflow:hidden}

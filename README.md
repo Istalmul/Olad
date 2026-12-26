@@ -2,8 +2,8 @@
 
 A personal chatbot that uses your own API keys. There is no build step.
 
-- `public/app.js` is the chat page, with `md.js` (Markdown), `files.js` (pictures, videos and files) and `docs.js` (PDF and Word).
-- `src/index.js` is the account server.
+- `public/app.js` is the chat page, with `md.js` (Markdown), `files.js` (pictures, videos and files), `docs.js` (PDF and Word) and `web.js` (web search and reading websites).
+- `src/index.js` is the account server, and `src/web.js` opens websites for it.
 - `public/vendor` and `public/fonts` hold copies of open source libraries and fonts, listed in `public/vendor/LICENSES.txt`.
 
 You type your keys into the page. They are saved encrypted in your Olad account. Never put a key in this repository.
@@ -11,13 +11,24 @@ You type your keys into the page. They are saved encrypted in your Olad account.
 ## What it does
 
 - **Files:** add pictures, videos, PDF, Word and text files, up to 20 MB each. Which ones work depends on the model, and the page says so before sending. PDF and Word files work with every model, because the page reads their text when the model cannot.
-- **Instructions:** Settings has a place to say how the AI should act. Olad adds no rules of its own. The system message holds only the user's name, instructions and memory. When the user asks for a PDF or Word file, it also gets one line that says the reply becomes a file.
+- **Instructions:** Settings has a place to say how the AI should act. Olad adds no rules of its own. The system message holds only the user's name, instructions and memory. When the user asks for a PDF or Word file, it also gets one line that says the reply becomes a file, and for deep research a few lines that say how to research.
 - **Memory:** after some messages, the chosen model is asked for lasting facts about the user. Only what the user typed is read, never files or replies. The user can see, add, delete and turn off memory.
+- **Web:** the model can search the web and open websites while it writes a reply. The Web button turns this off, or picks deep research for one message: up to 15 searches and 15 pages, with links to the sources. Each reply lists what was searched and opened, and with OpenRouter models what it cost.
+  - Searches use OpenRouter's web plugin with the user's OpenRouter key, also when the chat uses another service's model. They cost credit, about $0.007 each plus a little for a small model, even with free models.
+  - Opening a website goes through `/api/web/`. When the look of a site matters, the model also gets its layout, colours, fonts and technology, and a picture taken with Cloudflare Browser Run. Cloudflare's free plan allows 10 minutes of that a day, and one picture every 10 seconds; without a picture, the rest still works.
+  - Models that cannot use tools get the search results and pages added to the message instead.
 - **Artifacts:** web pages open full screen, and documents open as PDF or Word. Everything can be downloaded, and the Library lists it all.
 - **App:** "Download the app" installs Olad on a phone or computer, with its own icon and no browser bar. It is the same site, so every deploy updates the app, and it needs the internet. `public/manifest.webmanifest` holds its name and icons.
 - **Other AI services:** keys for OpenAI, Anthropic, Google Gemini, Groq, Mistral, DeepSeek and xAI add their models to the list. OpenRouter is called straight from the browser. The others go through `/api/relay/`, which passes the call on and keeps nothing.
 
 Web pages that the AI writes run at `/preview`. `public/_headers` puts that address in a sandbox, so their code cannot reach the account, keys, chats or cookies. Keep that file.
+
+## Safety when opening websites
+
+- `/api/web/` works only for logged-in users, with a limit per hour. It refuses private addresses, on every redirect too, and never sends the user's cookies or keys.
+- Pages are read without running their code. The model is told that their text is not from the user.
+- The model can open only addresses that the user typed or that a search or page showed, and plain home pages. So a page cannot make it send private words out inside an address.
+- Once a search result or page is in the conversation, the user's name and memory are left out of the rest of that reply. The current chat and the user's instructions stay in.
 
 ## Put it online with Cloudflare
 
