@@ -6,6 +6,8 @@
   "assets": {
     "directory": "./public"
   },
+  // Takes pictures of websites that the AI is asked to look at. Free accounts get 10 minutes of it a day.
+  "browser": { "binding": "BROWSER" },
   // The accounts live in this Durable Object. Cloudflare creates it on the first deploy.
   "durable_objects": {
     "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
@@ -13,6 +15,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }],
   // Test copies of pull requests get their own empty Accounts, never the live ones.
   "previews": {
+    "browser": { "binding": "BROWSER" },
     "durable_objects": {
       "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
     }

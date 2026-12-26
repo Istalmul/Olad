@@ -1,0 +1,82 @@
+// Opens public websites for a logged-in user, so their AI can read them. Two ways:
+// "get" passes on one page or style sheet, and "shot" takes a picture of the page in Cloudflare's own browser.
+// The user's cookies and keys are never sent to the site, and private addresses are refused.
+const MAX_GET = 3e6, MAX_PDF = 12e6, HOPS = 5;
+const TYPES = /^(text\/|application\/(xhtml\+xml|xml|json|ld\+json|rss\+xml|atom\+xml|pdf)\b)/i;
+const no = (error, status = 400) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
+
+// Is this address on the open internet? Takes what DNS answers, as text.
+export function isPublicIp(ip) {
+  const v4 = ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)?.slice(1).map(Number);
+  if (v4) {
+    const [a, b, c] = v4;
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32)
+      || (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) || (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) || (a === 203 && b === 0 && c === 113));
+  }
+  // Public IPv6 is 2000::/3. Teredo, documentation and 6to4 addresses in it can hide a private one.
+  return /^[23][0-9a-f]{3}:/i.test(ip) && !/^(2001:0{0,4}:|2001:0?db8:|2002:)/i.test(ip);
+}
+// Checks the address as written. Returns a URL, or null.
+export function publicUrl(text, self) {
+  let u; try { u = new URL(text); } catch { return null; }
+  const h = u.hostname.replace(/\.$/, '').toLowerCase();
+  if (!/^https?:$/.test(u.protocol) || u.port || u.username || u.password || String(text).length > 2000) return null;
+  // Numbers and [IPv6] are refused whole: real websites have names.
+  if (!h.includes('.') || h.includes(':') || /^[\d.]+$/.test(h) || h === self) return null;
+  if (/\.(local|localhost|internal|intranet|lan|home|corp|private|test|invalid|onion|arpa)$/.test(h)) return null;
+  u.hash = '';
+  return u;
+}
+async function resolves(host, signal) {
+  const ask = async type => {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`, { headers: { Accept: 'application/dns-json' }, signal });
+    return ((await r.json()).Answer || []).filter(a => a.type === 1 || a.type === 28).map(a => a.data);
+  };
+  const all = (await Promise.all([ask('A'), ask('AAAA')])).flat();
+  return all.length > 0 && all.every(isPublicIp);
+}
+// Follows redirects one at a time, so each new address is checked too.
+async function open(text, self, signal) {
+  let u = publicUrl(text, self);
+  for (let i = 0; u && i <= HOPS; i++) {
+    if (!await resolves(u.hostname, signal)) return null;
+    const r = await fetch(u.href, { redirect: 'manual', signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Olad/1.0)', Accept: 'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8', 'Accept-Language': 'en;q=0.9,*;q=0.5' } });
+    const to = r.status >= 300 && r.status < 400 && r.headers.get('Location');
+    if (!to) return { r, u };
+    await r.body?.cancel();
+    try { u = publicUrl(new URL(to, u).href, self); } catch { return null; }
+  }
+  return null;
+}
+// Passes on at most "max" bytes, then ends.
+const upTo = max => new TransformStream({ transform(chunk, c) { if (chunk.byteLength >= max) { c.enqueue(chunk.subarray(0, max)); c.terminate(); } else { max -= chunk.byteLength; c.enqueue(chunk); } } });
+const REFUSED = 'This address cannot be opened. It may be wrong, private, or not on the public internet.';
+
+export async function get(text, self) {
+  try {
+    const got = await open(text, self, AbortSignal.timeout(20000));
+    if (!got) return no(REFUSED);
+    const { r, u } = got, type = r.headers.get('Content-Type') || 'text/html';
+    if (!r.ok) { await r.body?.cancel(); return no(`The website answered with error ${r.status}.`, 502); }
+    if (!TYPES.test(type)) { await r.body?.cancel(); return no('This is not a page or a document that can be read.', 415); }
+    // Always plain bytes, never a page: a browser must not run a stranger's page on Olad's address.
+    return new Response(r.body?.pipeThrough(upTo(/pdf/i.test(type) ? MAX_PDF : MAX_GET)), { headers: { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox', 'Cache-Control': 'no-store', 'X-Page-Type': type.replace(/[^\x20-\x7e]/g, ''), 'X-Page-Url': u.href } });
+  } catch { return no('The website did not answer.', 504); }
+}
+
+// The browser also refuses, for everything a page loads, any address that is a number or a private name.
+const PRIVATE = String.raw`^\w+://([^/@]*@)?([\d.]+|\[[^/]*|[^./:]+|[^/:]+\.(local|localhost|internal))(:\d+)?(/|$)`;
+export async function shot(text, self, browser) {
+  if (!browser) return no('Pictures of websites are not set up.', 501);
+  try {
+    const got = await open(text, self, AbortSignal.timeout(20000));
+    if (!got) return no(REFUSED);
+    await got.r.body?.cancel();
+    const r = await browser.quickAction('snapshot', {
+      url: got.u.href, viewport: { width: 1280, height: 1600 }, screenshotOptions: { type: 'jpeg', quality: 60 },
+      gotoOptions: { waitUntil: 'load', timeout: 25000 }, waitForTimeout: 1500, bestAttempt: true, rejectRequestPattern: [PRIVATE],
+    });
+    if (!r.ok) { await r.body?.cancel(); return no('No picture could be taken right now.', r.status === 429 ? 429 : 502); }
+    return new Response(r.body, { headers: { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } });
+  } catch { return no('No picture could be taken right now.', 502); }
+}

@@ -4,6 +4,7 @@
 // and once per login with that login's cookie. The database alone cannot open them.
 import { DurableObject } from 'cloudflare:workers';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import * as web from './web.js';
 
 const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
 const SCRYPT = { N: 16384, r: 8, p: 5, maxmem: 64 << 20 };
@@ -47,6 +48,11 @@ export class Accounts extends DurableObject {
     this.sql.exec('DELETE FROM tries WHERE until<?', now);
     const { n } = this.one('INSERT INTO tries VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', k, now + ms);
     return n <= max;
+  }
+  // Lets a logged-in user open websites, up to a limit per hour.
+  browse(token, what, max) {
+    const u = this.me(token);
+    return !u ? { error: 'session' } : this.allow(what + ' ' + u.id, max, 60 * MIN) ? {} : { error: 'browse' };
   }
   forgive(...keys) { for (const k of keys) this.sql.exec('UPDATE tries SET n=n-1 WHERE k=?', k); }
 
@@ -165,6 +171,7 @@ const ERRORS = {
   files: [507, 'Your account has no room for more files, so this one stays in this browser only. Delete some old chats with files.'],
   gone: [404, 'This file is no longer in your account.'],
   heavy: [413, 'These files are too big to send together.'],
+  browse: [429, 'You have opened many websites this hour. Try again later.'],
   service: [502, 'Olad could not reach this AI service. Try again.'],
   request: [400, 'That request was not understood.'],
 };
@@ -228,6 +235,14 @@ export default {
     }
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat)$/);
     if (relayed) return token && await db.me(token) ? relay(req, relayed[1], relayed[2]) : fail('session');
+    if (path === '/api/web/get' || path === '/api/web/shot') {
+      const shot = path.endsWith('shot'), r = token ? await db.browse(token, shot ? 'shot' : 'web', shot ? 60 : 600) : { error: 'session' };
+      if (r.error) return fail(r.error);
+      if (+(req.headers.get('Content-Length') || 0) > 4096) return fail('request');
+      const link = (await req.json().catch(() => null))?.url;
+      if (typeof link !== 'string') return fail('request');
+      return shot ? web.shot(link, url.hostname, env.BROWSER) : web.get(link, url.hostname);
+    }
     if (path.startsWith('/api/file/')) {
       const q = url.searchParams, id = q.get('id') || '', part = +q.get('part'), parts = +q.get('parts');
       const s = token && await db.fileKey(token, q.get('user'));
