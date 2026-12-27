@@ -6,6 +6,7 @@ import * as art from './draw.js';
 import * as video from './video.js';
 import * as conv from './convert.js';
 import { AUTO, kindOf, choose } from './pick.js';
+import { recall, PAST } from './recall.js';
 import { talk, caller, cheapest, NAMES, SPENT } from './talk.js';
 
 const $ = id => document.getElementById(id);
@@ -344,11 +345,12 @@ for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { if
 const fence = t => '`'.repeat(Math.max(3, ...[...t.matchAll(/`+/g)].map(m => m[0].length + 1)));
 // Only the user's own instructions and memory go in the system message. Olad adds no rules of its own.
 // Once a website's words are in the conversation, the name and memory are left out ("guarded"), so that a page cannot get at them.
-function system(research, guarded, sketch) {
+function system(research, guarded, sketch, past = '') {
   const { text } = S.persona, name = guarded ? '' : S.persona.name, mem = S.memory.on && !guarded ? S.memory.list : [], out = [];
   if (text.trim()) out.push(text.trim());
   if (name.trim()) out.push(`The user's name is ${name.trim()}.`);
   if (mem.length) out.push('What you know about the user from earlier chats:\n' + mem.map(x => '- ' + x.text).join('\n'));
+  if (past && S.memory.on && !guarded) out.push(past);
   if (research) out.push(web.DEEP);
   if (sketch) out.push(art.HINT);
   return out.join('\n\n');
@@ -359,7 +361,7 @@ async function build(msgs, a) {
     if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.doc?.own ? `${m.content}\n\n[The text of the file "${m.doc.title}":]\n\n${m.doc.md}` : m.content }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
     const parts = [], text = t => parts.push({ type: 'text', text: t }), see = url => parts.push({ type: 'image_url', image_url: { url } });
     for (const f of made.slice(-2)) try {
-      if (f.code) { const q = fence(f.code); text(`The picture "${f.name}" you made earlier, drawn with this ${f.lang} code:\n${q}\n${f.code}\n${q}`); } else if (a.sees.includes('image')) text('The picture you made earlier:');
+      if (f.code) { const q = fence(f.code); text(`The picture "${f.name}" you made earlier, drawn with this ${f.lang} code:\n${q}\n${f.code}\n${q}`); } else text(`The picture you made earlier${f.from ? `, from the description "${f.from}"` : ''}${a.sees.includes('image') ? '' : ' (the user can see it, but this model can’t)'}${a.sees.includes('image') ? ':' : '.'}`);
       if (a.sees.includes('image')) see(await files.dataUrl(await files.get(f)));
     } catch {}
     made = [];
@@ -426,11 +428,16 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   const small = async f => files.dataUrl(await files.toImage(await files.get(f), 'image/jpeg', 1024)), by = draws ? null : painter();
   // A clear request for a photo or art goes straight to the picture model, so a busy chat model cannot stop it.
   const mine = (last?.files || []).filter(f => f.kind === 'image').slice(0, 4), shown = (history.findLast(m => m.role === 'assistant')?.files || []).filter(f => f.kind === 'image' && !f.code).slice(-1);
-  const other = (last?.files || []).some(f => f.kind !== 'image'), wish = !by || fmt || research || other ? '' : art.request(last?.content || '', { first: history.length < 2, picture: mine.length || shown.length });
+  const other = (last?.files || []).some(f => f.kind !== 'image'), asks = !by || fmt || research || other ? '' : art.request(last?.content || '', { first: history.length < 2, picture: mine.length || shown.length });
+  const wish = asks === 'new' && S.memory.on && chats.length > 1 && PAST.test(last.content) ? 'ask' : asks; // it is about another chat
   const direct = by && (wish === 'new' || wish === 'change' || sketch && !able && kindOf(last.content, { picture: true }) === 'draw');
+  const past = S.memory.on && last ? recall(chats, c, history.filter(m => m.role === 'user').slice(-2).map(m => m.content).join('\n')) : '';
   async function wished() {
     const refs = await Promise.all((mine.length || wish === 'new' ? mine : wish === 'change' || /\b(it|this|that|him|her|them|same|again)\b/i.test(last.content) ? shown : []).map(small));
-    return { model: refs.length ? by.edit : by.model, prompt: last.content, refs, shape: art.shapeOf(last.content) };
+    // These words lean on the chat, and no chat model turns them into a description, so what was said goes with them.
+    let prompt = last.content; const said = wish === 'new' || wish === 'change' || refs.length ? [] : history.slice(0, -1).filter(m => m.content).slice(-4);
+    if (said.length) prompt += '\n\nWhat was said before, for the details of the picture:\n' + said.map(m => m.content.replace(/```[^]*?(```|$)/g, ' ').trim().slice(m.role === 'user' ? 0 : -800).slice(0, 800)).join('\n');
+    return { model: refs.length ? by.edit : by.model, prompt, refs, shape: art.shapeOf(last.content) };
   }
   async function job() {
     if (direct) { const image = await wished(); return { p: by.p, model: image.model, image }; }
@@ -442,7 +449,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(FMT[fmt][0]) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
     const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
     if (by && able) looks ??= (await Promise.all(pics.map(async f => ({ name: f.name, url: await small(f).catch(() => '') })))).filter(x => x.url);
-    const both = tools => [false, true].map(guarded => system(research && tools, guarded, sketch && !tools));
+    const both = tools => [false, true].map(guarded => system(research && tools, guarded, sketch && !tools, past));
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: !!S.key, cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
@@ -595,7 +602,7 @@ async function finish(c, msgs, fresh) {
   // Code that makes a web page opens full screen by itself.
   const page = pagesOf(msg).at(-1);
   if (page && !msg.files && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
-  const by = asked.get(msg); if (last?.content && by) learn(c, msg, { p: by.p, id: by.m }).catch(() => {});
+  const by = asked.get(msg); if (last?.content && by) learn(c, msg, { p: by.p, id: by.m, next: by.next }).catch(() => {});
 }
 // Puts another model's answer in the chat in place of the one on screen.
 function open(c, i, next) {
@@ -619,7 +626,8 @@ async function answer(c, msg, history, last, r, fresh) {
     const again = !fresh && msg.run.again;
     // With several models, only the first does deep research, because each one pays for its own searches.
     done = again ? await second(false) : await reply({ last: msg.n ? { ...last, deep: false } : last }, fresh);
-    for (const u of r.pics) await addPicture(msg, u);
+    for (const [i, u] of r.pics.entries()) { const n = msg.files?.length || 0; await addPicture(msg, u); if (msg.files?.length > n && msg.painted?.[i]) msg.files.at(-1).from = msg.painted[i].split('\n\nWhat was said before')[0]; }
+    delete msg.painted;
     // Some models answer with the code for a picture instead of drawing it. Then the app draws it.
     if (done && !msg.files && !msg.err && !draws && !fmt && art.wanted(last?.content || '')) {
       const b = blocksOf(msg).findLast(art.drawsIn);
@@ -674,8 +682,12 @@ async function learn(c, msg, chosenModel) {
   const p = svcOf(chosenModel), model = chosenModel.id, known = S.memory.list, a = await abilities(chosenModel);
   if (!a.makes.includes('text')) return;
   const prompt = `Update the saved notes about a user.\n\nSaved notes (JSON):\n${JSON.stringify(known.map(({ id, text }) => ({ id, text })))}\n\nWhat the user just wrote (JSON):\n${JSON.stringify(fresh)}\n\nAdd only lasting facts the user states about themselves: name, work, place, language, people, goals, projects, likes, and how they want replies. Leave out one-time requests, guesses, passwords, keys and card numbers. Do not repeat a saved note. If a saved note is now wrong, or the user asks to forget it, list its id under "remove". Write each note as one short sentence in English that starts with "The user". Usually there is nothing to add.\n\nReply with JSON only: {"add": ["..."], "remove": ["id"]}`;
-  const j = await (await call(p, 'chat', { body: { model, messages: [{ role: 'user', content: prompt }], stream: false }, signal: AbortSignal.timeout(60000) })).json();
-  let r; try { r = JSON.parse(j.choices[0].message.content.match(/\{[^]*\}/)[0]); } catch { return; }
+  let r; // a busy model must not make Olad forget, so the ones that take over are asked too
+  for (const m of [{ p, m: model }, ...(chosenModel.next || [])].slice(0, 3)) try {
+    const j = await (await call(m.p, 'chat', { body: { model: m.m, messages: [{ role: 'user', content: prompt }], stream: false }, signal: AbortSignal.timeout(60000) })).json();
+    r = JSON.parse(j.choices[0].message.content.match(/\{[^]*\}/)[0]); break;
+  } catch {}
+  if (!r) return;
   if (!chats.includes(c) || !S.memory.on || !c.msgs.some(m => replies(m).includes(msg))) return;
   c.read = c.msgs.indexOf(msg) + 1;
   const same = s => s.toLowerCase().replace(/\W+/g, ' ').trim(), now = S.memory.list, have = new Set(now.map(x => same(x.text)));

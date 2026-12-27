@@ -140,10 +140,12 @@ const EXACT = /\b(charts?|graphs?|diagrams?|logos?|icons?|svg|python|code|text|f
 const TALK = /\b(what|how|why|who|which|know|tell|explain|describe|description|captions?|prompts?|ideas?|list|write|story|poem|essay|email|letter|analy\w+|summar\w+|translate|longer|shorter|simpler|search|find)\b/i;
 const EARLIER = /\b(it|this|that|these|those|him|his|her|them|their|he|she|they|same|again|another|previous|above|earlier|more)\b/i;
 const MANY = /\b(two|three|four|five|six|some|several|few|different|many|more|\d+|(?:pictures|images|pics|photos|photographs|drawings|paintings|portraits|wallpapers|illustrations))\b/i;
+const FRESH = new RegExp(NOUN + String.raw`\s+(?:of|with|showing)\s+(?:an?|some)\b`, 'i');
 export function request(t, { first, picture } = {}) {
   if (t.length > 2000 || EXACT.test(t) || TALK.test(t)) return '';
   const m = t.match(OPENS);
-  if (m || DRAWS.test(t)) return MANY.test(m ? m[0] : '') || !first && EARLIER.test(t) ? 'ask' : 'new';
+  // Later in a chat, only something not named before ("a photo of a lion") is clear without what was said.
+  if (m || DRAWS.test(t)) return MANY.test(m ? m[0] : '') || !first && (EARLIER.test(t) || !FRESH.test(t)) ? 'ask' : 'new';
   return picture && t.length < 400 && !t.includes('?') && EDITS.test(t) ? 'change' : '';
 }
 export const shapeOf = t => /\b(phone|tall|vertical|portrait mode|story size)\b/i.test(t) ? 'tall' : /\b(wallpapers?|wide|landscape|horizontal|cover|desktop)\b/i.test(t) ? 'wide' : 'square';
