@@ -160,7 +160,7 @@ export const SPENT = 'The limit for this reply is reached. Answer now with what 
      painter                    makes pictures when the model asks for them: { p, model, edit, refs: [{ name, url }], asked }
                                 asked: the user's own words, used when no chat model answers: { model, prompt, refs, shape }
    msg: the reply, filled in here. io: call, read (a website), picture, note, change and signal.
-   Returns { done: true }, or what the page has to do before the reply can go on: { calls, messages, after, state }, or { frames }. */
+   Returns { done: true }, or what the page has to do before the reply can go on: { calls, messages, after, state }, or { frames }, with { broke } when whole videos need credit. */
 export async function talk(job, msg, io) {
   const { sys, messages } = job, { signal } = io;
   if (job.image) {
@@ -266,6 +266,8 @@ export async function talk(job, msg, io) {
       const refused = !state.round && [400, 404, 413, 415, 422].includes(e?.status);
       // Not every place that runs a model takes videos the way the list says. Then it gets still frames instead, which only the page can make.
       if (refused && job.video) return { frames: true };
+      // OpenRouter takes whole videos only from accounts with a balance, also for free models. Still frames need none.
+      if (!state.round && e?.status === 402 && job.video) return { frames: true, broke: true };
       if (refused && body.reasoning && /reason|effort|think/i.test(e.shown || '')) { delete body.reasoning; state.round = -1; continue; }
       // The model list can be wrong about tools. Then the same message goes again without them.
       if (refused && able && /tool|function/i.test(e.shown || '')) { able = false; if (job.on) await ahead(); state.round = -1; continue; }
