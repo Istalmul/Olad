@@ -4,7 +4,6 @@ import * as docs from './docs.js';
 import * as web from './web.js';
 import * as art from './draw.js';
 import * as video from './video.js';
-import * as conv from './convert.js';
 import { AUTO, kindOf, choose } from './pick.js';
 import { talk, caller, cheapest, NAMES, SPENT } from './talk.js';
 
@@ -186,6 +185,15 @@ function pageHtml(m, b) {
 const WATCH = `<script>addEventListener('error',e=>{if(e.message)parent.postMessage({oladError:String(e.message)+(e.lineno?' (line '+e.lineno+')':'')},'*')});addEventListener('unhandledrejection',e=>parent.postMessage({oladError:String(e.reason&&e.reason.message||e.reason)},'*'))</script>`;
 const watched = h => { let hit = false; const put = r => { h = h.replace(r, m => { hit = true; return m + WATCH; }); }; put(/<head(\s[^>]*)?>/i); if (!hit) put(/<html(\s[^>]*)?>/i); if (!hit) put(/<!doctype[^>]*>/i); return hit ? h : '<!doctype html>' + WATCH + h; };
 
+// Did the user ask for a file? Only then does Olad say something to the model about files.
+const DOC = String.raw`(pdf|docx?|(?:ms |microsoft )?word(?: (?:doc(?:ument)?|file|format))?|document)\b`;
+const ASK = [new RegExp(String.raw`\b(?:as|into|to|in)\s+(?:an?\s+)?(?:(?!this|that|the|my|your|these|those|our|his|her)\w+\s+)?` + DOC, 'i'),
+  new RegExp(String.raw`\b(?:make|create|generate|write|give|want|need|send|prepare|produce|draft|export|build|design)\b[^.?!\n]{0,60}?\b(?:an?|me|in|as)\s+(?:(?!this|that|the|my|your)[\w-]+\s+){0,2}` + DOC, 'i'),
+  new RegExp(String.raw`\b(?:make|create|generate|write|prepare|draft|export|need|want)\s+` + DOC, 'i')];
+const fmtOf = s => /pdf/i.test(s) ? 'pdf' : 'word';
+// "Answer in one word" is not about Word files, so a bare "word" counts only straight after "in", "to" or "as".
+const wantsDoc = t => { for (const r of t.length < 4000 ? ASK : []) { const m = t.match(r); if (m && (!/^word$/i.test(m[1]) || /\b(as|into|to|in)\s+word$/i.test(m[0]))) return fmtOf(m[1]); } return ''; };
+const CONVERT = new RegExp(String.raw`^\W*(?:(?:please|pls|kindly|abeg|now|ok(?:ay)?|and|can you|could you|help me|i want (?:you )?to|i want u to)[\s,]+)*(?:convert|turn|change|export|save|download|make|put)\s+(?:(?:this|it|that|these|them|the|my|all|your|last)\b\s*){1,3}(?:(?:reply|response|answer|message|files?|pictures?|images?|photos?|documents?|texts?|pdf|above)\s+){0,2}(?:(?:to|into|as|in|a|an|be)\s+){1,3}` + DOC + String.raw`(?:\s+(?:file|format|document|for me|please|pls))*\W*$`, 'i');
 const FMT = { pdf: ['PDF', 'pdf'], word: ['Word document', 'docx'] };
 const docOf = m => ({ kind: 'doc', fmt: m.doc.fmt, title: m.doc.title, md: m.doc.md ?? m.content });
 
@@ -199,7 +207,7 @@ const act = (a, icon, label, more = '') => `<button class="icon" data-a="${a}" a
 function msgHTML(m, i) {
   const run = runs.get(chat), busy = !!run?.live.has(m), last = i === chat.msgs.length - 1, media = m.files?.length ? `<div class="media">${m.files.map(fileHTML).join('')}</div>` : '';
   if (m.role === 'user') return media + (m.content ? `<div class="txt">${esc(m.content)}</div>` : '') + `<div class="acts">${last && !run ? act('retry', 'again', 'Send again') : ''}${act('edit', 'edit', 'Edit', run ? 'disabled' : '')}${m.content ? act('copy', 'copy', 'Copy') : ''}</div>`;
-  const card = !!m.doc?.card, blocks = card ? [] : blocksOf(m), pages = blocks.filter(isPage); // a document that was asked for shows as a file, not as text in the chat
+  const blocks = blocksOf(m), pages = blocks.filter(isPage);
   const code = b => {
     const p = pages.indexOf(b), writing = busy && b.open;
     if (p >= 0) return artHTML(`data-a="page" data-n="${p}" ${writing ? 'disabled' : ''}`, 'web', pageName(b), writing ? `Writing… ${b.text.split('\n').length} lines` : 'Tap to open full screen', writing);
@@ -210,8 +218,7 @@ function msgHTML(m, i) {
   const all = replies(m).sort((a, b) => a.n - b.n);
   const tabs = all.length > 1 ? `<div class="alts" role="group" aria-label="Answers from ${all.length} models">${all.map(x => `<button data-a="alt" data-n="${x.n}" aria-pressed="${x === m}" class="${run?.live.has(x) ? 'live' : x.err ? 'bad' : ''}">${esc(x.by)}</button>`).join('')}</div>` : '';
   return tabs + webHTML(m, busy) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
-    + (card ? busy ? '' : `<div class="txt"><p>Here is your ${FMT[m.doc.fmt][0]}.</p></div>` : m.content ? `<div class="txt">${html(blocks, code)}</div>` : '')
-    + (card && busy && m.content ? artHTML('aria-disabled="true"', 'doc', docs.titleOf(m.content, `Your ${FMT[m.doc.fmt][0]}`), `Writing… ${count(m.content.split(/\s+/).length, 'word', 'words')}`, true) : '')
+    + (m.content ? `<div class="txt">${html(blocks, code)}</div>` : '')
     + (media && m.content ? media.replace('"media"', '"media after"') : media)
     + (m.doc && !busy ? artHTML('data-a="doc"', 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
     + (busy && m.drawing ? `<div class="wait" role="status">${MARK}${esc(m.drawing)}</div>` : '')
@@ -328,11 +335,12 @@ for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { if
 const fence = t => '`'.repeat(Math.max(3, ...[...t.matchAll(/`+/g)].map(m => m[0].length + 1)));
 // Only the user's own instructions and memory go in the system message. Olad adds no rules of its own.
 // Once a website's words are in the conversation, the name and memory are left out ("guarded"), so that a page cannot get at them.
-function system(research, guarded, sketch) {
+function system(fmt, research, guarded, sketch) {
   const { text } = S.persona, name = guarded ? '' : S.persona.name, mem = S.memory.on && !guarded ? S.memory.list : [], out = [];
   if (text.trim()) out.push(text.trim());
   if (name.trim()) out.push(`The user's name is ${name.trim()}.`);
   if (mem.length) out.push('What you know about the user from earlier chats:\n' + mem.map(x => '- ' + x.text).join('\n'));
+  if (fmt) out.push(`The app turns this reply into a ${FMT[fmt][0]} file for the user, so write the content of the document itself, in Markdown, starting with its title as a heading.`);
   if (research) out.push(web.DEEP);
   if (sketch) out.push(art.HINT);
   return out.join('\n\n');
@@ -340,7 +348,7 @@ function system(research, guarded, sketch) {
 async function build(msgs, a) {
   const out = []; let made = [];
   for (const m of msgs) {
-    if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.doc?.own ? `${m.content}\n\n[The text of the file "${m.doc.title}":]\n\n${m.doc.md}` : m.content }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
+    if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.content }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
     const parts = [], text = t => parts.push({ type: 'text', text: t }), see = url => parts.push({ type: 'image_url', image_url: { url } });
     for (const f of made.slice(-2)) try {
       if (f.code) { const q = fence(f.code); text(`The picture "${f.name}" you made earlier, drawn with this ${f.lang} code:\n${q}\n${f.code}\n${q}`); } else if (a.sees.includes('image')) text('The picture you made earlier:');
@@ -391,11 +399,6 @@ async function drawPicture(msg, { language, code, title, width, height, replace 
   } finally { delete msg.drawing; drawLive(); }
 }
 
-// Adds one line from the app to the user's last message. Small models follow it better there than in a system message.
-function tellModel(messages, t) {
-  const m = messages.findLast(m => m.role === 'user'); if (!t || !m) return;
-  m.content = typeof m.content === 'string' ? `${m.content}\n\n${t}` : [...m.content, { type: 'text', text: t }];
-}
 /* The server writes the reply (src/run.js), so it goes on when this page is closed. msg.run names it there. */
 const runId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12), BIG = 12e6;
 // Goes on under a new name, and remembers in the chat how far this reply got.
@@ -413,19 +416,18 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       const refs = a.sees.includes('image') ? await Promise.all(from.slice(0, 4).map(async f => ({ type: 'image_url', image_url: { url: await files.dataUrl(await files.get(f)) } }))) : [];
       return { p, model: id, image: { model: id, prompt: last?.content || 'Improve this picture', response_format: 'b64_json', ...(refs.length ? { input_references: refs } : {}) } };
     }
-    if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(FMT[fmt][0]) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
+    base ??= await build(history, a);
     const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
-    const both = tools => [false, true].map(guarded => system(research && tools, guarded, sketch && !tools));
+    const both = tools => [false, true].map(guarded => system(fmt, research && tools, guarded, sketch && !tools));
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: !!S.key, cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
-      texts: [S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.TOOL])],
+      texts: [S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics)],
       msg: { content: msg.content, think: msg.think, web: msg.web },
     };
   }
   async function tool(call) {
     let x; try { x = JSON.parse(call.function.arguments || '{}') || {}; } catch { return 'The request was not valid JSON.'; }
-    if (call.function.name === 'make_file') return makeFile(x, msg, c);
     if (drawn++ >= 5) return SPENT;
     try {
       const out = await drawPicture(msg, x, pics, r), said = out.text ? ' The code printed: ' + out.text.slice(0, 2000) : '';
@@ -444,7 +446,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       msg.content = ''; if (!more.length) { delete msg.think; delete msg.web; } nextRun(c, msg); continue;
     }
     if (!end.calls) return end.done;
-    // Drawing and making files need this page. After that the server goes on.
+    // Drawing needs this page. After that the server goes on.
     base ??= await build(history, a); more = end.messages; state = end.state;
     const results = await Promise.all(end.calls.map(tool)), made = results.filter(x => x.drawn);
     more.push(...end.calls.map((call, i) => ({ role: 'tool', tool_call_id: call.id, content: results[i].text || results[i] })), ...end.after);
@@ -581,16 +583,9 @@ async function answer(c, msg, history, last, r, fresh) {
   const model = { p: msg.run.p, id: msg.run.m };
   let done = false; r.pics = [];
   try {
-    const a = await abilities(model), draws = a.makes.includes('image'), fmt = draws ? '' : conv.wantsDoc(last?.content || '');
-    const reply = (o, fresh) => getReply({ c, model, a, msg, r, history, last, fmt, draws, ...o }, fresh);
-    const second = fresh => { // the same request without the file type, for a model that refused because of it
-      const h = history.slice(0, -1).concat({ ...last, content: conv.without(last.content) + '\n\nReply with only the text itself.' });
-      return reply({ a: { ...a, tools: false }, history: h, last: { ...last, content: '', deep: false }, fmt: '' }, fresh);
-    };
-    if (fmt) msg.doc ??= { fmt, title: c.title, card: true };
-    const again = !fresh && msg.run.again;
+    const a = await abilities(model), draws = a.makes.includes('image'), fmt = draws ? '' : wantsDoc(last?.content || '');
     // With several models, only the first does deep research, because each one pays for its own searches.
-    done = again ? await second(false) : await reply({ last: msg.n ? { ...last, deep: false } : last }, fresh);
+    done = await getReply({ c, model, a, msg, r, history, last: msg.n ? { ...last, deep: false } : last, fmt, draws }, fresh);
     for (const u of r.pics) await addPicture(msg, u);
     // Some models answer with the code for a picture instead of drawing it. Then the app draws it.
     if (done && !msg.files && !msg.err && !draws && !fmt && art.wanted(last?.content || '')) {
@@ -598,42 +593,13 @@ async function answer(c, msg, history, last, r, fresh) {
       if (b) await drawBlock(c, msg, b, filesIn(history).filter(f => f.kind === 'image').slice(-4), r);
     }
     if (!done) msg.err = 'The connection dropped before the reply finished.';
-    else if (!msg.content && (msg.doc?.own || msg.doc?.copy)) msg.content = `Here is your ${FMT[msg.doc.fmt][0]}.`;
     else if (!msg.content && !msg.files && !msg.err) msg.err = 'The model sent back an empty reply.';
-    if (done && !msg.err && !draws) await fileCard(c, msg, fmt, history, last, async () => {
-      if (again) return;
-      msg.content = ''; nextRun(c, msg, { again: true }); done = await second(true);
-    });
-    if (msg.err && msg.doc?.card) delete msg.doc;
+    if (fmt && msg.content && !msg.err) msg.doc = { fmt, title: docs.titleOf(msg.content, c.title) };
   } catch (e) {
-    if (msg.doc?.card) delete msg.doc; // what was written so far shows as text
     if (r.ctl.signal.aborted) msg.err = msg.content ? '' : 'Stopped.';
     else { if (!e?.shown) console.error(e); msg.err = e?.shown || 'The reply stopped because of a problem on this page or your connection. Try again.'; }
   }
   if (msg.run) { ended.push(msg.run.id); delete msg.run; }
-}
-
-// Turns the finished reply into the file that the user asked for. again() asks the model once more, without naming the file type.
-async function fileCard(c, msg, fmt, history, last, again) {
-  if (msg.doc?.own || msg.doc?.copy) return;
-  if (conv.onlyRefuses(msg.content) && (fmt || conv.mentions(last?.content || ''))) { // it says it has no tools for files, but the app does
-    const from = !fmt && conv.source(history.slice(0, -1));
-    if (from) { msg.doc = copyOf(from, conv.fmtOf(last.content), c); msg.content = `Here is your ${FMT[msg.doc.fmt][0]}.`; return; }
-    if (!fmt) return;
-    await again();
-  }
-  if (!fmt) return;
-  if (!msg.content || conv.asksBack(msg.content) || conv.onlyRefuses(msg.content)) return void delete msg.doc; // a question, not a document
-  const md = conv.clean(msg.content); msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true };
-}
-const copyOf = (from, fmt, c) => ({ fmt, title: from.m?.doc?.title || docs.titleOf(from.text, c.title), md: from.text, copy: true });
-// The make_file tool. Gives the text that the model gets back.
-function makeFile({ format, title, content } = {}, msg, c) {
-  const fmt = format === 'word' ? 'word' : 'pdf', own = typeof content === 'string' && content.trim();
-  const from = own ? null : conv.source(c.msgs.filter(m => m !== msg && !replies(m).includes(msg)));
-  if (!own && !from) return 'There is no text in this chat yet. Call the tool again with the complete text in "content".';
-  msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true } : copyOf(from, fmt, c);
-  drawLive(); return `The ${FMT[fmt][0]} is ready, and the user can see it in the chat, open it and download it.`;
 }
 
 // Reads what the user typed for lasting facts about them. Files and replies are never read for this.
@@ -677,20 +643,21 @@ async function convertFiles(list, fmt) {
   }
   return docs.make(fmt, texts.join('\n\n'), bare(list[0].name), pics);
 }
-async function convert({ fmt, files: list, md, from }) {
-  const c = chat, msg = { role: 'assistant', content: '' };
+async function convert(fmt, list) {
+  const c = chat, msg = { role: 'assistant', content: '' }, prev = c.msgs.slice(0, -1).findLast(m => m.role === 'assistant' && m.content);
   c.msgs.push(msg); runs.set(c, { ctl: new AbortController(), live: new Map([[msg, 'Making your file']]), here: true }); draw();
   try {
-    if (list) { const b = await convertFiles(list, fmt); await addFile(msg, b, slug(bare(list[0].name)) + '.' + FMT[fmt][1], fmt); }
-    else if (md) msg.doc = copyOf({ m: from, text: md }, fmt, c);
-    msg.content = list || md ? `Here is your ${FMT[fmt][0]}.` : `There is nothing in this chat to put in a ${FMT[fmt][0]} yet. Paste the text or attach a file with your message, or tell me what to write.`;
+    if (list.length) { const b = await convertFiles(list, fmt); await addFile(msg, b, slug(bare(list[0].name)) + '.' + FMT[fmt][1], fmt); }
+    else msg.doc = { fmt, title: prev.doc?.title || docs.titleOf(prev.content, c.title), md: prev.doc?.md ?? prev.content };
+    msg.content = `Here is your ${FMT[fmt][0]}.`;
   } catch (e) { console.error(e); msg.err = e?.shown || 'Could not make this file. Check your internet connection and try again.'; }
   runs.delete(c); if (chats.includes(c)) save(c); if (c === chat) draw(); else drawSide();
 }
 
 async function submit() {
   const t = $('box').value.trim(); if ((!t && !tray.length) || runs.has(chat) || submit.busy) return;
-  const local = conv.plan(t, tray, chat.msgs);
+  const conv = t.length < 120 && t.match(CONVERT), prev = chat.msgs.findLast(m => m.role === 'assistant' && m.content);
+  const local = conv && (tray.length ? tray.every(f => !/^(video|frames)$/.test(f.kind)) : prev);
   if (!local) { submit.busy = true; try { if (!await check()) return; } finally { submit.busy = false; } }
   const list = tray; tray = [];
   if (!chat.title) chat.title = (t || list[0].name).replace(/\s+/g, ' ').slice(0, 60);
@@ -698,7 +665,7 @@ async function submit() {
   deep = false;
   todo.push(...list.map(f => f.id).filter(id => !todo.includes(id)));
   $('box').value = ''; fit(); drawTray(); save(); draw();
-  local ? convert(local) : ask();
+  local ? convert(fmtOf(conv[1]), list) : ask();
 }
 function fit() { const b = $('box'); b.style.height = 'auto'; b.style.height = b.scrollHeight + 'px'; }
 function go(c) { chat = c; deep = false; nav(false); draw(); }
@@ -723,7 +690,7 @@ $('log').onclick = e => {
   const s = e.target.closest('[data-s]'); if (s) { if (s.dataset.s === '+') return $('plus').click(); if (s.dataset.s === '?') { deep = true; drawWeb(); return $('box').focus(); } $('box').value = s.dataset.s; fit(); return $('box').focus(); }
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const i = +b.closest('[data-i]').dataset.i, m = chat.msgs[i], n = +b.dataset.n, a = b.dataset.a;
-  if (a === 'copy') copy(m.doc?.md ?? m.content, b);
+  if (a === 'copy') copy(m.content, b);
   else if (a === 'code') copy(b.closest('.code').querySelector('code').textContent, b);
   else if (a === 'page') openPage(m, pagesOf(m)[n]);
   else if (a === 'run') openPage(m, blocksOf(m)[n]);
@@ -736,7 +703,8 @@ $('log').onclick = e => {
   else if (a === 'sketch') sketchNow(m, blocksOf(m)[n]);
   else if (a === 'retry') {
     const old = m.role === 'assistant' ? [chat.msgs.pop()] : []; if (old.length) sweep(old);
-    const u = chat.msgs.at(-1), local = u && conv.plan(u.content, u.files, chat.msgs.slice(0, -1)); local ? convert(local) : ask();
+    const u = chat.msgs.at(-1), conv = u?.content.length < 120 && u?.content.match(CONVERT), prev = chat.msgs.findLast(m => m.role === 'assistant' && m.content);
+    if (conv && (u.files ? u.files.every(f => !/^(video|frames)$/.test(f.kind)) : prev)) convert(fmtOf(conv[1]), u.files || []); else ask();
   } else if (a === 'edit') {
     const cut = chat.msgs.slice(i); $('box').value = m.content; deep = !!m.deep; const old = tray; tray = m.files || []; chat.msgs.length = i;
     if (chat.read > i) chat.read = i;
@@ -1054,7 +1022,7 @@ async function start(u) {
   if (S.key) times.key ??= 1; if (store.get('model', null) && S.model.id !== FREE.id) times.model ??= 1;
   for (const c of chats) c.t ??= 1;
   // Work that only the page could do ends with the page.
-  for (const m of chats.flatMap(c => replies(c.msgs.at(-1) || {}))) if (m.role === 'assistant' && !m.run && !m.content && !m.files && !m.err) { m.err = 'This stopped because Olad was closed. Try again.'; delete m.drawing; if (m.doc?.card) delete m.doc; }
+  for (const m of chats.flatMap(c => replies(c.msgs.at(-1) || {}))) if (m.role === 'assistant' && !m.run && !m.content && !m.files && !m.err) { m.err = 'This stopped because Olad was closed. Try again.'; delete m.drawing; }
   // Without a key here, wait for the account's own key before asking for one.
   const first = chosen().length ? trySync() : sync();
   if (!chosen().length) await first;
