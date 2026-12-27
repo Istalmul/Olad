@@ -81,7 +81,7 @@ export async function run(env, what, { body, signal } = {}) {
   if (await db.spent() >= DAILY) return refuse(429, '');
   try {
     if (what === 'images') {
-      const { image } = await env.AI.run(PAINTER, { prompt: String(q.prompt || '').slice(0, 2048), steps: 4, seed: Math.floor(Math.random() * 2 ** 31) }, { signal });
+      const { image } = await env.AI.run(PAINTER, { prompt: String(q.prompt || '').slice(0, 2048), steps: 4 }, { signal });
       await spend(PICTURE); return answer({ data: image ? [{ b64_json: image }] : [] });
     }
     const m = MODELS.find(m => m.id === q.model); if (!m) return refuse(404, '');
