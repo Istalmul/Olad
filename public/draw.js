@@ -130,5 +130,22 @@ export function run({ lang, code, width, height, pictures = [], signal, note = (
 const NOUN = String.raw`(pictures?|images?|pics?|drawings?|paintings?|artworks?|art|sketch|logos?|posters?|flyers?|banners?|wallpapers?|illustrations?|charts?|graphs?|diagrams?|icons?|cartoons?|avatars?|portraits?|photos?(?! ?(?:galler|album|editor|booth))|photographs?)\b`;
 const ASK = [new RegExp(String.raw`\b(make|create|generate|design|paint|sketch|produce|give|show|send|need|want|build|plot)\b[^.?!\n]{0,60}?\b` + NOUN, 'i'), /\b(draw|sketch|paint)\s+(me\s+)?(an?|the|my|some|two|three|\d+)\b/i];
 export const wanted = t => t.length < 4000 && !/\b(web ?sites?|web ?pages?|landing page|html|app|react)\b/i.test(t) && ASK.some(r => r.test(t));
+// Is the message only a request for a photo or art, clear enough for a picture model without a chat model in between?
+//   'new': its words are enough. 'change': it changes the picture at hand. 'ask': a chat model should read the chat first. '': something else.
+const HELLO = String.raw`^\s*(?:(?:hi|hello|hey|ok(?:ay)?|now|so|then|and|please|pls|olad|can you|could you|will you|would you|i want you to|i need you to|help me)\b[\s,.!]*)*`;
+const OPENS = new RegExp(HELLO + String.raw`(?:(?:make|create|generate|design|paint|sketch|draw|produce|give|show|send)\b|i(?:'d| would)? (?:want|need|like)\b)(?<before>[^.?!\n]{0,60}?)\b` + NOUN, 'i');
+const DRAWS = new RegExp(HELLO + String.raw`(?:draw|sketch|paint)\s+(?:me\s+)?(?:an?|the|my)\b`, 'i');
+const EDITS = new RegExp(HELLO + String.raw`(?:(?:change|turn|make|edit|give)\s+(?:it|this|that|the|him|her|them|his|my|me)\b|(?:remove|replace|add|erase)\b)`, 'i');
+const EXACT = /\b(charts?|graphs?|diagrams?|logos?|icons?|svg|python|code|text|flyers?|banners?|posters?|web ?sites?|web ?pages?|html|apps?|games?|pdf|word|docx?|excel|slides?|videos?|gif)\b/i;
+const TALK = /\b(what|how|why|who|which|know|tell|explain|describe|description|captions?|prompts?|ideas?|list|write|story|poem|essay|email|letter|analy\w+|summar\w+|translate|longer|shorter|simpler|search|find)\b/i;
+const EARLIER = /\b(it|this|that|these|those|him|his|her|them|their|he|she|they|same|again|another|previous|above|earlier|more)\b/i;
+const MANY = /\b(two|three|four|five|six|some|several|few|different|many|more|\d+|(?:pictures|images|pics|photos|photographs|drawings|paintings|portraits|wallpapers|illustrations))\b/i;
+export function request(t, { first, picture } = {}) {
+  if (t.length > 2000 || EXACT.test(t) || TALK.test(t)) return '';
+  const m = t.match(OPENS);
+  if (m || DRAWS.test(t)) return MANY.test(m ? m[0] : '') || !first && EARLIER.test(t) ? 'ask' : 'new';
+  return picture && t.length < 400 && !t.includes('?') && EDITS.test(t) ? 'change' : '';
+}
+export const shapeOf = t => /\b(phone|tall|vertical|portrait mode|story size)\b/i.test(t) ? 'tall' : /\b(wallpapers?|wide|landscape|horizontal|cover|desktop)\b/i.test(t) ? 'wide' : 'square';
 export const HINT = 'The app can turn code into a picture. To make the picture that the user asked for, reply with one code block: a complete <svg>, or Python that uses Pillow or Matplotlib and saves the picture to picture.png. The app runs it and shows the picture.';
 export const drawsIn = b => b.t !== 'code' ? '' : /^(python3?|py)$/.test(b.lang) && /^\s*(from|import)\s+(PIL|matplotlib|pylab|seaborn)\b/m.test(b.text) ? 'python' : b.lang === 'svg' || /^\s*(<\?xml[^>]*>\s*)?<svg\b/i.test(b.text) ? 'svg' : '';
