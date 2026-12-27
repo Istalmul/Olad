@@ -8,7 +8,7 @@ import * as web from './web.js';
 import { read } from '../public/web.js';
 import { Run } from './run.js';
 import { picks } from './picks.js';
-import { SERVICES, goodKey, send } from './services.js';
+import { SERVICES, goodKey, send, can } from './services.js';
 import { seal, unseal } from './seal.js';
 
 const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
@@ -227,10 +227,10 @@ const address = req => {
 // the page sends those here and they are passed on. Nothing about the call is kept.
 async function relay(req, service, what) {
   const key = req.headers.get('X-Service-Key') || '';
-  if (service === 'openrouter' || !Object.hasOwn(SERVICES, service) || !goodKey(key)) return fail('request');
+  if (service === 'openrouter' || !Object.hasOwn(SERVICES, service) || !can(service, what) || !goodKey(key)) return fail('request');
   let r;
   try {
-    if (what === 'models') r = await send(service, what, key);
+    if (what === 'models' || what === 'key') r = await send(service, what, key);
     else {
       if (+(req.headers.get('Content-Length') || 0) > MAX_RELAY) return fail('heavy');
       const body = await req.arrayBuffer();
@@ -259,7 +259,7 @@ export default {
       return json({}, 200, cookie('', 0));
     }
     if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
-    const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat)$/);
+    const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat|key|images|edits)$/);
     if (relayed) return token && await db.me(token) ? relay(req, relayed[1], relayed[2]) : fail('session');
     if (path === '/api/web/get' || path === '/api/web/shot') {
       const shot = path.endsWith('shot'), r = token ? await db.browse(token, shot ? 'shot' : 'web', shot ? 60 : 600) : { error: 'session' };
