@@ -8,6 +8,8 @@
   },
   // Takes pictures of websites that the AI is asked to look at. Free accounts get 10 minutes of it a day.
   "browser": { "binding": "BROWSER" },
+  // Cloudflare's own AI models, free up to a daily limit. See src/workersai.js.
+  "ai": { "binding": "AI" },
   // The accounts live in this Durable Object. Cloudflare creates it on the first deploy.
   "durable_objects": {
     "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
@@ -16,6 +18,7 @@
   // Test copies of pull requests get their own empty Accounts, never the live ones.
   "previews": {
     "browser": { "binding": "BROWSER" },
+    "ai": { "binding": "AI" },
     "durable_objects": {
       "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
     }

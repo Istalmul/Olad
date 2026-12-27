@@ -3,8 +3,14 @@
 // code itself only when a message is too big for the server.
 import * as web from './web.js';
 
-export const NAMES = { openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', pollinations: 'Pollinations' };
+export const NAMES = { cloudflare: 'Cloudflare', openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', pollinations: 'Pollinations' };
+// Cloudflare's own models: no key, and a free amount for each day that everyone on this Olad shares.
+const CLOUD = {
+  403: 'Cloudflare keeps this model for its paid plan. Pick another model.', 404: 'Cloudflare no longer has this model. Pick another model.', 413: 'This chat is too long for this model. Start a new chat, or pick another model.',
+  429: 'Today’s free Cloudflare amount is used up. It starts again at midnight UTC. Until then, pick a model from another service.', 503: 'This model is busy right now. Try again, or pick another model.',
+};
 export function explain(p, status, msg) {
+  if (p === 'cloudflare' && CLOUD[status]) return CLOUD[status];
   const n = NAMES[p], or = p === 'openrouter';
   const why = {
     401: `${n} did not accept your key. Check it in Settings, under API keys.`, 403: `${n} did not allow this with your key.`,
@@ -128,6 +134,7 @@ export const paintTool = refs => ({ type: 'function', function: {
   } } } });
 const SIZE = { square: '1024x1024', wide: '1280x720', tall: '720x1280' };
 const KIND = { '/9j/': 'image/jpeg', iVBO: 'image/png', UklG: 'image/webp', R0lG: 'image/gif' };
+export const CLOUD_PAINTER = '@cf/black-forest-labs/flux-1-schnell';
 // Asks a service for one picture and hands it to the page. Pictures to change are given as data addresses.
 async function paint(p, { model, prompt, refs = [], shape }, io) {
   const own = p === 'pollinations', change = refs.length > 0, signal = AbortSignal.any([io.signal, AbortSignal.timeout(180e3)]);
@@ -135,10 +142,15 @@ async function paint(p, { model, prompt, refs = [], shape }, io) {
     : { model, prompt, response_format: 'b64_json', ...(change ? { input_references: refs.map(url => ({ type: 'image_url', image_url: { url } })) } : {}) };
   let j;
   try { j = await (await io.call(p, own && change ? 'edits' : 'images', { signal, body })).json(); }
-  catch (e) { if (io.signal.aborted || e?.shown) throw e; throw { shown: `${NAMES[p]} did not send the picture. Try again.` }; }
+  catch (e) {
+    if (io.signal.aborted) throw e;
+    // Without credit or an answer from Pollinations, Cloudflare's free picture model makes it.
+    if (own && !change && e?.status !== 400) try { return await paint('cloudflare', { model: CLOUD_PAINTER, prompt }, io); } catch (x) { if (io.signal.aborted) throw x; }
+    if (e?.shown) throw e; throw { shown: `${NAMES[p]} did not send the picture. Try again.` };
+  }
   const all = (j.data || []).map(d => d.b64_json ? `data:${d.media_type || KIND[d.b64_json.slice(0, 4)] || 'image/png'};base64,${d.b64_json}` : d.url).filter(Boolean);
   if (!all.length) throw { shown: `${NAMES[p]} sent no picture. Try again, or describe it in another way.` };
-  all.forEach(u => io.picture(u)); return all.map(() => prompt.slice(0, 600));
+  all.forEach(u => io.picture(u)); return Object.assign(all.map(() => prompt.slice(0, 600)), { model });
 }
 
 const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
@@ -166,7 +178,7 @@ export async function talk(job, msg, io) {
   if (job.image) {
     io.note('Making your picture');
     msg.painted = await paint(job.p, job.image, io);
-    msg.model = job.model; return { done: true };
+    msg.model = msg.painted.model; return { done: true };
   }
   const lim = web.LIMITS[job.research ? 'deep' : 'on'], state = job.state || { round: 0, search: 0, open: 0, guarded: false, cost: 0 }, body = { stream: true };
   // The model at work, and those that can take over.
@@ -274,7 +286,7 @@ export async function talk(job, msg, io) {
       // The picture does not depend on a chat model. If none answers, the user's own words are used.
       const asked = job.painter?.asked;
       if (asked && e?.shown && !signal.aborted && !msg.content && !msg.err) {
-        if (!state.made) { io.note('Making your picture'); msg.painted = await paint(job.painter.p, asked, io); msg.model = asked.model; }
+        if (!state.made) { io.note('Making your picture'); msg.painted = await paint(job.painter.p, asked, io); msg.model = msg.painted.model; }
         delete msg.think; if (!w.steps.length) delete msg.web; return { done: true };
       }
       throw e;
