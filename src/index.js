@@ -3,32 +3,29 @@
 // They are encrypted with a data key that is itself stored only locked: once with the user's password,
 // and once per login with that login's cookie. The database alone cannot open them.
 import { DurableObject } from 'cloudflare:workers';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import * as web from './web.js';
+import { read } from '../public/web.js';
+import { Run } from './run.js';
+import { picks } from './picks.js';
+import { SERVICES, goodKey, send } from './services.js';
+import { seal, unseal } from './seal.js';
 
 const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
 const SCRYPT = { N: 16384, r: 8, p: 5, maxmem: 64 << 20 };
-const MAX_PART = 1.6e6, MAX_PARTS = 20, MAX_FILES = 150e6, MAX_RELAY = 45e6;
+const MAX_PART = 1.6e6, MAX_PARTS = 20, MAX_FILES = 150e6, MAX_RELAY = 45e6, MAX_RUN = 16e6;
 const MAX_ITEM = 1.8e6, MAX_USER = 30e6, MAX_ITEMS = 3000, MAX_REPLY = 4e6;
 const sha = s => createHash('sha256').update(s).digest('hex');
 // The first half of the result is stored to check the password; the second half unlocks the data key.
 const stretch = (password, salt) => { const k = scryptSync(password, salt, 64, SCRYPT); return [k.subarray(0, 32), k.subarray(32)]; };
 const lockOf = token => createHash('sha256').update('data key ' + token).digest();
-// AES-256-GCM. "label" ties each sealed value to its place, so values cannot be swapped around.
-function seal(key, label, data) {
-  const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv).setAAD(Buffer.from(label));
-  const body = Buffer.concat([c.update(Buffer.from(data)), c.final()]);
-  return Buffer.concat([iv, c.getAuthTag(), body]);
-}
-function unseal(key, label, sealed) {
-  const b = Buffer.from(sealed), d = createDecipheriv('aes-256-gcm', key, b.subarray(0, 12)).setAAD(Buffer.from(label)).setAuthTag(b.subarray(12, 28));
-  return Buffer.concat([d.update(b.subarray(28)), d.final()]);
-}
 
 export class Accounts extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    // Objects that only write a reply or read websites keep no tables.
+    if (/^(run|web) /.test(ctx.id.name || '')) return;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, created TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -143,6 +140,43 @@ export class Accounts extends DurableObject {
     const s = this.session(token, claimed);
     return s && { user: s.user, key: createHash('sha256').update('files').update(s.dek).digest() };
   }
+  // The same for replies that are written on the server. Each reply has an object of its own.
+  runKey(token, claimed, fresh) {
+    const s = this.session(token, claimed);
+    if (!s) return { error: 'session' };
+    if (fresh && !this.allow('run ' + s.user, 600, 60 * MIN)) return { error: 'many' };
+    return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest() };
+  }
+  get run() {
+    return this.reply ??= new Run(this.ctx.storage, (url, o) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web ' + this.ctx.id.name.split(' ')[1])).readSite(url, o, this.site));
+  }
+  async fetch(req) {
+    const what = new URL(req.url).pathname.slice(1), key = Buffer.from(req.headers.get('X-Key') || '', 'base64');
+    if (what === 'stop') { await this.run.stop(); return json({}); }
+    let r;
+    if (what === 'start') {
+      this.site = req.headers.get('X-Site');
+      const raw = await req.arrayBuffer(); if (raw.byteLength > MAX_RUN) return fail('heavy');
+      let job; try { job = JSON.parse(new TextDecoder().decode(raw)); } catch { return fail('request'); }
+      r = await this.run.start(key, job); if (!r) return fail('request');
+    } else r = await this.run.watch(key);
+    return r || fail('lost');
+  }
+  alarm() { return this.run.alarm(); }
+  picks() { return this.sorting ??= picks(this.ctx.storage).finally(() => { this.sorting = null; }); }
+  // Reads one website for a reply. This is an object of its own, so that big pages do not slow the reply down.
+  async readSite(url, options, site) {
+    const open = async r => { if (!r.ok) throw (await r.json().catch(() => null))?.error || 'The website could not be opened.'; return r; };
+    try {
+      const { DOMParser } = await import('./vendor/linkedom.js');
+      return await read(url, options, {
+        get: async u => open(await web.get(u, site)), shot: async u => open(await web.shot(u, site, this.env.BROWSER)),
+        parse: h => new DOMParser().parseFromString(/<body[\s>]/i.test(h) ? h : `<!doctype html><html><head></head><body>${h}</body></html>`, 'text/html'),
+        pdf: async bytes => { const { extractText } = await import('./vendor/unpdf.js'); return (await extractText(new Uint8Array(bytes), { mergePages: true })).text; },
+      });
+    } catch (e) { if (typeof e !== 'string') console.error(e); return { error: typeof e === 'string' ? e : 'The website could not be read.' }; }
+  }
+
   putPart(key, id, part, parts, data) {
     const used = this.one('SELECT COALESCE(SUM(size),0) AS size FROM files WHERE NOT (id=? AND part=?)', id, part).size;
     if (used + data.byteLength > MAX_FILES) return { error: 'files' };
@@ -171,6 +205,8 @@ const ERRORS = {
   files: [507, 'Your account has no room for more files, so this one stays in this browser only. Delete some old chats with files.'],
   gone: [404, 'This file is no longer in your account.'],
   heavy: [413, 'These files are too big to send together.'],
+  many: [429, 'You have sent many messages this hour. Try again later.'],
+  lost: [404, 'This reply is no longer on the server. Try again.'],
   browse: [429, 'You have opened many websites this hour. Try again later.'],
   service: [502, 'Olad could not reach this AI service. Try again.'],
   request: [400, 'That request was not understood.'],
@@ -189,28 +225,17 @@ const address = req => {
 
 // Other AI services a user can add a key for. Most of them refuse calls straight from a web page, so
 // the page sends those here and they are passed on. Nothing about the call is kept.
-const SERVICES = {
-  openai: 'https://api.openai.com/v1',
-  anthropic: 'https://api.anthropic.com/v1',
-  google: 'https://generativelanguage.googleapis.com/v1beta/openai',
-  groq: 'https://api.groq.com/openai/v1',
-  mistral: 'https://api.mistral.ai/v1',
-  deepseek: 'https://api.deepseek.com',
-  xai: 'https://api.x.ai/v1',
-};
 async function relay(req, service, what) {
   const key = req.headers.get('X-Service-Key') || '';
-  if (!Object.hasOwn(SERVICES, service) || !/^[\x21-\x7e]{8,400}$/.test(key)) return fail('request');
-  const headers = service === 'anthropic' && what === 'models'
-    ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + key };
+  if (service === 'openrouter' || !Object.hasOwn(SERVICES, service) || !goodKey(key)) return fail('request');
   let r;
   try {
-    if (what === 'models') r = await fetch(SERVICES[service] + '/models' + (service === 'anthropic' ? '?limit=1000' : ''), { headers, redirect: 'manual' });
+    if (what === 'models') r = await send(service, what, key);
     else {
       if (+(req.headers.get('Content-Length') || 0) > MAX_RELAY) return fail('heavy');
       const body = await req.arrayBuffer();
       if (body.byteLength > MAX_RELAY) return fail('heavy');
-      r = await fetch(SERVICES[service] + '/chat/completions', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body, redirect: 'manual', signal: req.signal });
+      r = await send(service, what, key, { body, signal: req.signal });
     }
   } catch { return fail('service'); }
   // Marked, so the page can tell the service's own errors from Olad's.
@@ -233,6 +258,7 @@ export default {
       if (token) await db.logout(token);
       return json({}, 200, cookie('', 0));
     }
+    if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat)$/);
     if (relayed) return token && await db.me(token) ? relay(req, relayed[1], relayed[2]) : fail('session');
     if (path === '/api/web/get' || path === '/api/web/shot') {
@@ -242,6 +268,17 @@ export default {
       const link = (await req.json().catch(() => null))?.url;
       if (typeof link !== 'string') return fail('request');
       return shot ? web.shot(link, url.hostname, env.BROWSER) : web.get(link, url.hostname);
+    }
+    const reply = path.match(/^\/api\/run\/(start|watch|stop)$/)?.[1];
+    if (reply) {
+      const ids = (url.searchParams.get('id') || '').split(',').filter(x => /^[\w-]{8,40}$/.test(x)).slice(0, reply === 'stop' ? 40 : 1);
+      if (!ids.length) return fail('request');
+      if (+(req.headers.get('Content-Length') || 0) > MAX_RUN) return fail('heavy');
+      const s = token ? await db.runKey(token, url.searchParams.get('user'), reply === 'start') : { error: 'session' };
+      if (s.error) return fail(s.error);
+      const tell = (id, body) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${id}`)).fetch(`https://run/${reply}`, { method: 'POST', body, headers: { 'X-Key': Buffer.from(s.key).toString('base64'), 'X-Site': url.hostname } });
+      if (reply === 'stop') { await Promise.all(ids.map(id => tell(id))); return json({}); }
+      return tell(ids[0], reply === 'start' ? req.body : undefined);
     }
     if (path.startsWith('/api/file/')) {
       const q = url.searchParams, id = q.get('id') || '', part = +q.get('part'), parts = +q.get('parts');

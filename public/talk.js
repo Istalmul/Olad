@@ -1,0 +1,252 @@
+// Gets one reply from an AI model, with the web searches and pages it asks for on the way.
+// This runs on Olad's server (src/run.js), so that a reply goes on when the page is closed. The page runs the same
+// code itself only when a message is too big for the server.
+import * as web from './web.js';
+
+export const NAMES = { openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI' };
+export function explain(p, status, msg) {
+  const n = NAMES[p], or = p === 'openrouter';
+  const why = {
+    401: `${n} did not accept your key. Check it in Settings, under API keys.`, 403: `${n} did not allow this with your key.`,
+    402: `Your ${n} account is out of credit for this model. Add credit, or pick ${or ? 'a free' : 'another'} model.`,
+    404: 'This model is not available with your key. Pick another model.', 413: 'The files in this chat are too big for this model. Start a new chat, or send a smaller file.',
+    429: `Too many requests, or your ${n} limit is used up. Wait a little, or pick another model.`,
+    502: 'This model is down right now. Try again, or pick another model.', 503: 'This model is busy right now. Try again, or pick another model.' }[status];
+  return [why, msg && `${n} says: ${msg}`].filter(Boolean).join(' ') || `${n} returned error ${status}.`;
+}
+
+// Makes the function that calls a service. "send" does the request itself, and "keysOf" gives the user's keys for it.
+// With several keys for a service, the next one is tried when a key is refused, out of credit or over its limit.
+export function caller(send, keysOf) {
+  const works = {}; // the key that worked last
+  async function once(p, what, key, o) {
+    let r;
+    try { r = await send(p, what, key, o); }
+    catch (e) { if (e?.name === 'AbortError' || e?.shown) throw e; throw { again: true, shown: `Could not reach ${NAMES[p]}. Check your internet connection and try again.` }; }
+    if (r.ok) return r;
+    let j = await r.json().catch(() => null); if (Array.isArray(j)) j = j[0];
+    throw { status: r.status, again: r.status === 408 || r.status >= 500, shown: explain(p, r.status, typeof j?.error === 'string' ? j.error : j?.error?.message || j?.message) };
+  }
+  async function call(p, what, { key, ...o } = {}) {
+    const all = key !== undefined ? [key] : [...keysOf(p)], at = all.indexOf(works[p]);
+    if (at > 0) all.unshift(...all.splice(at, 1));
+    let first;
+    for (const k of all.length ? all : ['']) {
+      try { const r = await once(p, what, k, o); if (key === undefined) works[p] = k; return r; }
+      catch (e) { if (![401, 402, 403, 429].includes(e?.status)) throw e; first ??= e; }
+    }
+    throw first;
+  }
+  call.forget = p => delete works[p];
+  call.last = p => works[p];
+  return call;
+}
+
+// Puts the rest of a reply behind the part that was already written. Models often start again a little before
+// the place where they stopped, or open the code block once more.
+export function stitch(head, more) {
+  if ((head.match(/^\s*```/gm) || []).length % 2) more = more.replace(/^[^`]{0,200}```[\w-]*\n/, '');
+  for (let k = Math.min(400, head.length, more.length); k > 11; k--) if (head.endsWith(more.slice(0, k))) return head + more.slice(k);
+  return head + more;
+}
+const CONTINUE = 'Your reply was cut off. Go on from exactly where it stopped. Do not repeat anything, do not start again, and do not say anything about this.';
+
+// Sends one request and reads the reply as it is written. Text goes into msg; requests for tools are returned.
+// Throws { again: true } when the service stopped by itself, so that trying again makes sense.
+async function listen(p, body, msg, io, state, first, patience) {
+  const ctl = new AbortController(), stop = () => ctl.abort(io.signal.reason), head = msg.content; io.signal.throwIfAborted(); io.signal.addEventListener('abort', stop);
+  let timer; const wait = ms => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), ms); }; wait(first);
+  try { return await hear(p, body, msg, io, state, ctl.signal, head, () => wait(patience)); }
+  catch (e) { if (io.signal.aborted || e?.shown) throw e; throw { again: true, shown: ctl.signal.aborted ? 'The model stopped answering.' : 'The connection to the model dropped.' }; }
+  finally { clearTimeout(timer); io.signal.removeEventListener('abort', stop); ctl.abort(); }
+}
+async function hear(p, body, msg, io, state, signal, head, wait) {
+  const res = await io.call(p, 'chat', { signal, body }), rd = res.body.getReader(), dec = new TextDecoder, calls = [], details = [];
+  let buf = '', done = false, cut = false, think = '', more = '';
+  const line = s => {
+    if (!s.startsWith('data:')) return;
+    s = s.slice(5).trim(); if (s === '[DONE]') { done = true; return; }
+    let j; try { j = JSON.parse(s); } catch { return; }
+    if (j.error) { const code = +j.error.code || 0; throw { again: !code || code === 408 || code === 429 || code >= 500, shown: explain(p, code, j.error.message) }; }
+    wait();
+    if (j.model) msg.model = j.model;
+    if (p === 'openrouter' && j.usage?.cost) state.cost += +j.usage.cost || 0;
+    const ch = j.choices?.[0]; if (!ch) return;
+    const d = ch.delta || ch.message || {};
+    if (typeof d.content === 'string') { more += d.content; msg.content = head && more.length < 1000 ? stitch(head, more) : msg.content + d.content; }
+    const th = d.reasoning ?? d.reasoning_content; if (typeof th === 'string') { think += th; msg.think = (msg.think || '') + th; }
+    for (const x of d.images || []) io.picture(x?.image_url?.url || x?.url);
+    for (const t of d.tool_calls || []) {
+      let c = t.index === undefined ? calls.at(-1) : calls.findLast(c => c.index === t.index);
+      if (!c || (t.id && c.id && t.id !== c.id)) calls.push(c = { type: 'function', index: t.index, function: { name: '', arguments: '' } });
+      const { index, function: f, ...rest } = t; // some services add fields of their own, and want them back
+      Object.assign(c, rest); c.function.name ||= f?.name || ''; c.function.arguments += f?.arguments || '';
+    }
+    // Some models need their own thinking back together with the results.
+    for (const t of d.reasoning_details || []) {
+      const o = details.find(o => o.index === t.index && o.type === t.type); if (!o || t.index === undefined) { details.push({ ...t }); continue; }
+      for (const k in t) if (t[k] != null) o[k] = ['text', 'summary', 'data'].includes(k) ? (o[k] || '') + t[k] : t[k];
+    }
+    if (ch.finish_reason) { if (ch.finish_reason === 'error') throw { again: true, shown: 'The model stopped because of an error.' }; done = true; cut = ch.finish_reason === 'length'; }
+    io.change();
+  };
+  for (;;) {
+    const { done: end, value } = await rd.read();
+    buf += end ? dec.decode() : dec.decode(value, { stream: true });
+    const parts = buf.split(/\r?\n/); buf = end ? '' : parts.pop();
+    parts.forEach(line);
+    if (end) break;
+  }
+  if (!done) throw { again: true, shown: 'The connection to the model dropped before the reply finished.' };
+  return { cut, details, think, calls: cut ? [] : calls.filter(c => c.function.name).map(({ index, ...c }, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` })) };
+}
+
+// Web searches use a cheap model, because its reply is not used.
+export function cheapest(all) {
+  return all.map(m => ({ id: m.id, cost: +(m.cost ?? m.pricing?.prompt) })).filter(m => m.cost > 0 && /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/.test(m.id)).sort((a, b) => a.cost - b.cost)[0]?.id;
+}
+// One web search, always through OpenRouter: its web plugin searches for the message and lists the pages it found.
+async function search(q, job, io) {
+  job.cheap ||= await io.call('openrouter', 'models', { signal: io.signal }).then(r => r.json()).then(j => cheapest(j.data), e => { if (io.signal.aborted) throw e; }) || 'openrouter/auto';
+  const j = await (await io.call('openrouter', 'chat', { signal: io.signal, body: { model: job.cheap, messages: [{ role: 'user', content: q }], plugins: [{ id: 'web', engine: 'exa', max_results: 5 }], max_tokens: 32, stream: false } })).json();
+  if (j.error) throw { status: +j.error.code || 0, shown: explain('openrouter', +j.error.code || 0, j.error.message) };
+  const seen = new Set, found = [];
+  for (const x of j.choices?.[0]?.message?.annotations || []) { const c = x.url_citation; if (c?.url && !seen.has(c.url)) { seen.add(c.url); found.push({ url: c.url, title: c.title || c.url, text: (c.content || '').slice(0, 1800) }); } }
+  return { found, cost: +j.usage?.cost || 0 };
+}
+
+const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
+const NEEDS_WEB = /\b(search|google|look ?up|browse|online|internet|latest|news|today|tonight|yesterday|current(ly)?|right now|this (week|month|year)|price of|who won|score)\b/i;
+export const SPENT = 'The limit for this reply is reached. Answer now with what you have.';
+
+/* Gets the reply. The model may search and open websites first: each round runs what it asked for and sends back the results.
+   job: what to ask, as plain JSON, made by answer() in app.js.
+     p, model, messages, sees   the service, the model, the chat, and what the model can see
+     sys                        the system message with tools and without, each before and after a website's words came in
+     able, on, research         may use tools, may use the web, is deep research
+     canSearch, cheap           has an OpenRouter key, and the model to search with
+     quick                      asks a model that thinks first to think less
+     next                       models that take over, in order, when one fails: [{ p, model, quick }]
+     words, texts, links        the user's message, and what decides which addresses may be opened
+     pageTools                  tools that only the page can run
+     base, state                how many of the messages are the chat itself, and where an earlier part of this reply got to
+     image                      the request for a model that only makes pictures
+   msg: the reply, filled in here. io: call, read (a website), picture, note, change and signal.
+   Returns { done: true }, or what the page has to do before the reply can go on: { calls, messages, after, state }, or { frames }. */
+export async function talk(job, msg, io) {
+  const { sys, messages } = job, { signal } = io;
+  if (job.image) {
+    io.note('Making your picture');
+    const j = await (await io.call(job.p, 'images', { signal, body: job.image })).json();
+    for (const d of j.data || []) io.picture(d.b64_json ? `data:${d.media_type || 'image/png'};base64,${d.b64_json}` : d.url);
+    msg.model = job.model; return { done: true };
+  }
+  const lim = web.LIMITS[job.research ? 'deep' : 'on'], state = job.state || { round: 0, search: 0, open: 0, guarded: false, cost: 0 }, body = { stream: true };
+  // The model at work, and those that can take over.
+  let { p } = job, next = state.next || job.next || [];
+  const use = m => { p = m.p; body.model = m.model; if (m.quick) body.reasoning = { effort: 'low' }; else delete body.reasoning; }; use(state.use || job);
+  let able = job.able;
+  if (job.draws) body.modalities = ['image', 'text'];
+  const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
+  const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
+  const step = (s, note) => { w.steps.push(s); io.note(note); return s; };
+  async function find(q) {
+    if (state.search++ >= lim.search) return SPENT;
+    const s = step({ k: 'search', q: q.slice(0, 200) }, `Searching for ${q.slice(0, 60)}`);
+    try {
+      const { found, cost } = await search(q.slice(0, 400), job, io);
+      state.cost += cost; s.n = found.length; noted(found); if (found.length) state.guarded = true;
+      return found.length ? web.outside(found.map(x => `${x.title}\n${x.url}\n${x.text}`).join('\n\n')) : 'No results. Try other words.';
+    } catch (e) {
+      if (signal.aborted) throw e;
+      s.err = 'Search did not work'; if ([401, 402, 403].includes(e?.status)) { state.search = lim.search; w.note = e.status === 402 ? 'Web search needs credit on your OpenRouter account, also with free models. Opening websites still works.' : e.shown; }
+      return 'The search did not work: ' + (e?.shown || 'unknown problem') + ' Tell the user that you could not search.';
+    }
+  }
+  async function visit(link, look) {
+    const url = gate.check(link);
+    if (!url) return 'This address was not given by the user and was not shown by a search or an opened page, so it cannot be opened. Use an address exactly as shown, or open the home page of the site.';
+    if (state.open++ >= lim.open) return SPENT;
+    const s = step({ k: 'page', url }, `${look ? 'Studying' : 'Reading'} ${host(url)}`);
+    try {
+      const x = await io.read(url, { look, max: lim.text });
+      state.guarded = true; s.title = x.title; s.url = x.url; noted([x, ...x.links]);
+      return { text: web.outside(web.show(x)), shot: job.sees.includes('image') ? x.shot : '', url: x.url };
+    } catch (e) { if (signal.aborted) throw e; if (typeof e !== 'string') console.error(e); return s.err = typeof e === 'string' ? e : 'The website could not be read.'; }
+  }
+  const pictureOf = x => [{ type: 'text', text: `Picture of ${x.url}, taken by the open_website tool:` }, { type: 'image_url', image_url: { url: x.shot } }];
+  // Models without tools cannot ask, so the app looks up what the message needs before sending it.
+  async function ahead() {
+    const t = job.words, got = [];
+    const links = web.typed(t).filter(u => /^www\.|\.(com|org|net|io|co|app|dev|ng|gov|edu|uk|me|ai|shop|store|site|xyz)$/.test(u.hostname) || t.includes(u.protocol + '//')).slice(0, 3);
+    for (const u of links) got.push(await visit(u.href, /\b(like|looks?|design|style|clone|copy|similar|build|built|works?|website|site)\b/i.test(t)));
+    if (job.canSearch && t && (job.research || (!links.length && NEEDS_WEB.test(t)))) { got.push(await find(t)); if (job.research) for (const u of w.found.slice(-5, -1)) got.push(await visit(u)); }
+    if (!got.length) return;
+    const m = messages.findLast(m => m.role === 'user'), parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+    parts.push({ type: 'text', text: '\nFrom the web, looked up by the app for this message:\n\n' + got.map(x => x.text || x).join('\n\n') });
+    for (const x of got) if (x.shot) parts.push(...pictureOf(x));
+    m.content = parts.every(x => x.type === 'text') ? parts.map(x => x.text).join('\n') : parts;
+  }
+  // One request, and more of them when the model stops too early. What it wrote stays, and the next one goes on from there.
+  async function ask(from) {
+    const base = body.messages; let fails = 0, cuts = 0;
+    for (;;) {
+      const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
+      body.messages = said ? [...base, { role: 'assistant', content: said }, { role: 'user', content: CONTINUE }] : base;
+      try {
+        const got = await listen(p, body, msg, io, state, next.length ? 30e3 : free ? 60e3 : 240e3, free ? 60e3 : 240e3);
+        if (!got.cut) return got;
+        if (msg.content.length - from - said.length < 200 || ++cuts > 3) { msg.err = 'The reply was cut off at the model’s length limit. Ask it to go on, or pick a model that can write longer replies.'; return got; }
+        io.note('Writing the rest');
+      } catch (e) {
+        // The free models of one key share a limit for the day, so another one would not help.
+        const spent = e?.status === 429 && free && /per[- ]day|daily/i.test(e.shown || ''), other = next.find(m => !spent || !/(^openrouter\/free|:free)$/.test(m.model));
+        if (spent && !other) throw { shown: `Your free messages at OpenRouter are used up for today. Try again tomorrow, or choose a paid model. (${e.shown})` };
+        if (signal.aborted || !e?.shown || !(other || (!spent && (e.again || (free && e.status === 429))))) throw e;
+        msg.think = think; // thoughts that led nowhere
+        const kept = msg.content.length > from;
+        if (other ? ++fails > 5 : ++fails > 2) throw { shown: `The model stopped ${fails} times before it finished.${kept ? ' What was written so far is kept.' : ''} ` + (free ? 'Free models often stop in the middle of big jobs, such as a whole website. A stronger model can finish it: tap the model name at the top to choose one, or to let Automatic use paid models.' : 'Try again, or pick another model.') + ` (${e.shown})` };
+        if (other) {
+          if (kept && msg.content.length - from > said.length) msg.before = [...(msg.before || []), msg.model || body.model];
+          next = next.slice(next.indexOf(other) + 1); use(other); if (!w.steps.length) io.note('Trying another model');
+        } else { io.note('The model stopped. Trying again'); await new Promise(ok => setTimeout(ok, 1000 * fails)); }
+        state.use = { p, model: body.model, quick: !!body.reasoning }; state.next = next;
+      }
+    }
+  }
+  if (job.on && !able) await ahead();
+  for (; ; state.round++) {
+    if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (state.round >= lim.rounds) body.tool_choice = 'none'; } else delete body.tools;
+    const system = sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0];
+    body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
+    io.note(w.steps.length ? 'Thinking about what was found' : '');
+    let got; const from = msg.content.length;
+    try { got = await ask(from); }
+    catch (e) {
+      const refused = !state.round && [400, 404, 413, 415, 422].includes(e?.status);
+      // Not every place that runs a model takes videos the way the list says. Then it gets still frames instead, which only the page can make.
+      if (refused && job.video) return { frames: true };
+      if (refused && body.reasoning && /reason|effort|think/i.test(e.shown || '')) { delete body.reasoning; state.round = -1; continue; }
+      // The model list can be wrong about tools. Then the same message goes again without them.
+      if (refused && able && /tool|function/i.test(e.shown || '')) { able = false; if (job.on) await ahead(); state.round = -1; continue; }
+      throw e;
+    } finally { if (state.cost) w.cost = state.cost; }
+    if (!got.calls.length || !able || state.round >= lim.rounds) { if (!w.steps.length) delete msg.web; return { done: true }; }
+    // What the model wrote on the way ("Let me look that up") belongs with its thoughts, not in the answer.
+    const said = msg.content.slice(from); msg.content = msg.content.slice(0, from);
+    if (said.trim()) msg.think = [msg.think, said.trim()].filter(Boolean).join('\n\n');
+    if (msg.think) msg.think += '\n\n';
+    messages.push({ role: 'assistant', content: said || null, tool_calls: got.calls, ...(p === 'openrouter' && got.details.length ? { reasoning_details: got.details } : {}), ...(p === 'deepseek' && got.think ? { reasoning_content: got.think } : {}) });
+    const forPage = got.calls.filter(c => job.pageTools.some(t => t.function.name === c.function.name)), mine = got.calls.filter(c => !forPage.includes(c));
+    const results = await Promise.all(mine.map(async c => {
+      let x; try { x = JSON.parse(c.function.arguments || '{}'); } catch { return 'The request was not valid JSON.'; }
+      if (job.on && c.function.name === 'search_web' && job.canSearch && typeof x?.query === 'string' && x.query.trim()) return find(x.query.trim());
+      if (job.on && c.function.name === 'open_website') return visit(x?.url, x?.design === true);
+      return 'There is no such tool, or something is missing in the request.';
+    }));
+    mine.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text || results[i] }));
+    const shots = results.filter(x => x.shot), after = shots.length ? [{ role: 'user', content: shots.flatMap(pictureOf) }] : [];
+    if (forPage.length) return { calls: forPage, messages: messages.slice(job.base), after, state: { ...state, round: state.round + 1 } };
+    messages.push(...after);
+  }
+}

@@ -15,6 +15,15 @@
 <link rel="apple-touch-icon" href="/icons/apple-180.png">
 <link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<link rel="modulepreload" href="/md.js">
+<link rel="modulepreload" href="/files.js">
+<link rel="modulepreload" href="/docs.js">
+<link rel="modulepreload" href="/web.js">
+<link rel="modulepreload" href="/draw.js">
+<link rel="modulepreload" href="/video.js">
+<link rel="modulepreload" href="/convert.js">
+<link rel="modulepreload" href="/pick.js">
+<link rel="modulepreload" href="/talk.js">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -137,7 +146,9 @@
   <div class="chips" id="need" role="group" aria-label="Show only models that">
     <button data-n="free">Free</button><button data-n="image">See pictures</button><button data-n="video">Watch videos</button><button data-n="draw">Make pictures</button>
   </div>
+  <label class="switch"><input type="checkbox" id="paid" role="switch"><span><b>Let Automatic use paid models</b><small>Stronger models finish big jobs, such as a whole website. They use credit from all the keys you added. When this is off, Automatic only uses OpenRouter’s free models. Web searches cost credit either way.</small></span></label>
   <label class="switch"><input type="checkbox" id="several" role="switch"><span><b>Use several models at once</b><small>Up to 3 models answer every message, from any of your keys. Each answer is charged separately, so 3 models cost about 3 times as much, web searches included. Only the first model does deep research.</small></span></label>
+  <label class="switch"><input type="checkbox" id="quick" role="switch"><span><b>Quick replies</b><small>Models that think before they answer think less, so replies start sooner. Turn this off for hard questions. Works with OpenRouter models, and never changes deep research.</small></span></label>
   <ul id="chosen" class="rows" hidden></ul>
   <div id="models"></div>
   <button id="modKeys" class="line">Add another API key</button>
