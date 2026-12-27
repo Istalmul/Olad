@@ -127,7 +127,7 @@ export function run({ lang, code, width, height, pictures = [], signal, note = (
 }
 
 /* ---- Did the user ask for a picture? Is this code that draws one? ---- */
-const NOUN = String.raw`(pictures?|images?|pics?|drawings?|paintings?|artworks?|art|sketch|logos?|posters?|flyers?|banners?|wallpapers?|illustrations?|charts?|graphs?|diagrams?|icons?|cartoons?|avatars?)\b`;
+const NOUN = String.raw`(pictures?|images?|pics?|drawings?|paintings?|artworks?|art|sketch|logos?|posters?|flyers?|banners?|wallpapers?|illustrations?|charts?|graphs?|diagrams?|icons?|cartoons?|avatars?|portraits?|photos?(?! ?(?:galler|album|editor|booth))|photographs?)\b`;
 const ASK = [new RegExp(String.raw`\b(make|create|generate|design|paint|sketch|produce|give|show|send|need|want|build|plot)\b[^.?!\n]{0,60}?\b` + NOUN, 'i'), /\b(draw|sketch|paint)\s+(me\s+)?(an?|the|my|some|two|three|\d+)\b/i];
 export const wanted = t => t.length < 4000 && !/\b(web ?sites?|web ?pages?|landing page|html|app|react)\b/i.test(t) && ASK.some(r => r.test(t));
 export const HINT = 'The app can turn code into a picture. To make the picture that the user asked for, reply with one code block: a complete <svg>, or Python that uses Pillow or Matplotlib and saves the picture to picture.png. The app runs it and shows the picture.';

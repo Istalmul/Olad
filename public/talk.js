@@ -3,7 +3,7 @@
 // code itself only when a message is too big for the server.
 import * as web from './web.js';
 
-export const NAMES = { openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI' };
+export const NAMES = { openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', pollinations: 'Pollinations' };
 export function explain(p, status, msg) {
   const n = NAMES[p], or = p === 'openrouter';
   const why = {
@@ -12,6 +12,7 @@ export function explain(p, status, msg) {
     404: 'This model is not available with your key. Pick another model.', 413: 'The files in this chat are too big for this model. Start a new chat, or send a smaller file.',
     429: `Too many requests, or your ${n} limit is used up. Wait a little, or pick another model.`,
     502: 'This model is down right now. Try again, or pick another model.', 503: 'This model is busy right now. Try again, or pick another model.' }[status];
+  if (p === 'pollinations' && status === 402) return `Your Pollinations balance can’t pay for this picture. Add credit or earn free Quest credit at enter.pollinations.ai, or pick a cheaper picture model in the model list.${msg ? ` Pollinations says: ${msg}` : ''}`;
   return [why, msg && `${n} says: ${msg}`].filter(Boolean).join(' ') || `${n} returned error ${status}.`;
 }
 
@@ -115,6 +116,31 @@ async function search(q, job, io) {
   return { found, cost: +j.usage?.cost || 0 };
 }
 
+/* ---- Pictures from an AI picture model ---- */
+export const paintTool = refs => ({ type: 'function', function: {
+  name: 'generate_picture',
+  description: 'Make a real picture for the user with an AI picture model, from a description in words: photos, people, places, scenes, paintings, art, wallpapers and more. The finished picture appears in the chat by itself, where the user can open and download it, so do not add a link. Use this whenever the user wants a picture, unless it needs exact words, numbers or shapes, such as a chart or a diagram, or the user asks for code. Each picture costs the user a little money, so make one unless more are asked for.'
+    + (refs.length ? ` It can also change pictures from this chat: ${refs.map((r, i) => `${i + 1} is "${r.name}"`).join(', ')}.` : ''),
+  parameters: { type: 'object', required: ['prompt'], properties: {
+    prompt: { type: 'string', description: 'A full description in English: the subject, setting, style, light and colours. To change a picture, say what to change and what to keep.' },
+    shape: { type: 'string', enum: ['square', 'wide', 'tall'], description: 'Default square.' },
+    ...(refs.length ? { change: { type: 'array', items: { type: 'integer' }, description: 'The numbers of the pictures from this chat to change or build on. Leave out for a new picture.' } } : {}),
+  } } } });
+const SIZE = { square: '1024x1024', wide: '1280x720', tall: '720x1280' };
+const KIND = { '/9j/': 'image/jpeg', iVBO: 'image/png', UklG: 'image/webp', R0lG: 'image/gif' };
+// Asks a service for one picture and hands it to the page. Pictures to change are given as data addresses.
+async function paint(p, { model, prompt, refs = [], shape }, io) {
+  const own = p === 'pollinations', change = refs.length > 0, signal = AbortSignal.any([io.signal, AbortSignal.timeout(180e3)]);
+  const body = own ? { model, prompt: prompt.slice(0, 30000), response_format: 'b64_json', size: change ? 'auto' : SIZE[shape] || SIZE.square, seed: Math.floor(Math.random() * 2 ** 31), ...(change ? { image: refs.map(u => ({ image_url: u })) } : {}) }
+    : { model, prompt, response_format: 'b64_json', ...(change ? { input_references: refs.map(url => ({ type: 'image_url', image_url: { url } })) } : {}) };
+  let j;
+  try { j = await (await io.call(p, own && change ? 'edits' : 'images', { signal, body })).json(); }
+  catch (e) { if (io.signal.aborted || e?.shown) throw e; throw { shown: `${NAMES[p]} did not send the picture. Try again.` }; }
+  const all = (j.data || []).map(d => d.b64_json ? `data:${d.media_type || KIND[d.b64_json.slice(0, 4)] || 'image/png'};base64,${d.b64_json}` : d.url).filter(Boolean);
+  if (!all.length) throw { shown: `${NAMES[p]} sent no picture. Try again, or describe it in another way.` };
+  all.forEach(u => io.picture(u));
+}
+
 const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
 const NEEDS_WEB = /\b(search|google|look ?up|browse|online|internet|latest|news|today|tonight|yesterday|current(ly)?|right now|this (week|month|year)|price of|who won|score)\b/i;
 export const SPENT = 'The limit for this reply is reached. Answer now with what you have.';
@@ -130,15 +156,15 @@ export const SPENT = 'The limit for this reply is reached. Answer now with what 
      words, texts, links        the user's message, and what decides which addresses may be opened
      pageTools                  tools that only the page can run
      base, state                how many of the messages are the chat itself, and where an earlier part of this reply got to
-     image                      the request for a model that only makes pictures
+     image                      for a model that only makes pictures: { model, prompt, refs }
+     painter                    makes pictures when the model asks for them: { p, model, edit, refs: [{ name, url }] }
    msg: the reply, filled in here. io: call, read (a website), picture, note, change and signal.
    Returns { done: true }, or what the page has to do before the reply can go on: { calls, messages, after, state }, or { frames }. */
 export async function talk(job, msg, io) {
   const { sys, messages } = job, { signal } = io;
   if (job.image) {
     io.note('Making your picture');
-    const j = await (await io.call(job.p, 'images', { signal, body: job.image })).json();
-    for (const d of j.data || []) io.picture(d.b64_json ? `data:${d.media_type || 'image/png'};base64,${d.b64_json}` : d.url);
+    await paint(job.p, job.image, io);
     msg.model = job.model; return { done: true };
   }
   const lim = web.LIMITS[job.research ? 'deep' : 'on'], state = job.state || { round: 0, search: 0, open: 0, guarded: false, cost: 0 }, body = { stream: true };
@@ -173,6 +199,19 @@ export async function talk(job, msg, io) {
       state.guarded = true; s.title = x.title; s.url = x.url; noted([x, ...x.links]);
       return { text: web.outside(web.show(x)), shot: job.sees.includes('image') ? x.shot : '', url: x.url };
     } catch (e) { if (signal.aborted) throw e; if (typeof e !== 'string') console.error(e); return s.err = typeof e === 'string' ? e : 'The website could not be read.'; }
+  }
+  async function make(x) {
+    const { p: q, model, edit, refs } = job.painter, prompt = typeof x?.prompt === 'string' ? x.prompt.trim() : '';
+    if (!prompt) return 'Describe the picture in "prompt".';
+    if ((state.painted = (state.painted || 0) + 1) > 4) return SPENT;
+    const from = (Array.isArray(x.change) ? x.change : []).map(n => refs[n - 1]?.url).filter(Boolean);
+    msg.drawing = 'Making your picture'; io.change();
+    try { await paint(q, { model: from.length ? edit : model, prompt, refs: from, shape: x.shape }, io); return 'The picture is finished and the user can see it.'; }
+    catch (e) {
+      if (signal.aborted || !e?.shown) throw e;
+      if ([401, 402, 403].includes(e.status)) { state.painted = 9; msg.err = e.shown; } // the user has to act, so it is shown to them as it is
+      return 'The picture was not made: ' + e.shown;
+    } finally { delete msg.drawing; io.change(); }
   }
   const pictureOf = x => [{ type: 'text', text: `Picture of ${x.url}, taken by the open_website tool:` }, { type: 'image_url', image_url: { url: x.shot } }];
   // Models without tools cannot ask, so the app looks up what the message needs before sending it.
@@ -216,7 +255,7 @@ export async function talk(job, msg, io) {
   }
   if (job.on && !able) await ahead();
   for (; ; state.round++) {
-    if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (state.round >= lim.rounds) body.tool_choice = 'none'; } else delete body.tools;
+    if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs)] : []), ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (state.round >= lim.rounds) body.tool_choice = 'none'; } else delete body.tools;
     const system = sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0];
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
     io.note(w.steps.length ? 'Thinking about what was found' : '');
@@ -242,6 +281,7 @@ export async function talk(job, msg, io) {
       let x; try { x = JSON.parse(c.function.arguments || '{}'); } catch { return 'The request was not valid JSON.'; }
       if (job.on && c.function.name === 'search_web' && job.canSearch && typeof x?.query === 'string' && x.query.trim()) return find(x.query.trim());
       if (job.on && c.function.name === 'open_website') return visit(x?.url, x?.design === true);
+      if (job.painter && c.function.name === 'generate_picture') return make(x);
       return 'There is no such tool, or something is missing in the request.';
     }));
     mine.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text || results[i] }));
