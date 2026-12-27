@@ -51,6 +51,12 @@ export class Accounts extends DurableObject {
     const u = this.me(token);
     return !u ? { error: 'session' } : this.allow(what + ' ' + u.id, max, 60 * MIN) ? {} : { error: 'browse' };
   }
+  // How much of today's free Workers AI amount is used, by everyone together. It starts again at midnight UTC.
+  spent() { return this.one("SELECT n FROM tries WHERE k='neurons' AND until>?", Date.now())?.n || 0; }
+  spend(n) {
+    this.sql.exec('DELETE FROM tries WHERE until<?', Date.now());
+    this.sql.exec("INSERT INTO tries VALUES('neurons',?,?) ON CONFLICT(k) DO UPDATE SET n=n+excluded.n", n, (Math.floor(Date.now() / DAY) + 1) * DAY);
+  }
   forgive(...keys) { for (const k of keys) this.sql.exec('UPDATE tries SET n=n-1 WHERE k=?', k); }
 
   open(user, dek) {
@@ -148,7 +154,7 @@ export class Accounts extends DurableObject {
     return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest() };
   }
   get run() {
-    return this.reply ??= new Run(this.ctx.storage, (url, o) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web ' + this.ctx.id.name.split(' ')[1])).readSite(url, o, this.site));
+    return this.reply ??= new Run(this.env, this.ctx.storage, (url, o) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web ' + this.ctx.id.name.split(' ')[1])).readSite(url, o, this.site));
   }
   async fetch(req) {
     const what = new URL(req.url).pathname.slice(1), key = Buffer.from(req.headers.get('X-Key') || '', 'base64');
@@ -225,17 +231,17 @@ const address = req => {
 
 // Other AI services a user can add a key for. Most of them refuse calls straight from a web page, so
 // the page sends those here and they are passed on. Nothing about the call is kept.
-async function relay(req, service, what) {
+async function relay(req, env, service, what) {
   const key = req.headers.get('X-Service-Key') || '';
   if (service === 'openrouter' || !Object.hasOwn(SERVICES, service) || !can(service, what) || !goodKey(key)) return fail('request');
   let r;
   try {
-    if (what === 'models' || what === 'key') r = await send(service, what, key);
+    if (what === 'models' || what === 'key') r = await send(env, service, what, key);
     else {
       if (+(req.headers.get('Content-Length') || 0) > MAX_RELAY) return fail('heavy');
       const body = await req.arrayBuffer();
       if (body.byteLength > MAX_RELAY) return fail('heavy');
-      r = await send(service, what, key, { body, signal: req.signal });
+      r = await send(env, service, what, key, { body, signal: req.signal });
     }
   } catch { return fail('service'); }
   // Marked, so the page can tell the service's own errors from Olad's.
@@ -260,7 +266,7 @@ export default {
     }
     if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat|key|images|edits)$/);
-    if (relayed) return token && await db.me(token) ? relay(req, relayed[1], relayed[2]) : fail('session');
+    if (relayed) return token && await db.me(token) ? relay(req, env, relayed[1], relayed[2]) : fail('session');
     if (path === '/api/web/get' || path === '/api/web/shot') {
       const shot = path.endsWith('shot'), r = token ? await db.browse(token, shot ? 'shot' : 'web', shot ? 60 : 600) : { error: 'session' };
       if (r.error) return fail(r.error);

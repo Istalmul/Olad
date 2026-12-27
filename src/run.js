@@ -11,7 +11,7 @@ const HEADERS = { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-stor
 
 export class Run {
   // "read" opens a website: (url, options) => what web.read() gives, or { error }.
-  constructor(storage, read) { this.storage = storage; this.read = read; this.pages = new Set; this.live = false; this.over = false; }
+  constructor(env, storage, read) { this.env = env; this.storage = storage; this.read = read; this.pages = new Set; this.live = false; this.over = false; }
 
   // Asking twice for the same reply gives the one that is already there, so a page that lost its connection can simply ask again.
   async start(key, job) {
@@ -29,7 +29,7 @@ export class Run {
   }
   async work(job) {
     const { keys, ...ask } = job, signal = this.ctl.signal;
-    const call = caller((p, what, key, o) => send(p, what, key, { ...o, body: o.body && JSON.stringify(o.body) }), p => keys[p] || []);
+    const call = caller((p, what, key, o) => send(this.env, p, what, key, { ...o, body: o.body && JSON.stringify(o.body) }), p => keys[p] || []);
     let end;
     try {
       end = await talk(ask, this.msg, {
