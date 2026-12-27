@@ -156,8 +156,9 @@ export const SPENT = 'The limit for this reply is reached. Answer now with what 
      words, texts, links        the user's message, and what decides which addresses may be opened
      pageTools                  tools that only the page can run
      base, state                how many of the messages are the chat itself, and where an earlier part of this reply got to
-     image                      for a model that only makes pictures: { model, prompt, refs }
-     painter                    makes pictures when the model asks for them: { p, model, edit, refs: [{ name, url }] }
+     image                      for a model that only makes pictures: { model, prompt, refs, shape }
+     painter                    makes pictures when the model asks for them: { p, model, edit, refs: [{ name, url }], asked }
+                                asked: the user's own words, used when no chat model answers: { model, prompt, refs, shape }
    msg: the reply, filled in here. io: call, read (a website), picture, note, change and signal.
    Returns { done: true }, or what the page has to do before the reply can go on: { calls, messages, after, state }, or { frames }. */
 export async function talk(job, msg, io) {
@@ -206,7 +207,7 @@ export async function talk(job, msg, io) {
     if ((state.painted = (state.painted || 0) + 1) > 4) return SPENT;
     const from = (Array.isArray(x.change) ? x.change : []).map(n => refs[n - 1]?.url).filter(Boolean);
     msg.drawing = 'Making your picture'; io.change();
-    try { await paint(q, { model: from.length ? edit : model, prompt, refs: from, shape: x.shape }, io); return 'The picture is finished and the user can see it.'; }
+    try { await paint(q, { model: from.length ? edit : model, prompt, refs: from, shape: x.shape }, io); state.made = true; return 'The picture is finished and the user can see it.'; }
     catch (e) {
       if (signal.aborted || !e?.shown) throw e;
       if ([401, 402, 403].includes(e.status)) { state.painted = 9; msg.err = e.shown; } // the user has to act, so it is shown to them as it is
@@ -244,7 +245,7 @@ export async function talk(job, msg, io) {
         if (signal.aborted || !e?.shown || !(other || (!spent && (e.again || (free && e.status === 429))))) throw e;
         msg.think = think; // thoughts that led nowhere
         const kept = msg.content.length > from;
-        if (other ? ++fails > 5 : ++fails > 2) throw { shown: `The model stopped ${fails} times before it finished.${kept ? ' What was written so far is kept.' : ''} ` + (free ? 'Free models often stop in the middle of big jobs, such as a whole website. A stronger model can finish it: tap the model name at the top to choose one, or to let Automatic use paid models.' : 'Try again, or pick another model.') + ` (${e.shown})` };
+        if (++fails > (job.painter?.asked ? 1 : other ? 5 : 2)) throw { shown: (kept ? `The model stopped ${fails} times before it finished. What was written so far is kept. ` : `No answer came after ${fails} tries. `) + (free ? (kept ? 'Free models often stop in the middle of big jobs, such as a whole website.' : 'Free models are often busy.') + ' A stronger model can do it: tap the model name at the top to choose one, or to let Automatic use paid models.' : 'Try again, or pick another model.') + ` (${e.shown})` };
         if (other) {
           if (kept && msg.content.length - from > said.length) msg.before = [...(msg.before || []), msg.model || body.model];
           next = next.slice(next.indexOf(other) + 1); use(other); if (!w.steps.length) io.note('Trying another model');
@@ -268,6 +269,12 @@ export async function talk(job, msg, io) {
       if (refused && body.reasoning && /reason|effort|think/i.test(e.shown || '')) { delete body.reasoning; state.round = -1; continue; }
       // The model list can be wrong about tools. Then the same message goes again without them.
       if (refused && able && /tool|function/i.test(e.shown || '')) { able = false; if (job.on) await ahead(); state.round = -1; continue; }
+      // The picture does not depend on a chat model. If none answers, the user's own words are used.
+      const asked = job.painter?.asked;
+      if (asked && e?.shown && !signal.aborted && !msg.content && !msg.err) {
+        if (!state.made) { io.note('Making your picture'); await paint(job.painter.p, asked, io); msg.model = asked.model; }
+        delete msg.think; if (!w.steps.length) delete msg.web; return { done: true };
+      }
       throw e;
     } finally { if (state.cost) w.cost = state.cost; }
     if (!got.calls.length || !able || state.round >= lim.rounds) { if (!w.steps.length) delete msg.web; return { done: true }; }

@@ -424,10 +424,16 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   if (msg.run.frames) noVideo();
   let base, more = [], state, cuts = 0, drawn = 0, looks;
   const small = async f => files.dataUrl(await files.toImage(await files.get(f), 'image/jpeg', 1024)), by = draws ? null : painter();
-  // The user asked for a photo or art, and this model cannot ask for one itself, so their words go to the picture model.
-  const direct = by && sketch && !able && kindOf(last.content, { picture: true }) === 'draw';
+  // A clear request for a photo or art goes straight to the picture model, so a busy chat model cannot stop it.
+  const mine = (last?.files || []).filter(f => f.kind === 'image').slice(0, 4), shown = (history.findLast(m => m.role === 'assistant')?.files || []).filter(f => f.kind === 'image' && !f.code).slice(-1);
+  const other = (last?.files || []).some(f => f.kind !== 'image'), wish = !by || fmt || research || other ? '' : art.request(last?.content || '', { first: history.length < 2, picture: mine.length || shown.length });
+  const direct = by && (wish === 'new' || wish === 'change' || sketch && !able && kindOf(last.content, { picture: true }) === 'draw');
+  async function wished() {
+    const refs = await Promise.all((mine.length || wish === 'new' ? mine : wish === 'change' || /\b(it|this|that|him|her|them|same|again)\b/i.test(last.content) ? shown : []).map(small));
+    return { model: refs.length ? by.edit : by.model, prompt: last.content, refs, shape: art.shapeOf(last.content) };
+  }
   async function job() {
-    if (direct) { const refs = await Promise.all((last.files || []).filter(f => f.kind === 'image').slice(0, 4).map(small)); return { p: by.p, model: refs.length ? by.edit : by.model, image: { model: refs.length ? by.edit : by.model, prompt: last.content, refs } }; }
+    if (direct) { const image = await wished(); return { p: by.p, model: image.model, image }; }
     if (draws && !a.makes.includes('text')) { // models that only make pictures have their own address
       const from = (last?.files || []).filter(f => f.kind === 'image'); if (!from.length) from.push(...filesIn(history).filter(f => f.kind === 'image').slice(-1));
       const refs = a.sees.includes('image') ? await Promise.all(from.slice(0, 4).map(async f => p === 'pollinations' ? small(f) : files.dataUrl(await files.get(f)))) : [];
@@ -441,7 +447,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: !!S.key, cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
       texts: [S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.TOOL])],
-      ...(by && able ? { painter: { ...by, refs: looks } } : {}),
+      ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
       msg: { content: msg.content, think: msg.think, web: msg.web },
     };
   }
@@ -459,7 +465,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   for (;;) {
     const end = fresh ? await begin(c, msg, r, await job()) : await follow(msg, r);
     fresh = true;
-    if (end.error) throw { shown: end.error };
+    if (end.error) throw { shown: end.error + (!keyOf('pollinations') && !draws && !msg.content && art.request(last?.content || '', { first: true }) ? ' For photos and art without a chat model, add a Pollinations key in Settings, under API keys.' : '') };
     if (end.frames) { noVideo(); base = null; nextRun(c, msg, { frames: true }); continue; }
     if (end.cut) { // the server restarted in the middle, which happens when Olad is updated
       if (cuts++) throw { shown: 'Olad restarted while this reply was being written. Try again.' };
