@@ -120,7 +120,7 @@ const SERVICES = {
 };
 const svcOf = m => m.p || 'openrouter', svc = () => svcOf(S.model), TEAM = 3;
 // Cloudflare's models run on the account that Olad itself runs on. This word only stands in for a key.
-const CLOUD = 'workers-ai', GEMMA = '@cf/google/gemma-4-26b-a4b-it', KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
+const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
 const keyOf = p => p === 'cloudflare' || p === 'auto' ? CLOUD : p === 'openrouter' ? S.key : S.keys[p] || '';
 const nameOf = p => SERVICES[p]?.name || 'Free models, unless you allow paid ones';
 const keysOf = p => [keyOf(p), ...(S.more[p] || [])].filter(Boolean);
@@ -563,7 +563,7 @@ const noteOf = (r, live, m) => Object.defineProperty(r, 'note', { get: () => liv
 
 // Which model answers, and which take over if it fails: { p, m, next }.
 function pickFor(m) {
-  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(/(:free|^openrouter\/free)$/.test(m.id) ? { next: [{ p: 'cloudflare', m: GEMMA }, ...(m.id === FREE.id ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
+  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(/(:free|^openrouter\/free)$/.test(m.id) ? { next: [...BACKUP, ...(m.id === FREE.id ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
   const last = chat.msgs.findLast(m => m.role === 'user'), page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
   const kind = kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content) }).replace('draw', keyOf('pollinations') || !S.paid ? 'chat' : 'draw'), o = { paid: S.paid, router: !!S.key, others: S.paid ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
   let l = kinds.includes('video') ? choose(facts.picks, kind === 'draw' ? 'chat' : kind, { ...o, need: 'video' }) : [];
@@ -571,7 +571,7 @@ function pickFor(m) {
   const all = l.map(x => ({ p: x.p, m: x.id }));
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
   const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
-  if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push({ p: 'cloudflare', m: GEMMA }); if (S.key) all.push({ p: 'openrouter', m: FREE.id }); }
+  if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...BACKUP); if (S.key) all.push({ p: 'openrouter', m: FREE.id }); }
   return { ...all[0], next: all.slice(1), sees };
 }
 // Sends the chat to every chosen model at the same time.

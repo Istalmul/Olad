@@ -252,8 +252,11 @@ export async function talk(job, msg, io) {
         io.note('Writing the rest');
       } catch (e) {
         // The free models of one key share a limit for the day, so another one would not help.
-        const spent = e?.status === 429 && free && /per[- ]day|daily/i.test(e.shown || ''), other = next.find(m => !spent || !/(^openrouter\/free|:free)$/.test(m.model));
-        if (spent && !other) throw { shown: `Your free messages at OpenRouter are used up for today. Try again tomorrow, or choose a paid model. (${e.shown})` };
+        if (e?.status === 429 && free && /per[- ]day|daily/i.test(e.shown || '')) state.spent = e.shown;
+        if (p === 'cloudflare' && e?.shown && !signal.aborted) state.cloud = e.shown;
+        const spent = !!state.spent, other = next.find(m => !spent || !/(^openrouter\/free|:free)$/.test(m.model));
+        // Both reasons are told, because the last one alone can hide what went wrong before it.
+        if (spent && !other && e?.shown && !signal.aborted && (free || p === 'cloudflare' && !e.again)) throw { shown: `Your free messages at OpenRouter are used up for today. They start again at midnight UTC. ${state.cloud ? `Cloudflare’s free models did not answer either: ${state.cloud}` : 'Until then, pick a model under “Cloudflare, free”.'} (${state.spent})` };
         if (signal.aborted || !e?.shown || !(other || (!spent && (e.again || (free && e.status === 429))))) throw e;
         msg.think = think; // thoughts that led nowhere
         const kept = msg.content.length > from;
