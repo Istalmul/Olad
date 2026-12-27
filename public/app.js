@@ -423,7 +423,8 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   const research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), able = !draws && a.tools !== false;
   if (msg.run.sees) a = { ...a, sees: msg.run.sees };
   const noVideo = () => { a = { ...a, sees: a.sees.filter(x => x !== 'video') }; };
-  if (msg.run.frames) noVideo();
+  // After a video was refused for lack of credit, frames are sent straight away for some hours, which also saves the upload.
+  if (msg.run.frames || p === 'openrouter' && a.sees.includes('image') && Date.now() - facts.broke < 6 * 36e5) noVideo();
   let base, more = [], state, cuts = 0, drawn = 0, looks;
   const small = async f => files.dataUrl(await files.toImage(await files.get(f), 'image/jpeg', 1024)), by = draws ? null : painter();
   // A clear request for a photo or art goes straight to the picture model, so a busy chat model cannot stop it.
@@ -473,6 +474,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     const end = fresh ? await begin(c, msg, r, await job()) : await follow(msg, r);
     fresh = true;
     if (end.error) throw { shown: end.error + (!keyOf('pollinations') && !draws && !msg.content && art.request(last?.content || '', { first: true }) ? ' For photos and art without a chat model, add a Pollinations key in Settings, under API keys.' : '') };
+    if (end.broke) { facts.broke = Date.now(); store.set('facts', facts); toast('OpenRouter takes whole videos only with credit, so the AI gets still pictures from yours, without the sound.'); }
     if (end.frames) { noVideo(); base = null; nextRun(c, msg, { frames: true }); continue; }
     if (end.cut) { // the server restarted in the middle, which happens when Olad is updated
       if (cuts++) throw { shown: 'Olad restarted while this reply was being written. Try again.' };
