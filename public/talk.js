@@ -138,7 +138,7 @@ async function paint(p, { model, prompt, refs = [], shape }, io) {
   catch (e) { if (io.signal.aborted || e?.shown) throw e; throw { shown: `${NAMES[p]} did not send the picture. Try again.` }; }
   const all = (j.data || []).map(d => d.b64_json ? `data:${d.media_type || KIND[d.b64_json.slice(0, 4)] || 'image/png'};base64,${d.b64_json}` : d.url).filter(Boolean);
   if (!all.length) throw { shown: `${NAMES[p]} sent no picture. Try again, or describe it in another way.` };
-  all.forEach(u => io.picture(u));
+  all.forEach(u => io.picture(u)); return all.map(() => prompt.slice(0, 600));
 }
 
 const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
@@ -165,7 +165,7 @@ export async function talk(job, msg, io) {
   const { sys, messages } = job, { signal } = io;
   if (job.image) {
     io.note('Making your picture');
-    await paint(job.p, job.image, io);
+    msg.painted = await paint(job.p, job.image, io);
     msg.model = job.model; return { done: true };
   }
   const lim = web.LIMITS[job.research ? 'deep' : 'on'], state = job.state || { round: 0, search: 0, open: 0, guarded: false, cost: 0 }, body = { stream: true };
@@ -207,7 +207,7 @@ export async function talk(job, msg, io) {
     if ((state.painted = (state.painted || 0) + 1) > 4) return SPENT;
     const from = (Array.isArray(x.change) ? x.change : []).map(n => refs[n - 1]?.url).filter(Boolean);
     msg.drawing = 'Making your picture'; io.change();
-    try { await paint(q, { model: from.length ? edit : model, prompt, refs: from, shape: x.shape }, io); state.made = true; return 'The picture is finished and the user can see it.'; }
+    try { const words = await paint(q, { model: from.length ? edit : model, prompt, refs: from, shape: x.shape }, io); (msg.painted ||= []).push(...words); state.made = true; return 'The picture is finished and the user can see it.'; }
     catch (e) {
       if (signal.aborted || !e?.shown) throw e;
       if ([401, 402, 403].includes(e.status)) { state.painted = 9; msg.err = e.shown; } // the user has to act, so it is shown to them as it is
@@ -272,7 +272,7 @@ export async function talk(job, msg, io) {
       // The picture does not depend on a chat model. If none answers, the user's own words are used.
       const asked = job.painter?.asked;
       if (asked && e?.shown && !signal.aborted && !msg.content && !msg.err) {
-        if (!state.made) { io.note('Making your picture'); await paint(job.painter.p, asked, io); msg.model = asked.model; }
+        if (!state.made) { io.note('Making your picture'); msg.painted = await paint(job.painter.p, asked, io); msg.model = asked.model; }
         delete msg.think; if (!w.steps.length) delete msg.web; return { done: true };
       }
       throw e;
