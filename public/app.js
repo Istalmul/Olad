@@ -4,6 +4,8 @@ import * as docs from './docs.js';
 import * as web from './web.js';
 import * as art from './draw.js';
 import * as video from './video.js';
+import { AUTO, kindOf, choose } from './pick.js';
+import { talk, caller, cheapest, NAMES, SPENT } from './talk.js';
 
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -33,17 +35,20 @@ const store = {
 };
 const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
 // Settings that follow the account. "key" and "keys" hold the first key of each service, "more" the rest.
-// "model" answers every message, and the models in "team" answer beside it.
-const DEFAULTS = { key: '', keys: {}, more: {}, model: FREE, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on' };
-let S = structuredClone(DEFAULTS), chats = [], chat = null, run = null, tray = [], times = {}, gone = {};
+// "model" answers every message, and the models in "team" answer beside it. "paid" lets the automatic choice cost credit.
+const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on', quick: true, paid: false };
+let S = structuredClone(DEFAULTS), chats = [], chat = null, tray = [], times = {}, gone = {};
 let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
+let ended = []; // replies that are in the chat now, so the server can forget them
+// Chats that are being answered: { ctl, live: the replies being written and what to say about each, here: true when this page does the work }.
+const runs = new Map;
 const stamp = t => Math.max(Date.now(), (t || 0) + 1); // a change is always newer than what it replaces, even if this clock is behind
 function change(k, v) { S[k] = v; times[k] = stamp(times[k]); keep(); queueSync(); }
 function drop(c) { chats = chats.filter(x => x !== c); gone[c.id] = stamp(c.t); sweep(c.msgs); keep(); queueSync(); }
 function keep() {
   for (const k in DEFAULTS) store.set(k, S[k]);
-  store.set('times', times); store.set('gone', gone); store.set('todo', todo); store.set('trash', trash);
+  store.set('times', times); store.set('gone', gone); store.set('todo', todo); store.set('trash', trash); store.set('ended', ended);
   return store.set('chats', chats);
 }
 const blank = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', msgs: [] });
@@ -100,57 +105,34 @@ const bare = n => n.replace(/\.\w{1,5}$/, '');
 const OR = 'https://openrouter.ai/api/v1';
 // "sees" is what may be sent to the service's models. OpenRouter tells it for each model instead.
 const SERVICES = {
-  openrouter: { name: 'OpenRouter', link: 'https://openrouter.ai/settings/keys', like: /^sk-or-/ },
-  openai: { name: 'OpenAI', link: 'https://platform.openai.com/api-keys', like: /^sk-(proj|svcacct)-/, sees: ['image', 'file'] },
-  anthropic: { name: 'Anthropic', link: 'https://platform.claude.com/settings/keys', like: /^sk-ant-/, sees: ['image'] },
-  google: { name: 'Google Gemini', link: 'https://aistudio.google.com/apikey', like: /^AIza/, sees: ['image'] },
-  groq: { name: 'Groq', link: 'https://console.groq.com/keys', like: /^gsk_/, sees: ['image'] },
-  mistral: { name: 'Mistral', link: 'https://console.mistral.ai/api-keys', sees: ['image'] },
-  deepseek: { name: 'DeepSeek', link: 'https://platform.deepseek.com/api_keys', sees: [] },
-  xai: { name: 'xAI', link: 'https://console.x.ai', like: /^xai-/, sees: ['image'] },
+  openrouter: { name: NAMES.openrouter, link: 'https://openrouter.ai/settings/keys', like: /^sk-or-/ },
+  openai: { name: NAMES.openai, link: 'https://platform.openai.com/api-keys', like: /^sk-(proj|svcacct)-/, sees: ['image', 'file'] },
+  anthropic: { name: NAMES.anthropic, link: 'https://platform.claude.com/settings/keys', like: /^sk-ant-/, sees: ['image'] },
+  google: { name: NAMES.google, link: 'https://aistudio.google.com/apikey', like: /^AIza/, sees: ['image'] },
+  groq: { name: NAMES.groq, link: 'https://console.groq.com/keys', like: /^gsk_/, sees: ['image'] },
+  mistral: { name: NAMES.mistral, link: 'https://console.mistral.ai/api-keys', sees: ['image'] },
+  deepseek: { name: NAMES.deepseek, link: 'https://platform.deepseek.com/api_keys', sees: [] },
+  xai: { name: NAMES.xai, link: 'https://console.x.ai', like: /^xai-/, sees: ['image'] },
 };
 const svcOf = m => m.p || 'openrouter', svc = () => svcOf(S.model), TEAM = 3;
-const keyOf = p => p === 'openrouter' ? S.key : S.keys[p] || '';
+const keyOf = p => p === 'openrouter' ? S.key : p === 'auto' ? S.key || (S.paid && Object.values(S.keys).find(Boolean)) || '' : S.keys[p] || '';
+const nameOf = p => SERVICES[p]?.name || 'Free models, unless you allow paid ones';
 const keysOf = p => [keyOf(p), ...(S.more[p] || [])].filter(Boolean);
 const sameModel = (a, b) => a.id === b.id && svcOf(a) === svcOf(b);
 // Every chosen model that has a key, the main one first.
 const chosen = () => [S.model, ...S.team].filter((m, i, all) => keyOf(svcOf(m)) && all.findIndex(x => sameModel(x, m)) === i).slice(0, TEAM);
-function explain(p, status, msg) {
-  const n = SERVICES[p].name, or = p === 'openrouter';
-  const why = {
-    401: `${n} did not accept your key. Check it in Settings, under API keys.`, 403: `${n} did not allow this with your key.`,
-    402: `Your ${n} account is out of credit for this model. Add credit, or pick ${or ? 'a free' : 'another'} model.`,
-    404: 'This model is not available with your key. Pick another model.', 413: 'The files in this chat are too big for this model. Start a new chat, or send a smaller file.',
-    429: `Too many requests, or your ${n} limit is used up. Wait a little, or pick another model.`,
-    502: 'This model is down right now. Try again, or pick another model.', 503: 'This model is busy right now. Try again, or pick another model.' }[status];
-  return [why, msg && `${n} says: ${msg}`].filter(Boolean).join(' ') || `${n} returned error ${status}.`;
-}
 // Calls a service. OpenRouter is called directly, the others through Olad's own server.
-// With several keys for a service, the next one is tried when a key is refused, out of credit or over its limit.
-const works = {}; // the key that worked last
-async function call(p, what, { key, ...o } = {}) {
-  const all = key !== undefined ? [key] : keysOf(p), at = all.indexOf(works[p]);
-  if (at > 0) all.unshift(...all.splice(at, 1));
-  let first;
-  for (const k of all.length ? all : ['']) {
-    try { const r = await callWith(p, what, k, o); if (key === undefined) works[p] = k; return r; }
-    catch (e) { if (![401, 402, 403, 429].includes(e?.status)) throw e; first ??= e; }
-  }
-  throw first;
-}
-async function callWith(p, what, key, { body, signal }) {
-  const direct = { models: '/models?output_modalities=all', chat: '/chat/completions', key: '/key', images: '/images' };
+const call = caller(async (p, what, key, { body, signal } = {}) => {
+  const direct = { models: '/models?output_modalities=all&limit=1000', chat: '/chat/completions', key: '/key', images: '/images' };
   const init = p === 'openrouter'
     ? { method: body ? 'POST' : 'GET', headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) } }
     : { method: 'POST', headers: { 'X-Service-Key': key, 'Content-Type': 'application/json' } };
-  let r;
-  try { r = await fetch(p === 'openrouter' ? OR + direct[what] : `/api/relay/${p}/${what}`, { ...init, signal, body: body && JSON.stringify(body) }); }
-  catch (e) { if (e.name === 'AbortError') throw e; throw { shown: `Could not reach ${SERVICES[p].name}. Check your internet connection and try again.` }; }
-  if (r.ok) return r;
-  let j = await r.json().catch(() => null); if (Array.isArray(j)) j = j[0];
-  if (p !== 'openrouter' && !r.headers.get('X-Service')) throw { shown: typeof j?.error === 'string' ? j.error : 'Olad could not pass this on. Try again.' };
-  throw { status: r.status, shown: explain(p, r.status, typeof j?.error === 'string' ? j.error : j?.error?.message || j?.message) };
-}
+  const r = await fetch(p === 'openrouter' ? OR + direct[what] : `/api/relay/${p}/${what}`, { ...init, signal, body: body && JSON.stringify(body) });
+  if (!r.ok && p !== 'openrouter' && !r.headers.get('X-Service')) throw { shown: (await r.json().catch(() => null))?.error || 'Olad could not pass this on. Try again.' };
+  return r;
+}, p => keysOf(p));
+// Models that think first unless told otherwise, and can be asked to think less.
+const quick = x => !!x && x.default_enabled !== false && (x.supported_efforts === null || !!x.supported_efforts?.includes('low'));
 const lists = {}, NOT_CHAT = /embed|tts|whisper|audio|realtime|moderation|dall-e|image|imagen|veo|sora|transcri|search|guard|aqa|lyria|babbage|davinci|instruct|ocr|robotics|computer-use/i;
 function loadList(p) {
   return lists[p] ??= (async () => {
@@ -158,14 +140,28 @@ function loadList(p) {
     if (!Array.isArray(all)) throw 0;
     if (p !== 'openrouter') return all.map(m => ({ p, id: String(m.id).replace(/^models\//, ''), name: m.display_name || String(m.id).replace(/^models\//, ''), sees: SERVICES[p].sees, makes: ['text'] })).filter(m => !NOT_CHAT.test(m.id));
     const price = m => { const a = +m.pricing?.prompt, b = +m.pricing?.completion; return a === 0 && b === 0 ? 'Free' : a >= 0 && b >= 0 ? `$${+(a * 1e6).toFixed(3)} in, $${+(b * 1e6).toFixed(3)} out per million tokens` : 'Price varies'; };
-    const out = all.map(m => ({ p, id: m.id, name: m.name || m.id, sees: m.architecture?.input_modalities || ['text'], makes: m.architecture?.output_modalities || ['text'], note: price(m), cost: +m.pricing?.prompt, tools: m.supported_parameters?.includes('tools') ?? true })).filter(m => m.makes.includes('text') || m.makes.includes('image'));
+    const out = all.map(m => ({ p, id: m.id, name: m.name || m.id, sees: m.architecture?.input_modalities || ['text'], makes: m.architecture?.output_modalities || ['text'], note: price(m), cost: +m.pricing?.prompt, tools: m.supported_parameters?.includes('tools') ?? true, quick: quick(m.reasoning) })).filter(m => m.makes.includes('text') || m.makes.includes('image'));
     for (const m of out) if (!m.makes.includes('text') && m.note === 'Free') m.note = 'Price on OpenRouter';
     const auto = (id, name, note) => { const i = out.findIndex(m => m.id === id), m = i < 0 ? { p, id, sees: ['text', 'image'], makes: ['text'] } : out.splice(i, 1)[0]; return { ...m, makes: ['text'], tools: true, name, note }; };
     return [auto(FREE.id, FREE.name, 'OpenRouter picks a free model for you'), auto('openrouter/auto', 'Best model (automatic)', 'OpenRouter picks a model; uses credit'), ...out];
-  })().catch(e => { delete lists[p]; throw e; });
+  })().then(l => { learnFacts(p, l); return l; }, e => { delete lists[p]; throw e; });
 }
+// What the chosen models can do is remembered, so that a message never waits for the whole list of models.
+let facts = {};
+function learnFacts(p, l) {
+  for (const m of [S.model, ...S.team]) { const x = svcOf(m) === p && l.find(x => x.id === m.id); if (x) facts[p + ' ' + m.id] = x; }
+  if (p === 'openrouter') facts.cheap = cheapest(l); else facts.lists = { ...facts.lists, [p]: l };
+  facts.at = { ...facts.at, [p]: Date.now() }; store.set('facts', facts);
+}
+const freshen = () => {
+  if (chosen().some(m => svcOf(m) === 'auto') && !(Date.now() - facts.picked < 6 * 36e5)) api('picks', {}).then(r => { if (r.picks) { facts.picks = r.picks; facts.picked = Date.now(); store.set('facts', facts); } }).catch(() => {});
+  if (S.paid && chosen().some(m => svcOf(m) === 'auto')) for (const p of Object.keys(S.keys)) if (keyOf(p) && !facts.lists?.[p]) loadList(p).catch(() => {});
+  for (const p of new Set(chosen().map(svcOf))) if (p !== 'auto' && !(Date.now() - facts.at?.[p] < 864e5)) loadList(p).catch(() => {});
+};
 async function abilities(model = S.model) {
-  const p = svcOf(model), m = await loadList(p).then(l => l.find(m => m.id === model.id), () => null);
+  const p = svcOf(model), known = facts[p + ' ' + model.id] || Object.values(facts.picks || {}).flatMap(Object.values).flat().find(m => p === 'openrouter' && m.id === model.id) || facts.lists?.[p]?.find(m => m.id === model.id); if (known) return known;
+  if (model.id === FREE.id || p === 'auto') return { sees: ['text', 'image'], makes: ['text'], tools: true };
+  const m = await loadList(p).then(l => l.find(m => m.id === model.id), () => null);
   return m || { sees: SERVICES[p].sees || ['text', 'image'], makes: ['text'] };
 }
 
@@ -209,7 +205,7 @@ const fileHTML = f => f.kind === 'image' ? `<button class="pic" data-a="file" da
   : artHTML(`data-a="file" data-f="${esc(f.id)}"`, f.kind === 'frames' ? 'vid' : 'doc', f.name, `${kindName(f)} · ${size(f.size)}`);
 const act = (a, icon, label, more = '') => `<button class="icon" data-a="${a}" aria-label="${label}" title="${label}" ${more}>${ICON[icon]}</button>`;
 function msgHTML(m, i) {
-  const busy = !!run?.live.has(m), last = i === chat.msgs.length - 1, media = m.files?.length ? `<div class="media">${m.files.map(fileHTML).join('')}</div>` : '';
+  const run = runs.get(chat), busy = !!run?.live.has(m), last = i === chat.msgs.length - 1, media = m.files?.length ? `<div class="media">${m.files.map(fileHTML).join('')}</div>` : '';
   if (m.role === 'user') return media + (m.content ? `<div class="txt">${esc(m.content)}</div>` : '') + `<div class="acts">${last && !run ? act('retry', 'again', 'Send again') : ''}${act('edit', 'edit', 'Edit', run ? 'disabled' : '')}${m.content ? act('copy', 'copy', 'Copy') : ''}</div>`;
   const blocks = blocksOf(m), pages = blocks.filter(isPage);
   const code = b => {
@@ -229,7 +225,7 @@ function msgHTML(m, i) {
     + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
     + (m.err ? `<p class="err" role="alert">${esc(m.err)}</p>` : '')
     + (m.learned?.length ? `<button class="learned" data-a="learned">${ICON.mind}<span>Remembered: ${esc(m.learned.join(' '))}</span></button>` : '')
-    + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model ? `<span>${esc(m.model)}</span>` : ''}</div>${tabs && last && !run ? '<p class="hint">The chat continues from the answer you have open.</p>' : ''}`);
+    + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model ? `<span>${esc(m.before?.length ? `${[...new Set(m.before)].join(', ')}, finished by ${m.model}` : m.model)}</span>` : ''}</div>${tabs && last && !run ? '<p class="hint">The chat continues from the answer you have open.</p>' : ''}`);
 }
 const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -237,7 +233,7 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function webHTML(m, busy) {
   const w = m.web; if (!w?.steps.length) return '';
   const s = w.steps.filter(x => x.k === 'search').length, o = w.steps.length - s;
-  const sum = busy && run.live.get(m) ? run.live.get(m) + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ');
+  const now = busy && runs.get(chat).live.get(m), sum = now ? now + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ');
   const row = x => x.k === 'search' ? `<li>${ICON.dig}<span>${esc(x.q)}<small>${esc(x.err || count(x.n ?? 0, 'result', 'results'))}</small></span></li>`
     : `<li>${ICON.web}<span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || host(x.url))}</a><small>${esc(x.err || host(x.url))}</small></span></li>`;
   return `<details class="web" ${w.open ? 'open' : ''}><summary>${ICON.globe}<span>${esc(sum)}</span></summary><ul>${w.steps.map(row).join('')}</ul></details>` + (w.note ? `<p class="err">${esc(w.note)}</p>` : '');
@@ -255,21 +251,23 @@ function hello() {
     <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button><button data-s="?">${ICON.dig}Deep research</button><button data-s="Draw a picture of ">${ICON.edit}Draw a picture</button><button data-s="+">${ICON.pic}Picture or video</button></div></div>`;
 }
 function draw() {
-  const log = $('log');
+  const log = $('log'), run = runs.get(chat);
   log.innerHTML = chat.msgs.length ? chat.msgs.map((m, i) => `<div class="${m.role === 'user' ? 'me' : 'bot'}" data-i="${i}">${msgHTML(m, i)}</div>`).join('') : hello();
   hydrate(log); log.scrollTop = chat.msgs.length ? log.scrollHeight : 0;
   $('send').innerHTML = run ? ICON.stop : ICON.send; $('send').setAttribute('aria-label', run ? 'Stop' : 'Send');
   drawSide(); drawWeb();
 }
 function drawMsg(m) { const i = chat.msgs.indexOf(m), el = i >= 0 && $('log').querySelector(`[data-i="${i}"]`); if (el) { el.innerHTML = msgHTML(m, i); hydrate(el); } }
-let queued = false;
+// Long replies take longer to draw, so they are drawn less often. That leaves the phone time to receive them.
+let queued = false, rest = 0;
 function drawLive() {
   if (queued) return; queued = true;
-  requestAnimationFrame(() => {
-    queued = false; if (!run || run.chat !== chat) return;
-    const log = $('log'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
+  setTimeout(() => requestAnimationFrame(() => {
+    queued = false; const run = runs.get(chat); if (!run) return;
+    const t = performance.now(), log = $('log'), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
     const end = chat.msgs.at(-1); for (const m of chat.msgs) if (m === end || run.live.has(m)) drawMsg(m); if (stick) log.scrollTop = log.scrollHeight;
-  });
+    rest = Math.min(400, (performance.now() - t) * 3);
+  }), rest);
 }
 const shortName = n => n.replace(/^[^:]{2,20}: /, '');
 function drawSide() {
@@ -277,7 +275,7 @@ function drawSide() {
   const hit = chats.filter(c => !q || c.title.toLowerCase().includes(q) || c.msgs.some(m => m.content.toLowerCase().includes(q)));
   $('chats').innerHTML = hit.map(c => {
     const t = parseInt(c.id.slice(0, -4), 36), g = q ? '' : t >= day ? 'Today' : t >= day - 6 * 864e5 ? 'This week' : 'Earlier', head = g !== group ? `<h3>${g}</h3>` : ''; group = g;
-    return `${head}<li class="${c === chat ? 'on' : ''}"><button class="open" data-id="${esc(c.id)}">${esc(c.title || 'New chat')}</button><button class="del" data-id="${esc(c.id)}" aria-label="Delete chat ${esc(c.title)}">${ICON.x}</button></li>`;
+    return `${head}<li class="${c === chat ? 'on' : ''}"><button class="open" data-id="${esc(c.id)}">${runs.has(c) ? '<i class="live" role="img" aria-label="Working"></i>' : ''}${esc(c.title || 'New chat')}</button><button class="del" data-id="${esc(c.id)}" aria-label="Delete chat ${esc(c.title)}">${ICON.x}</button></li>`;
   }).join('') || `<p>${q ? 'No chats match.' : 'Your chats will be listed here.'}</p>`;
   const team = chosen().length;
   $('model').innerHTML = `<span>${esc(shortName(S.model.name))}</span>${team > 1 ? `<b>+${team - 1}</b>` : ''}${ICON.down}`;
@@ -347,9 +345,8 @@ function system(fmt, research, guarded, sketch) {
   if (sketch) out.push(art.HINT);
   return out.join('\n\n');
 }
-async function build(msgs, a, fmt, research, sketch) {
-  const out = [], sys = system(fmt, research, false, sketch); let made = [];
-  if (sys) out.push({ role: 'system', content: sys });
+async function build(msgs, a) {
+  const out = []; let made = [];
   for (const m of msgs) {
     if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.content }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
     const parts = [], text = t => parts.push({ type: 'text', text: t }), see = url => parts.push({ type: 'image_url', image_url: { url } });
@@ -390,57 +387,6 @@ async function addPicture(msg, url) {
 }
 async function addFile(msg, blob, name, kind) { const id = files.newId(); await files.put(id, blob); todo.push(id); (msg.files ??= []).push({ id, name, kind, type: blob.type, size: blob.size }); }
 
-// One web search, always through OpenRouter: its web plugin searches for the message and lists the pages it found.
-// The reply itself is not used, so a cheap model writes a very short one.
-async function search(q, signal) {
-  const l = await loadList('openrouter').catch(() => []), cheap = l.filter(m => m.cost > 0 && /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/.test(m.id)).sort((a, b) => a.cost - b.cost)[0];
-  const j = await (await call('openrouter', 'chat', { signal, body: { model: cheap?.id || 'openrouter/auto', messages: [{ role: 'user', content: q }], plugins: [{ id: 'web', engine: 'exa', max_results: 5 }], max_tokens: 32, stream: false } })).json();
-  if (j.error) throw { status: +j.error.code || 0, shown: explain('openrouter', +j.error.code || 0, j.error.message) };
-  const seen = new Set, found = [];
-  for (const x of j.choices?.[0]?.message?.annotations || []) { const c = x.url_citation; if (c?.url && !seen.has(c.url)) { seen.add(c.url); found.push({ url: c.url, title: c.title || c.url, text: (c.content || '').slice(0, 1800) }); } }
-  return { found, cost: +j.usage?.cost || 0 };
-}
-
-// Sends one request and reads the reply as it is written. Text goes into msg; requests for tools are returned.
-async function listen(p, body, msg, r, picture) {
-  const res = await call(p, 'chat', { signal: r.ctl.signal, body }), rd = res.body.getReader(), dec = new TextDecoder, calls = [], details = [];
-  let buf = '', done = false, think = '';
-  const line = s => {
-    if (!s.startsWith('data:')) return;
-    s = s.slice(5).trim(); if (s === '[DONE]') { done = true; return; }
-    let j; try { j = JSON.parse(s); } catch { return; }
-    if (j.error) throw { shown: explain(p, +j.error.code || 0, j.error.message) };
-    if (j.model) msg.model = j.model;
-    if (p === 'openrouter' && j.usage?.cost) r.cost += +j.usage.cost || 0;
-    const ch = j.choices?.[0]; if (!ch) return;
-    const d = ch.delta || ch.message || {};
-    if (typeof d.content === 'string') msg.content += d.content;
-    const th = d.reasoning ?? d.reasoning_content; if (typeof th === 'string') { think += th; msg.think = (msg.think || '') + th; }
-    (d.images || []).forEach(picture);
-    for (const t of d.tool_calls || []) {
-      let c = t.index === undefined ? calls.at(-1) : calls.findLast(c => c.index === t.index);
-      if (!c || (t.id && c.id && t.id !== c.id)) calls.push(c = { type: 'function', index: t.index, function: { name: '', arguments: '' } });
-      const { index, function: f, ...rest } = t; // some services add fields of their own, and want them back
-      Object.assign(c, rest); c.function.name ||= f?.name || ''; c.function.arguments += f?.arguments || '';
-    }
-    // Some models need their own thinking back together with the results.
-    for (const t of d.reasoning_details || []) {
-      const o = details.find(o => o.index === t.index && o.type === t.type); if (!o || t.index === undefined) { details.push({ ...t }); continue; }
-      for (const k in t) if (t[k] != null) o[k] = ['text', 'summary', 'data'].includes(k) ? (o[k] || '') + t[k] : t[k];
-    }
-    if (ch.finish_reason) { done = true; if (ch.finish_reason === 'length') msg.err = 'The reply was cut off at the model’s length limit.'; }
-    drawLive();
-  };
-  for (;;) {
-    const { done: end, value } = await rd.read();
-    buf += end ? dec.decode() : dec.decode(value, { stream: true });
-    const parts = buf.split(/\r?\n/); buf = end ? '' : parts.pop();
-    parts.forEach(line);
-    if (end) break;
-  }
-  return { done, details, think, calls: msg.err ? [] : calls.filter(c => c.function.name).map(({ index, ...c }, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` })) };
-}
-
 // Runs drawing code and adds the finished pictures to the message. Gives what the model gets to know about it.
 async function drawPicture(msg, { language, code, title, width, height, replace }, pics, r) {
   const say = t => { msg.drawing = t; r.note = t; drawLive(); };
@@ -453,102 +399,113 @@ async function drawPicture(msg, { language, code, title, width, height, replace 
   } finally { delete msg.drawing; drawLive(); }
 }
 
-const NEEDS_WEB = /\b(search|google|look ?up|browse|online|internet|latest|news|today|tonight|yesterday|current(ly)?|right now|this (week|month|year)|price of|who won|score)\b/i;
-// Gets the reply. The model may search and open websites first: each round runs what it asked for and sends back the results.
-async function converse({ p, model, a, msg, r, history, last, fmt, draws, picture }) {
-  r.cost = 0;
-  const signal = r.ctl.signal, research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), lim = web.LIMITS[research ? 'deep' : 'on'], used = { search: 0, open: 0 };
+/* The server writes the reply (src/run.js), so it goes on when this page is closed. msg.run names it there. */
+const runId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12), BIG = 12e6;
+// Goes on under a new name, and remembers in the chat how far this reply got.
+function nextRun(c, msg, more) { ended.push(msg.run.id); msg.run = { ...msg.run, ...more, id: runId() }; if (chats.includes(c)) save(c); }
+async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, draws }, fresh) {
   const pics = filesIn(history).filter(f => f.kind === 'image').slice(-4), sketch = !draws && !fmt && art.wanted(last?.content || '');
-  let able = !draws && a.tools !== false, guarded = false, drawn = 0;
-  const hint = () => sketch && !able;
-  const messages = await build(history, a, fmt, research && able, hint()), body = { model, messages, stream: true };
-  if (draws) body.modalities = ['image', 'text'];
-  const setSystem = () => { const sys = system(fmt, research && able, guarded, hint()), had = messages[0]?.role === 'system'; if (sys) messages.splice(0, had ? 1 : 0, { role: 'system', content: sys }); else if (had) messages.shift(); };
-  const gate = web.gate([S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], history.flatMap(m => m.web?.found || []));
-  const w = msg.web = { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
-  const step = (s, note) => { w.steps.push(s); r.note = note; drawLive(); return s; };
-  const pay = () => { if (r.cost) w.cost = r.cost; };
-  const SPENT = 'The limit for this reply is reached. Answer now with what you have.';
-  async function find(q) {
-    if (used.search++ >= lim.search) return SPENT;
-    const s = step({ k: 'search', q: q.slice(0, 200) }, `Searching for ${q.slice(0, 60)}`);
+  const research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), able = !draws && a.tools !== false;
+  if (msg.run.sees) a = { ...a, sees: msg.run.sees };
+  const noVideo = () => { a = { ...a, sees: a.sees.filter(x => x !== 'video') }; };
+  if (msg.run.frames) noVideo();
+  let base, more = [], state, cuts = 0, drawn = 0;
+  async function job() {
+    if (draws && !a.makes.includes('text')) { // models that only make pictures have their own address
+      const from = (last?.files || []).filter(f => f.kind === 'image'); if (!from.length) from.push(...filesIn(history).filter(f => f.kind === 'image').slice(-1));
+      const refs = a.sees.includes('image') ? await Promise.all(from.slice(0, 4).map(async f => ({ type: 'image_url', image_url: { url: await files.dataUrl(await files.get(f)) } }))) : [];
+      return { p, model: id, image: { model: id, prompt: last?.content || 'Improve this picture', response_format: 'b64_json', ...(refs.length ? { input_references: refs } : {}) } };
+    }
+    base ??= await build(history, a);
+    const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
+    const both = tools => [false, true].map(guarded => system(fmt, research && tools, guarded, sketch && !tools));
+    return {
+      p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
+      sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: !!S.key, cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
+      texts: [S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics)],
+      msg: { content: msg.content, think: msg.think, web: msg.web },
+    };
+  }
+  async function tool(call) {
+    let x; try { x = JSON.parse(call.function.arguments || '{}') || {}; } catch { return 'The request was not valid JSON.'; }
+    if (drawn++ >= 5) return SPENT;
     try {
-      const { found, cost } = await search(q.slice(0, 400), signal);
-      r.cost += cost; s.n = found.length; noted(found); if (found.length) guarded = true;
-      return found.length ? web.outside(found.map(x => `${x.title}\n${x.url}\n${x.text}`).join('\n\n')) : 'No results. Try other words.';
+      const out = await drawPicture(msg, x, pics, r), said = out.text ? ' The code printed: ' + out.text.slice(0, 2000) : '';
+      if (!a.sees.includes('image')) return 'The picture is finished and the user can see it.' + said;
+      const small = await files.toImage(out.pictures.at(-1), 'image/jpeg', 768);
+      return { text: 'The picture is finished and the user can see it. If something in it is wrong, draw it again with replace on.' + said, drawn: await files.dataUrl(small) };
+    } catch (e) { if (r.ctl.signal.aborted || e?.shown) throw e; if (typeof e !== 'string') console.error(e); return 'The picture was not made. ' + (typeof e === 'string' ? e : 'Something went wrong in the app.'); }
+  }
+  for (;;) {
+    const end = fresh ? await begin(c, msg, r, await job()) : await follow(msg, r);
+    fresh = true;
+    if (end.error) throw { shown: end.error };
+    if (end.frames) { noVideo(); base = null; nextRun(c, msg, { frames: true }); continue; }
+    if (end.cut) { // the server restarted in the middle, which happens when Olad is updated
+      if (cuts++) throw { shown: 'Olad restarted while this reply was being written. Try again.' };
+      msg.content = ''; if (!more.length) { delete msg.think; delete msg.web; } nextRun(c, msg); continue;
+    }
+    if (!end.calls) return end.done;
+    // Drawing needs this page. After that the server goes on.
+    base ??= await build(history, a); more = end.messages; state = end.state;
+    const results = await Promise.all(end.calls.map(tool)), made = results.filter(x => x.drawn);
+    more.push(...end.calls.map((call, i) => ({ role: 'tool', tool_call_id: call.id, content: results[i].text || results[i] })), ...end.after);
+    if (made.length) more.push({ role: 'user', content: made.flatMap(x => [{ type: 'text', text: 'The picture made by the draw_picture tool:' }, { type: 'image_url', image_url: { url: x.drawn } }]) });
+    nextRun(c, msg);
+  }
+}
+async function begin(c, msg, r, job) {
+  const list = p => [...new Set([call.last(p), ...keysOf(p)])].filter(Boolean);
+  const body = JSON.stringify({ ...job, keys: Object.fromEntries(['openrouter', job.p, ...(job.next || []).map(m => m.p)].map(p => [p, list(p)])) });
+  if (new Blob([body]).size < BIG) return follow(msg, r, body);
+  // Too big for the server's memory, so this page does the work itself.
+  runs.get(c).here = true; ended.push(msg.run.id); toast('This message has big files, so keep Olad open until the reply is finished.');
+  const post = async (what, url) => {
+    const x = await fetch('/api/web/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }), signal: r.ctl.signal });
+    if (!x.ok) throw (await x.json().catch(() => null))?.error || 'The website could not be opened.';
+    return x;
+  };
+  const io = { get: u => post('get', u), shot: u => post('shot', u), parse: h => new DOMParser().parseFromString(h, 'text/html'), pdf: b => docs.textOf(new Blob([b], { type: 'application/pdf' }), 'pdf') };
+  return talk(job, msg, { call, signal: r.ctl.signal, change: drawLive, note: t => { r.note = t; drawLive(); }, picture: u => addPic(r, u), read: (url, o) => web.read(url, o, io) });
+}
+const addPic = (r, u) => { if (u && !r.pics.includes(u)) r.pics.push(u); };
+const wakers = new Set; // called when the page is looked at again, or the internet is back
+// Gets the reply from the server while it is written, and connects again whenever the connection drops.
+// "body" starts it; without it, the server is already writing. Starting the same reply twice is harmless.
+async function follow(msg, r, body) {
+  const stop = r.ctl.signal, q = '?' + new URLSearchParams({ user: user.id, id: msg.run.id }); let end = null, tries = 0;
+  const hear = x => {
+    if ('content' in x) msg.content = x.content; if ('think' in x) msg.think = x.think;
+    if (x.c) msg.content += x.c; if (x.t) msg.think = (msg.think || '') + x.t;
+    if (x.m) { const open = msg.web?.open; delete msg.web; delete msg.model; delete msg.err; Object.assign(msg, x.m); if (msg.web) msg.web.open = open; r.note = x.note; }
+    for (const u of x.pics || (x.pic ? [x.pic] : [])) addPic(r, u);
+    if (x.end) end = x.end;
+  };
+  for (;;) {
+    stop.throwIfAborted();
+    const ctl = new AbortController(), quit = () => ctl.abort(); let seen = Date.now();
+    const wake = () => { if (Date.now() - seen > 20000) quit(); }, watch = setInterval(() => { if (Date.now() - seen > 45000) quit(); }, 5000); // the server says something every 15 seconds
+    stop.addEventListener('abort', quit); wakers.add(wake);
+    try {
+      const res = await fetch(`/api/run/${body ? 'start' : 'watch'}` + q, { method: 'POST', body, signal: ctl.signal, keepalive: !!body && body.length < 2e4 }); // a short message is still sent when the app closes at once
+      if (!res.ok) { const x = await res.json(); if (x.code) throw { shown: x.error }; throw 0; }
+      const rd = res.body.getReader(), dec = new TextDecoder; let buf = '';
+      for (;;) {
+        const { done, value } = await rd.read(); if (done) break;
+        seen = Date.now(); tries = 0;
+        const lines = (buf + dec.decode(value, { stream: true })).split('\n'); buf = lines.pop();
+        for (const l of lines) if (l) { hear(JSON.parse(l)); body = null; }
+        drawLive(); if (end) return end;
+      }
     } catch (e) {
-      if (e?.name === 'AbortError') throw e;
-      s.err = 'Search did not work'; if ([401, 402, 403].includes(e?.status)) { used.search = lim.search; w.note = e.status === 402 ? 'Web search needs credit on your OpenRouter account, also with free models. Opening websites still works.' : e.shown; }
-      return 'The search did not work: ' + (e?.shown || 'unknown problem') + ' Tell the user that you could not search.';
-    }
-  }
-  async function visit(link, look) {
-    const url = gate.check(link);
-    if (!url) return 'This address was not given by the user and was not shown by a search or an opened page, so it cannot be opened. Use an address exactly as shown, or open the home page of the site.';
-    if (used.open++ >= lim.open) return SPENT;
-    const s = step({ k: 'page', url }, `${look ? 'Studying' : 'Reading'} ${host(url)}`);
-    try {
-      const x = await web.read(url, { look, max: lim.text, signal });
-      guarded = true; s.title = x.title; s.url = x.url; noted([x, ...x.links]);
-      return { text: web.outside(web.show(x)), shot: a.sees.includes('image') ? x.shot : '', url: x.url };
-    } catch (e) { if (e?.name === 'AbortError') throw e; if (typeof e !== 'string') console.error(e); return s.err = typeof e === 'string' ? e : 'The website could not be read.'; }
-  }
-  const pictureOf = x => [{ type: 'text', text: `Picture of ${x.url}, taken by the open_website tool:` }, { type: 'image_url', image_url: { url: x.shot } }];
-  // Models without tools cannot ask, so the app looks up what the message needs before sending it.
-  async function ahead() {
-    const t = last?.content || '', got = [];
-    const links = web.typed(t).filter(u => /^www\.|\.(com|org|net|io|co|app|dev|ng|gov|edu|uk|me|ai|shop|store|site|xyz)$/.test(u.hostname) || t.includes(u.protocol + '//')).slice(0, 3);
-    for (const u of links) got.push(await visit(u.href, /\b(like|looks?|design|style|clone|copy|similar|build|built|works?|website|site)\b/i.test(t)));
-    if (S.key && t && (research || (!links.length && NEEDS_WEB.test(t)))) { got.push(await find(t)); if (research) for (const u of w.found.slice(-5, -1)) got.push(await visit(u)); }
-    if (!got.length) return;
-    const m = messages.findLast(m => m.role === 'user'), parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
-    parts.push({ type: 'text', text: '\nFrom the web, looked up by the app for this message:\n\n' + got.map(x => x.text || x).join('\n\n') });
-    for (const x of got) if (x.shot) parts.push(...pictureOf(x));
-    m.content = parts.every(x => x.type === 'text') ? parts.map(x => x.text).join('\n') : parts;
-    setSystem();
-  }
-  if (on && !able) await ahead();
-  for (let round = 0; ; round++) {
-    if (able) { body.tools = [...(on ? web.tools(!!S.key) : []), art.tool(pics)]; if (round >= lim.rounds) body.tool_choice = 'none'; } else delete body.tools;
-    if (!w.steps.length) r.note = ''; else r.note = 'Thinking about what was found';
-    drawLive();
-    let got; const from = msg.content.length;
-    try { got = await listen(p, body, msg, r, picture); }
-    catch (e) {
-      // Not every place that runs a model takes videos the way the list says. Then it gets still frames instead.
-      if (!round && a.sees.includes('video') && a.sees.includes('image') && [400, 404, 413, 415, 422].includes(e?.status) && filesIn(history).some(f => f.kind === 'video')) {
-        a = { ...a, sees: a.sees.filter(x => x !== 'video') }; messages.splice(0, messages.length, ...await build(history, a, fmt, research && able, hint())); if (on && !able) await ahead(); setSystem(); round = -1; continue;
-      }
-      // The model list can be wrong about tools. Then the same message goes again without them.
-      if (able && !round && [400, 404, 422].includes(e?.status) && /tool|function/i.test(e.shown || '')) { able = false; setSystem(); if (on) await ahead(); round = -1; continue; }
-      pay(); throw e;
-    }
-    pay();
-    if (!got.calls.length || !able || round >= lim.rounds) { if (!w.steps.length) delete msg.web; return got.done; }
-    // What the model wrote on the way ("Let me look that up") belongs with its thoughts, not in the answer.
-    const said = msg.content.slice(from); msg.content = msg.content.slice(0, from);
-    if (said.trim()) msg.think = [msg.think, said.trim()].filter(Boolean).join('\n\n');
-    if (msg.think) msg.think += '\n\n';
-    messages.push({ role: 'assistant', content: said || null, tool_calls: got.calls, ...(p === 'openrouter' && got.details.length ? { reasoning_details: got.details } : {}), ...(p === 'deepseek' && got.think ? { reasoning_content: got.think } : {}) });
-    const results = await Promise.all(got.calls.map(async c => {
-      let x; try { x = JSON.parse(c.function.arguments || '{}'); } catch { return 'The request was not valid JSON.'; }
-      if (c.function.name === 'draw_picture') {
-        if (drawn++ >= 5) return SPENT;
-        try {
-          const out = await drawPicture(msg, x || {}, pics, r), more = out.text ? ' The code printed: ' + out.text.slice(0, 2000) : '';
-          if (!a.sees.includes('image')) return 'The picture is finished and the user can see it.' + more;
-          const small = await files.toImage(out.pictures.at(-1), 'image/jpeg', 768);
-          return { text: 'The picture is finished and the user can see it. If something in it is wrong, draw it again with replace on.' + more, drawn: await files.dataUrl(small) };
-        } catch (e) { if (signal.aborted || e?.shown) throw e; if (typeof e !== 'string') console.error(e); return 'The picture was not made. ' + (typeof e === 'string' ? e : 'Something went wrong in the app.'); }
-      }
-      if (on && c.function.name === 'search_web' && S.key && typeof x?.query === 'string' && x.query.trim()) return find(x.query.trim());
-      if (on && c.function.name === 'open_website') return visit(x?.url, x?.design === true);
-      return 'There is no such tool, or something is missing in the request.';
-    }));
-    got.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text || results[i] }));
-    const shots = results.filter(x => x.shot); if (shots.length) messages.push({ role: 'user', content: shots.flatMap(pictureOf) });
-    const made = results.filter(x => x.drawn); if (made.length) messages.push({ role: 'user', content: made.flatMap(x => [{ type: 'text', text: 'The picture made by the draw_picture tool:' }, { type: 'image_url', image_url: { url: x.drawn } }]) });
-    if (guarded) setSystem();
+      if (stop.aborted) { fetch('/api/run/stop' + q, { method: 'POST', keepalive: true }).catch(() => {}); throw e; }
+      if (e?.shown) throw e;
+    } finally { clearInterval(watch); stop.removeEventListener('abort', quit); wakers.delete(wake); }
+    // A message that never arrived is the user's to send again. A reply that is being written is waited for.
+    if (++tries > 3 && body) throw { shown: 'Could not reach Olad. Check your internet connection and try again.' };
+    r.note = 'Waiting for your internet connection'; drawLive();
+    await new Promise(ok => { const go = () => { clearTimeout(t); wakers.delete(go); stop.removeEventListener('abort', go); ok(); }, t = setTimeout(go, Math.min(15000, 500 * 2 ** tries)); wakers.add(go); stop.addEventListener('abort', go); });
+    r.note = '';
   }
 }
 
@@ -559,37 +516,60 @@ async function drawBlock(c, msg, b, pics, r) {
 
 // The "Draw it" button on code that makes a picture.
 async function sketchNow(m, b) {
-  const c = chat, ctl = new AbortController(), live = new Map([[m, '']]), r = { ctl, get note() { return live.get(m); }, set note(t) { live.set(m, t); } }; run = { chat: c, ctl, live }; m.err = ''; draw();
+  const c = chat, ctl = new AbortController(), live = new Map([[m, '']]), r = noteOf({ ctl }, live, m); runs.set(c, { ctl, live, here: true }); m.err = ''; draw();
   try { await drawBlock(c, m, b, filesIn(c.msgs.slice(0, c.msgs.indexOf(m))).filter(f => f.kind === 'image').slice(-4), r); } catch {}
-  run = null; if (chats.includes(c)) save(c); draw();
+  runs.delete(c); if (chats.includes(c)) save(c); if (c === chat) draw(); else drawSide();
 }
+const noteOf = (r, live, m) => Object.defineProperty(r, 'note', { get: () => live.get(m), set: t => live.set(m, t) });
 
+// Which model answers, and which take over if it fails: { p, m, next }.
+function pickFor(m) {
+  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(/:free$/.test(m.id) ? { next: [{ p: 'openrouter', m: FREE.id }] } : {}) };
+  const last = chat.msgs.findLast(m => m.role === 'user'), page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
+  const kind = kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content) }), o = { paid: S.paid, router: !!S.key, others: S.paid ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => keyOf(p))) : {} };
+  let l = kinds.includes('video') ? choose(facts.picks, kind === 'draw' ? 'chat' : kind, { ...o, need: 'video' }) : [];
+  if (!l.length) l = choose(facts.picks, kind, { ...o, need: kinds.some(k => /^(image|video|frames)$/.test(k)) || kind === 'draw' && kinds.includes('image') ? 'image' : '' });
+  const all = l.map(x => ({ p: x.p, m: x.id })); if (S.key && kind !== 'draw' || !all.length) all.push({ p: 'openrouter', m: FREE.id });
+  // Every model in the line has to manage the same message, so it is made for what all of them can see.
+  const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
+  return { ...all[0], next: all.slice(1), sees };
+}
 // Sends the chat to every chosen model at the same time.
 async function ask() {
-  if (run) return;
-  const models = chosen(), p = svc();
+  if (runs.has(chat)) return;
+  const models = chosen(), p = svc() === 'auto' ? 'openrouter' : svc();
   if (!models.length) { pending = true; return openSettings('keys', p); }
-  const c = chat, history = c.msgs.slice(), last = history.findLast(m => m.role === 'user'), ctl = new AbortController();
-  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', ...(models.length > 1 ? { n, by: shortName(m.name).replace(' (automatic)', '') } : {}) }));
+  freshen();
+  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', run: { id: runId(), ...pickFor(m) }, ...(models.length > 1 ? { n, by: shortName(m.name).replace(' (automatic)', '') } : {}) }));
   if (msgs.length > 1) msgs[0].others = msgs.slice(1);
-  run = { chat: c, ctl, live: new Map(msgs.map(m => [m, ''])) };
-  c.msgs.push(msgs[0]); draw();
-  const live = run.live;
-  await Promise.all(msgs.map(async (msg, i) => {
-    const r = { ctl, get note() { return live.get(msg); }, set note(t) { live.set(msg, t); } };
-    await answer(c, msg, models[i], history, last, r); live.delete(msg); drawLive();
-  }));
-  run = null;
+  chat.msgs.push(msgs[0]);
+  await finish(chat, msgs, true);
+}
+// Replies that were being written when the page was closed, or that another device started. The server has them.
+function resume() {
+  for (const c of chats) { const m = c.msgs.at(-1), msgs = m && !runs.has(c) ? replies(m).filter(x => x.run) : []; if (msgs.length) finish(c, msgs, false); }
+}
+// Waits for the replies at the end of a chat, and shows and saves them.
+async function finish(c, msgs, fresh) {
+  const history = c.msgs.slice(0, -1), last = history.findLast(m => m.role === 'user'), ctl = new AbortController(), live = new Map(msgs.map(m => [m, '']));
+  runs.set(c, { ctl, live });
+  if (fresh) save(c); // with the names of the replies in it, so that they can be found again
+  if (c === chat) draw(); else drawSide();
+  const asked = new Map(msgs.map(m => [m, m.run]));
+  await Promise.all(msgs.map(async msg => { await answer(c, msg, history, last, noteOf({ ctl }, live, msg), fresh); live.delete(msg); drawLive(); }));
+  runs.delete(c);
   // If the answer on screen failed, open one that worked.
   if (c.msgs.at(-1).err && !c.msgs.at(-1).content) { const good = msgs.find(m => !m.err); if (good) open(c, c.msgs.length - 1, good); }
-  if (chats.includes(c)) save(c); else sweep(msgs);
-  draw();
+  if (chats.includes(c)) save(c); else { sweep(msgs); queueSync(); }
+  if (c === chat) draw(); else drawSide();
   const msg = c.msgs.at(-1);
-  if (msg.err || !chats.includes(c)) return;
+  if (!chats.includes(c)) return;
+  if (c !== chat && !ctl.signal.aborted) toast(`${msg.err ? 'The reply stopped' : 'The reply is ready'} in “${c.title.slice(0, 40)}”.`);
+  if (msg.err) return;
   // Code that makes a web page opens full screen by itself.
   const page = pagesOf(msg).at(-1);
   if (page && !msg.files && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
-  if (last?.content) learn(c, msg, models[msg.n || 0]).catch(() => {});
+  const by = asked.get(msg); if (last?.content && by) learn(c, msg, { p: by.p, id: by.m }).catch(() => {});
 }
 // Puts another model's answer in the chat in place of the one on screen.
 function open(c, i, next) {
@@ -598,25 +578,15 @@ function open(c, i, next) {
   next.others = others; c.msgs[i] = next;
   if (now.learned) { next.learned = now.learned; delete now.learned; }
 }
-// Fills msg with one model's answer. Problems end up in msg.err.
-async function answer(c, msg, model, history, last, r) {
-  const p = svcOf(model);
-  let done = false; const pics = [], seen = new Set;
-  const picture = x => { const u = x?.image_url?.url || x?.url; if (u && !seen.has(u)) { seen.add(u); pics.push(u); } };
+// Fills msg with one model's answer. Problems end up in msg.err. Without "fresh", the server is already writing it.
+async function answer(c, msg, history, last, r, fresh) {
+  const model = { p: msg.run.p, id: msg.run.m };
+  let done = false; r.pics = [];
   try {
     const a = await abilities(model), draws = a.makes.includes('image'), fmt = draws ? '' : wantsDoc(last?.content || '');
-    if (draws && !a.makes.includes('text')) { // models that only make pictures have their own address
-      r.note = 'Making your picture'; drawLive();
-      const from = [...(last?.files || []).filter(f => f.kind === 'image')]; if (!from.length) from.push(...filesIn(history).filter(f => f.kind === 'image').slice(-1));
-      const refs = a.sees.includes('image') ? await Promise.all(from.slice(0, 4).map(async f => ({ type: 'image_url', image_url: { url: await files.dataUrl(await files.get(f)) } }))) : [];
-      const j = await (await call(p, 'images', { signal: r.ctl.signal, body: { model: model.id, prompt: last?.content || 'Improve this picture', response_format: 'b64_json', ...(refs.length ? { input_references: refs } : {}) } })).json();
-      for (const d of j.data || []) picture({ url: d.b64_json ? `data:${d.media_type || 'image/png'};base64,${d.b64_json}` : d.url });
-      msg.model = model.id; done = true;
-    } else {
-      // With several models, only the first does deep research, because each one pays for its own searches.
-      done = await converse({ p, model: model.id, a, msg, r, history, last: msg.n ? { ...last, deep: false } : last, fmt, draws, picture });
-    }
-    for (const u of pics) await addPicture(msg, u);
+    // With several models, only the first does deep research, because each one pays for its own searches.
+    done = await getReply({ c, model, a, msg, r, history, last: msg.n ? { ...last, deep: false } : last, fmt, draws }, fresh);
+    for (const u of r.pics) await addPicture(msg, u);
     // Some models answer with the code for a picture instead of drawing it. Then the app draws it.
     if (done && !msg.files && !msg.err && !draws && !fmt && art.wanted(last?.content || '')) {
       const b = blocksOf(msg).findLast(art.drawsIn);
@@ -626,23 +596,25 @@ async function answer(c, msg, model, history, last, r) {
     else if (!msg.content && !msg.files && !msg.err) msg.err = 'The model sent back an empty reply.';
     if (fmt && msg.content && !msg.err) msg.doc = { fmt, title: docs.titleOf(msg.content, c.title) };
   } catch (e) {
-    if (e?.name === 'AbortError') msg.err = msg.content ? '' : 'Stopped.';
+    if (r.ctl.signal.aborted) msg.err = msg.content ? '' : 'Stopped.';
     else { if (!e?.shown) console.error(e); msg.err = e?.shown || 'The reply stopped because of a problem on this page or your connection. Try again.'; }
   }
+  if (msg.run) { ended.push(msg.run.id); delete msg.run; }
 }
 
 // Reads what the user typed for lasting facts about them. Files and replies are never read for this.
-const ABOUT = /\b(i|i'm|im|i’m|i've|my|mine|me|we|our|us|remember|call me|always|never|prefer|na me|wetin)\b/i;
+// This is an extra request, so it is made only when a message seems to say something lasting, or after several messages.
+const ABOUT = /\b(remember|forget|call me|from now on|always|never|na me|my name|(i|we)( a|['’]?)m (?!(going|trying|looking|asking|not sure|sorry|still)\b)|(i|we) (also |really |always |usually )?(live|work|study|speak|run|own|like|love|hate|prefer|have|teach|sell|play|come from)|(my|our) [\w ]{2,30} (is|are|was|called))\b/i;
 async function learn(c, msg, chosenModel) {
   if (!S.memory.on) return;
   const fresh = c.msgs.slice(c.read || 0).filter(m => m.role === 'user' && m.content).map(m => m.content.slice(0, 2000));
-  if (!fresh.length || !(ABOUT.test(fresh.at(-1)) || fresh.length > 3)) return;
+  if (!fresh.length || !(ABOUT.test(fresh.at(-1)) || fresh.length > 7)) return;
   const p = svcOf(chosenModel), model = chosenModel.id, known = S.memory.list, a = await abilities(chosenModel);
   if (!a.makes.includes('text')) return;
   const prompt = `Update the saved notes about a user.\n\nSaved notes (JSON):\n${JSON.stringify(known.map(({ id, text }) => ({ id, text })))}\n\nWhat the user just wrote (JSON):\n${JSON.stringify(fresh)}\n\nAdd only lasting facts the user states about themselves: name, work, place, language, people, goals, projects, likes, and how they want replies. Leave out one-time requests, guesses, passwords, keys and card numbers. Do not repeat a saved note. If a saved note is now wrong, or the user asks to forget it, list its id under "remove". Write each note as one short sentence in English that starts with "The user". Usually there is nothing to add.\n\nReply with JSON only: {"add": ["..."], "remove": ["id"]}`;
   const j = await (await call(p, 'chat', { body: { model, messages: [{ role: 'user', content: prompt }], stream: false }, signal: AbortSignal.timeout(60000) })).json();
   let r; try { r = JSON.parse(j.choices[0].message.content.match(/\{[^]*\}/)[0]); } catch { return; }
-  if (!chats.includes(c) || !S.memory.on) return;
+  if (!chats.includes(c) || !S.memory.on || !c.msgs.some(m => replies(m).includes(msg))) return;
   c.read = c.msgs.indexOf(msg) + 1;
   const same = s => s.toLowerCase().replace(/\W+/g, ' ').trim(), now = S.memory.list, have = new Set(now.map(x => same(x.text)));
   const add = (Array.isArray(r.add) ? r.add : []).filter(t => typeof t === 'string' && t.trim() && !have.has(same(t)) && !/sk-|password/i.test(t)).slice(0, 5).map(t => t.trim().slice(0, 300));
@@ -650,7 +622,7 @@ async function learn(c, msg, chosenModel) {
   const list = now.filter(x => !remove.has(x.id)).concat(add.map(note)).slice(-80);
   if (add.length || list.length !== now.length) {
     change('memory', { ...S.memory, list });
-    if (add.length) { msg.learned = add; if (c === chat && !run) drawMsg(msg); }
+    if (add.length) { msg.learned = add; if (c === chat && !runs.has(c)) drawMsg(msg); }
   }
   save(c);
 }
@@ -673,17 +645,17 @@ async function convertFiles(list, fmt) {
 }
 async function convert(fmt, list) {
   const c = chat, msg = { role: 'assistant', content: '' }, prev = c.msgs.slice(0, -1).findLast(m => m.role === 'assistant' && m.content);
-  c.msgs.push(msg); run = { chat: c, ctl: new AbortController(), live: new Map([[msg, 'Making your file']]) }; draw();
+  c.msgs.push(msg); runs.set(c, { ctl: new AbortController(), live: new Map([[msg, 'Making your file']]), here: true }); draw();
   try {
     if (list.length) { const b = await convertFiles(list, fmt); await addFile(msg, b, slug(bare(list[0].name)) + '.' + FMT[fmt][1], fmt); }
     else msg.doc = { fmt, title: prev.doc?.title || docs.titleOf(prev.content, c.title), md: prev.doc?.md ?? prev.content };
     msg.content = `Here is your ${FMT[fmt][0]}.`;
   } catch (e) { console.error(e); msg.err = e?.shown || 'Could not make this file. Check your internet connection and try again.'; }
-  run = null; if (chats.includes(c)) save(c); draw();
+  runs.delete(c); if (chats.includes(c)) save(c); if (c === chat) draw(); else drawSide();
 }
 
 async function submit() {
-  const t = $('box').value.trim(); if ((!t && !tray.length) || run || submit.busy) return;
+  const t = $('box').value.trim(); if ((!t && !tray.length) || runs.has(chat) || submit.busy) return;
   const conv = t.length < 120 && t.match(CONVERT), prev = chat.msgs.findLast(m => m.role === 'assistant' && m.content);
   const local = conv && (tray.length ? tray.every(f => !/^(video|frames)$/.test(f.kind)) : prev);
   if (!local) { submit.busy = true; try { if (!await check()) return; } finally { submit.busy = false; } }
@@ -698,7 +670,7 @@ async function submit() {
 function fit() { const b = $('box'); b.style.height = 'auto'; b.style.height = b.scrollHeight + 'px'; }
 function go(c) { chat = c; deep = false; nav(false); draw(); }
 
-$('form').onsubmit = e => { e.preventDefault(); run ? run.ctl.abort() : submit(); };
+$('form').onsubmit = e => { e.preventDefault(); const run = runs.get(chat); run ? run.ctl.abort() : submit(); };
 $('box').oninput = fit;
 $('box').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); submit(); } };
 $('card').onclick = e => { if (e.target === $('card') || e.target.className === 'gap') $('box').focus(); };
@@ -709,7 +681,7 @@ $('chats').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const c = chats.find(c => c.id === b.dataset.id); if (!c) return;
   if (b.className === 'open') return go(c);
   if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Delete?'; setTimeout(() => { if (b.isConnected) drawSide(); }, 3000); return; }
-  if (run?.chat === c) run.ctl.abort();
+  runs.get(c)?.ctl.abort();
   if (c === chat) chat = blank();
   drop(c); draw();
 };
@@ -725,9 +697,9 @@ $('log').onclick = e => {
   else if (a === 'doc') openView(docOf(m));
   else if (a === 'file') openView({ kind: 'file', file: findFile(b.dataset.f) });
   else if (a === 'learned') openSettings('mem');
-  else if (a === 'alt') { const next = replies(m).find(x => x.n === n); if (next && next !== m) { open(chat, i, next); if (!run && chats.includes(chat)) save(); drawMsg(next); $('log').querySelector(`[data-i="${i}"] [data-a=alt][data-n="${n}"]`)?.focus(); } }
+  else if (a === 'alt') { const next = replies(m).find(x => x.n === n); if (next && next !== m) { open(chat, i, next); if (!runs.has(chat) && chats.includes(chat)) save(); drawMsg(next); $('log').querySelector(`[data-i="${i}"] [data-a=alt][data-n="${n}"]`)?.focus(); } }
   else if (a === 'export') menu(b, ['pdf', 'word'].map(fmt => ['doc', 'Save as ' + (fmt === 'pdf' ? 'PDF' : 'Word'), () => { m.doc = { ...m.doc, fmt, title: m.doc?.title || docs.titleOf(m.content, chat.title) }; if (chats.includes(chat)) save(); drawMsg(m); openView(docOf(m)); }]));
-  else if (run) return;
+  else if (runs.has(chat)) return;
   else if (a === 'sketch') sketchNow(m, blocksOf(m)[n]);
   else if (a === 'retry') {
     const old = m.role === 'assistant' ? [chat.msgs.pop()] : []; if (old.length) sweep(old);
@@ -846,7 +818,7 @@ function setKeys(p, list) {
   const [first = '', ...rest] = list;
   if (first !== keyOf(p)) { if (p === 'openrouter') change('key', first); else { const keys = { ...S.keys }; if (first) keys[p] = first; else delete keys[p]; change('keys', keys); } }
   const more = { ...S.more }; if (rest.length) more[p] = rest; else delete more[p]; change('more', more);
-  delete lists[p]; delete works[p];
+  delete lists[p]; call.forget(p); freshen();
 }
 $('kList').onclick = e => { const b = e.target.closest('button'); if (b) { setKeys(b.dataset.p, keysOf(b.dataset.p).filter((k, i) => i !== +b.dataset.i)); drawSet(); drawSide(); } };
 $('kAdd').onsubmit = async e => {
@@ -861,7 +833,7 @@ $('kAdd').onsubmit = async e => {
   finally { $('kOk').disabled = false; }
   const extra = keysOf(p).length; setKeys(p, [...keysOf(p), k]); $('kText').value = ''; drawSet();
   if (pending && chosen().length) { $('set').close(); ask(); }
-  else if (!extra && !chosen().some(m => svcOf(m) === p)) { const again = pending; $('set').close(); openModels('', p); toast(`${SERVICES[p].name} is added. Your other keys still work. Choose a model${again ? ', then send your message again' : ''}.`); }
+  else if (!extra && !chosen().some(m => svcOf(m) === p || (svcOf(m) === 'auto' && (p === 'openrouter' || S.paid)))) { const again = pending; $('set').close(); openModels('', p); toast(`${SERVICES[p].name} is added. Your other keys still work. Choose a model${again ? ', then send your message again' : ''}.`); }
   else toast(extra ? `Added. You now have ${extra + 1} ${SERVICES[p].name} keys.` : `${SERVICES[p].name} is added.`);
 };
 
@@ -875,13 +847,14 @@ async function openModels(n = '', p = '') {
 const FITS = { free: m => m.note === 'Free' || m.id === FREE.id, image: m => m.sees.includes('image'), video: m => m.sees.includes('video'), draw: m => m.makes.includes('image') };
 function drawModels() {
   const picked = [S.model, ...S.team], on = m => picked.some(x => sameModel(x, m));
-  $('several').checked = several; $('modDone').hidden = !several;
+  $('several').checked = several; $('quick').checked = S.quick; $('modDone').hidden = !several;
   $('modDone').textContent = picked.length > 1 ? `Use these ${picked.length} models` : 'Use this model';
   $('chosen').hidden = !several;
-  $('chosen').innerHTML = picked.map((m, i) => `<li><span><b>${esc(shortName(m.name))}</b><small>${SERVICES[svcOf(m)].name}${keyOf(svcOf(m)) ? '' : ' · no key, so it is skipped'}</small></span>${picked.length > 1 ? `<button class="icon" data-i="${i}" aria-label="Remove ${esc(m.name)}">${ICON.x}</button>` : ''}</li>`).join('');
+  $('chosen').innerHTML = picked.map((m, i) => `<li><span><b>${esc(shortName(m.name))}</b><small>${nameOf(svcOf(m))}${keyOf(svcOf(m)) ? '' : ' · no key, so it is skipped'}</small></span>${picked.length > 1 ? `<button class="icon" data-i="${i}" aria-label="Remove ${esc(m.name)}">${ICON.x}</button>` : ''}</li>`).join('');
   for (const b of $('need').children) b.setAttribute('aria-pressed', b.dataset.n === need);
   const q = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), order = Object.keys(SERVICES).filter(p => keyOf(p) || p === 'openrouter').sort((a, b) => (b === only) - (a === only));
-  $('models').innerHTML = order.map(p => {
+  const auto = q.length || need ? '' : `<button data-p="auto" data-id="auto" data-name="${AUTO.name}" ${several ? `aria-pressed="${on(AUTO)}"` : `aria-current="${sameModel(AUTO, S.model)}"`}>${AUTO.name}<small>Olad picks a model for each message, and switches to another when one fails or is too slow</small></button>`;
+  $('paid').checked = S.paid; $('models').innerHTML = auto + order.map(p => {
     const l = ready[p], head = `<h3>${SERVICES[p].name}</h3>`;
     if (!l) return head + '<p class="none">Loading models…</p>';
     if (typeof l === 'string') return head + `<p class="err">${esc(l)}</p>`;
@@ -889,11 +862,11 @@ function drawModels() {
     if (!hit.length) return order.length > 1 && (q.length || need) ? '' : head + '<p class="none">No models match.</p>';
     const can = m => [m.note, m.sees.includes('video') ? 'pictures and video' : m.sees.includes('image') && p === 'openrouter' ? 'pictures' : '', m.makes.includes('image') ? 'makes pictures' : ''].filter(Boolean).join(' · ');
     return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${sameModel(m, S.model)}"`}>${esc(m.name)}<small>${esc(can(m) || m.id)}</small></button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
-  }).join('') || '<p class="none">No models match. Try a shorter search.</p>';
+  }).join('') || auto || '<p class="none">No models match. Try a shorter search.</p>';
 }
 $('model').onclick = () => openModels(); $('find').oninput = drawModels;
 $('need').onclick = e => { const b = e.target.closest('button'); if (b) { need = need === b.dataset.n ? '' : b.dataset.n; drawModels(); } };
-function setModels([first, ...rest]) { change('model', first); change('team', rest); drawSide(); check(); }
+function setModels([first, ...rest]) { change('model', first); change('team', rest); for (const p of new Set([first, ...rest].map(svcOf))) lists[p]?.then(l => learnFacts(p, l), () => {}); drawSide(); check(); freshen(); }
 $('models').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const m = { p: b.dataset.p, id: b.dataset.id, name: b.dataset.name }, now = [S.model, ...S.team];
@@ -904,6 +877,8 @@ $('models').onclick = e => {
   else setModels([...now, m]);
   drawModels();
 };
+$('paid').onchange = () => { change('paid', $('paid').checked); freshen(); drawSide(); };
+$('quick').onchange = () => change('quick', $('quick').checked);
 $('several').onchange = () => { several = $('several').checked; if (!several) setModels([S.model]); drawModels(); };
 $('chosen').onclick = e => { const b = e.target.closest('button'); if (b) { setModels([S.model, ...S.team].filter((m, i) => i !== +b.dataset.i)); drawModels(); } };
 $('modDone').onclick = () => $('modDlg').close();
@@ -988,8 +963,9 @@ function mine(id) {
   const c = chats.find(c => c.id === id);
   return c ? { t: c.t, v: { title: c.title, msgs: c.msgs, read: c.read } } : gone[id] && { t: gone[id], v: null };
 }
+const running = id => runs.get(chats.find(c => c.id === id));
 function take({ id, t, v }) {
-  if ((mine(id)?.t || 0) >= t || run?.chat.id === id) return false;
+  if ((mine(id)?.t || 0) >= t || running(id)) return false;
   if (id in DEFAULTS) { S[id] = v ?? structuredClone(DEFAULTS[id]); times[id] = t; if (id === 'key' || id === 'keys' || id === 'more') for (const p in lists) delete lists[p]; }
   else {
     if (v && !Array.isArray(v.msgs)) return false;
@@ -1002,19 +978,21 @@ function take({ id, t, v }) {
   return true;
 }
 async function pass() {
-  let safe = true;
+  let safe = true; const old = [...ended]; // their chats are saved in this pass
   for (;;) {
     const have = { ...gone, ...times }; for (const c of chats) have[c.id] = c.t;
     const r = await api('sync', { user: user.id, have }), took = r.items.filter(take).length;
-    if (took) { keep(); if (document.body.classList.contains('in') && !run) { draw(); if ($('set').open && !personaTimer) drawSet(); } }
+    if (took) { keep(); if (document.body.classList.contains('in')) { if (runs.has(chat)) drawSide(); else draw(); if ($('set').open && !personaTimer) drawSet(); } }
     for (const id of r.want) {
       const m = mine(id); if (!m) continue;
-      if (stuck.has(id) || run?.chat.id === id) { safe = false; continue; }
+      if (stuck.has(id) || running(id)?.here) { safe = false; continue; }
       try { await api('save', { user: user.id, id, ...m }); if (m.v === null && gone[id] === m.t) { delete gone[id]; keep(); } }
       catch (x) { if (x.code !== 'big' && x.code !== 'full') throw x; stuck.add(id); safe = false; toast(x.error); }
     }
     if (!r.more || !took) { safe = safe && !r.more; break; }
   }
+  for (let ids; (ids = old.splice(0, 40)).length;) { await api('run/stop?' + new URLSearchParams({ user: user.id, id: ids.join() }), {}); ended = ended.filter(x => !ids.includes(x)); keep(); }
+  resume();
   for (const id of [...todo]) {
     if (stuck.has(id)) { safe = false; continue; }
     try { await files.upload(id); todo = todo.filter(x => x !== id); if (!inUse().has(id)) trash.push(id); keep(); }
@@ -1029,25 +1007,31 @@ function sync() {
   if (syncing) { again = true; return syncing; }
   return syncing = (async () => { try { let ok; do { again = false; ok = await pass(); } while (again); return ok; } finally { syncing = null; } })();
 }
-function trySync() { return sync().catch(x => { if (x.code === 'session' && !run && !$('box').value) location.reload(); }); }
+function trySync() { return sync().catch(x => { if (x.code === 'session' && !runs.size && !$('box').value) location.reload(); }); }
 function queueSync() { clearTimeout(timer); timer = setTimeout(trySync, 700); }
-document.addEventListener('visibilitychange', () => { if (user && !document.hidden) trySync(); });
-addEventListener('online', () => { if (user) trySync(); });
+const awake = () => { if (!user || document.hidden) return; for (const w of [...wakers]) w(); trySync(); };
+document.addEventListener('visibilitychange', awake); addEventListener('online', awake);
 
 async function start(u) {
   user = u; files.use(u.id);
   // Chats and the key saved before accounts existed go to the first account used in this browser.
   try { for (const k of ['key', 'model', 'chats']) { const v = localStorage.getItem('olad.' + k); if (v !== null) { if (localStorage.getItem(at(k)) === null) localStorage.setItem(at(k), v); localStorage.removeItem('olad.' + k); } } } catch {}
   for (const k in DEFAULTS) S[k] = store.get(k, structuredClone(DEFAULTS[k]));
-  chats = store.get('chats', []).filter(c => Array.isArray(c.msgs)); times = store.get('times', {}); gone = store.get('gone', {}); todo = store.get('todo', []); trash = store.get('trash', []); stuck.clear();
+  chats = store.get('chats', []).filter(c => Array.isArray(c.msgs)); times = store.get('times', {}); gone = store.get('gone', {}); todo = store.get('todo', []); trash = store.get('trash', []); ended = store.get('ended', []); facts = store.get('facts', {}); stuck.clear();
   // Items from before accounts kept data count as old, so they never replace what the account has.
   if (S.key) times.key ??= 1; if (store.get('model', null) && S.model.id !== FREE.id) times.model ??= 1;
   for (const c of chats) c.t ??= 1;
+  // Work that only the page could do ends with the page.
+  for (const m of chats.flatMap(c => replies(c.msgs.at(-1) || {}))) if (m.role === 'assistant' && !m.run && !m.content && !m.files && !m.err) { m.err = 'This stopped because Olad was closed. Try again.'; delete m.drawing; }
   // Without a key here, wait for the account's own key before asking for one.
   const first = chosen().length ? trySync() : sync();
   if (!chosen().length) await first;
   $('pass').value = ''; document.body.classList.add('in');
-  chat = blank(); draw();
+  chat = blank(); draw(); freshen(); first.finally(() => {
+    // "Free models (automatic)" was the first choice before Olad could pick by itself. This changes it once.
+    if (!times.paid) { change('paid', false); if (S.model.id === FREE.id) { change('model', AUTO); drawSide(); } freshen(); }
+    resume();
+  }).catch(() => {});
   if (!Object.keys(SERVICES).some(keyOf)) openSettings('keys', 'openrouter');
   // Files left behind by an unfinished message.
   first.then(async () => { const used = inUse(), left = (await files.localIds()).filter(id => !used.has(id) && !todo.includes(id)); if (left.length) files.drop(left); });

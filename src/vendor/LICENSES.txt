@@ -1,0 +1,6 @@
+Copies of open source work used by Olad's server. Each keeps its own license. Both were bundled into one file with esbuild.
+
+linkedom.js    linkedom 0.18.15 (DOMParser)    ISC         https://github.com/WebReflection/linkedom
+               with htmlparser2 (MIT), css-select, css-what, domhandler, domutils, entities (BSD-2), cssom (MIT), uhyphen (ISC)
+unpdf.js       unpdf 3.1.0 (extractText)       MIT         https://github.com/unjs/unpdf
+               with pdf.js (Apache-2.0)        https://github.com/mozilla/pdf.js

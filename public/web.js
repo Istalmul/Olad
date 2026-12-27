@@ -1,6 +1,5 @@
-// Web search and reading websites. The model asks for these through "tools"; app.js runs its requests one round at a time.
-// Pages come through Olad's server and are read here without running any of their code.
-import * as docs from './docs.js';
+// Web search and reading websites. The model asks for these through "tools"; talk.js runs its requests one round at a time.
+// Pages are read without running any of their code. This file runs in the page and on the server.
 
 export const LIMITS = { on: { search: 5, open: 6, rounds: 8, text: 12000 }, deep: { search: 15, open: 15, rounds: 14, text: 9000 } };
 const day = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -33,11 +32,6 @@ export function gate(texts, urls) {
 }
 
 /* ---- Reading a page ---- */
-async function post(what, url, signal) {
-  const r = await fetch('/api/web/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }), signal });
-  if (!r.ok) throw (await r.json().catch(() => null))?.error || 'The website could not be opened.';
-  return r;
-}
 const text = (bytes, type) => {
   const name = type.match(/charset=["']?([\w-]+)/i)?.[1] || new TextDecoder('latin1').decode(bytes.slice(0, 2048)).match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1];
   try { return new TextDecoder(name || 'utf-8').decode(bytes); } catch { return new TextDecoder().decode(bytes); }
@@ -88,21 +82,22 @@ function design(doc, raw, css) {
   return out.join('\n');
 }
 // Returns what the model gets to read, the page's own links, and a picture of it when "look" is on.
-export async function read(url, { look, max, signal }) {
-  let r, why; try { r = await post('get', url, signal); } catch (e) { if (e?.name === 'AbortError') throw e; why = e; }
+// "io" has what differs between the page and the server: get and shot (both give a Response), parse (HTML) and pdf (its text).
+export async function read(url, { look, max }, io) {
+  let r, why; try { r = await io.get(url); } catch (e) { if (e?.name === 'AbortError') throw e; why = e; }
   let raw = '', at = url, type = '', shot = '';
   if (r) {
     at = r.headers.get('X-Page-Url') || url; type = r.headers.get('X-Page-Type') || '';
     const bytes = await r.arrayBuffer();
-    if (/pdf/i.test(type)) { const t = await docs.textOf(new Blob([bytes], { type: 'application/pdf' }), 'pdf').catch(() => ''); if (!t.trim()) throw 'This PDF has no text that can be read.'; return { url: at, title: decodeURIComponent(at.split('/').pop() || 'PDF').slice(0, 80), text: t.slice(0, max), cut: t.length > max, links: [] }; }
+    if (/pdf/i.test(type)) { const t = await io.pdf(bytes).catch(() => ''); if (!t.trim()) throw 'This PDF has no text that can be read.'; return { url: at, title: decodeURIComponent(at.split('/').pop() || 'PDF').slice(0, 80), text: t.slice(0, max), cut: t.length > max, links: [] }; }
     raw = text(bytes, type);
     if (!/html|xml/i.test(type) && !/^\s*</.test(raw)) return { url: at, title: at, text: raw.slice(0, max), cut: raw.length > max, links: [] };
   }
-  const parse = h => new DOMParser().parseFromString(h, 'text/html'), bodyOf = d => { const m = d.querySelector('main,article,[role=main]'), a = m ? words(m) : ''; return a.length > 600 ? a : words(d.body); };
+  const parse = io.parse, bodyOf = d => { const m = d.querySelector('main,article,[role=main]'), a = m ? words(m) : ''; return a.length > 600 ? a : words(d.body); };
   let doc = parse(raw), body = bodyOf(doc);
   // Some sites are empty until their code runs, and some refuse plain reading. A real browser can still see those.
   if (look || body.length < 250) try {
-    const { result } = await (await post('shot', at, signal)).json();
+    const { result } = await (await io.shot(at)).json();
     if (look && result?.screenshot) shot = 'data:image/jpeg;base64,' + result.screenshot.replace(/^data:[^,]*,/, '');
     if (result?.content) { const d = parse(result.content), b = bodyOf(d); if (b.length > body.length) { doc = d; body = b; raw = result.content; } }
   } catch (e) { if (e?.name === 'AbortError') throw e; }
@@ -113,7 +108,7 @@ export async function read(url, { look, max, signal }) {
   let looks = '';
   if (look) {
     const sheets = uniq([...doc.querySelectorAll('link[rel~=stylesheet][href]')].map(l => abs(l.getAttribute('href'))), 4);
-    const css = (await Promise.all(sheets.map(s => post('get', s, signal).then(r => r.text(), () => '')))).map(s => s.slice(0, 600000)).join('\n');
+    const css = (await Promise.all(sheets.map(s => io.get(s).then(r => r.text(), () => '')))).map(s => s.slice(0, 600000)).join('\n');
     looks = design(doc, raw, css);
   }
   const title = tidy(doc.title || '').slice(0, 120) || at, about = tidy(doc.querySelector('meta[name=description]')?.content || '').slice(0, 300), room = look ? Math.min(max, 6000) : max;
