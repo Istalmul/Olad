@@ -1072,9 +1072,10 @@ function drawSet(tab) {
   $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length && !S.memory.who; if (document.activeElement !== $('mWho')) $('mWho').value = S.memory.who || '';
   $('mList').innerHTML = S.memory.list.map(x => `<li><span>${esc(x.text)}</span><button class="bad" data-id="${esc(x.id)}" aria-label="Forget: ${esc(x.text)}">Forget</button></li>`).toReversed().join('') || '<li><span class="hint">Nothing saved yet. Tell Olad about yourself in any chat, or add something above.</span></li>';
   $('kList').innerHTML = KEYED.flatMap(p => ownKeys(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
-  $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); if (tab) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
+  $('accApi').hidden = !setup.admin; $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); if (tab) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
 }
 $('setBtn').onclick = () => openSettings();
+$('accAdd').onclick = () => { $('set').close(); adm.open('keys', 'other'); }; $('accAll').onclick = () => { $('set').close(); adm.open('keys'); };
 $('set').querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) drawSet(b.dataset.t); };
 $('set').querySelector('.tabs').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const all = [...e.currentTarget.children], b = all[(all.indexOf(document.activeElement) + d + all.length) % all.length]; b.focus(); drawSet(b.dataset.t); };
 let personaTimer;
