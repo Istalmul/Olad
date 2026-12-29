@@ -42,9 +42,9 @@ export class Run {
     const { keys, apps, zone, title, chat, skills, ...ask } = job, mine = (Array.isArray(skills) ? skills : []).slice(0, 60).filter(okSkill); ask.zone = zone; ask.drive &&= !!this.files; const signal = this.ctl.signal, { cfg, picks } = this.shared, own = p => (keys[p] || []).filter(k => k !== SHARE);
     // The owner's keys are used only for what the owner allows. A refused model is skipped, and the next one is asked.
     const call = caller(async (p, what, key, o) => {
-      if (p !== 'cloudflare' && !own(p).includes(key) && !may(cfg, picks, p, what, o.body)) throw { status: 403, shown: 'This model is not turned on for users.' };
+      if (p !== 'cloudflare' && p !== 'classic' && !own(p).includes(key) && !may(cfg, picks, p, what, o.body)) throw { status: 403, shown: 'This model is not turned on for users.' };
       const r = await send(this.env, p, what, key, { ...o, body: o.body && JSON.stringify(o.body) });
-      if (p === 'cloudflare' || cfg.admin || !own(p).includes(key)) await this.watchLimit(p, what, r, cfg); return r;
+      if (p === 'cloudflare' || p === 'classic' || cfg.admin || !own(p).includes(key)) await this.watchLimit(p, what, r, cfg); return r;
     }, p => (keys[p] || []).flatMap(k => k === SHARE ? cfg.keys[p] || [] : [k]));
     ask.quiet = !this.lab;
     if (ask.sys) {
@@ -86,7 +86,7 @@ export class Run {
     if (r.ok) { if (cfg.limits.includes(k)) { cfg.limits = cfg.limits.filter(x => x !== k); this.limit?.(k)?.catch(() => {}); } return; }
     if (![401, 402, 403, 429].includes(r.status)) return;
     const j = await r.clone().json().catch(() => null), why = String((Array.isArray(j) ? j[0] : j)?.error?.message || j?.message || (typeof j?.error === 'string' ? j.error : '')).slice(0, 200);
-    this.hit = true; this.limit?.(k, { status: r.status, day: p === 'cloudflare' ? r.status === 429 : /per[- ]day|daily/i.test(why), why, t: Date.now() })?.catch(e => console.error(e));
+    this.hit = true; this.limit?.(k, { status: r.status, day: p === 'cloudflare' ? r.status === 429 : /per[-_ ]?day|daily/i.test(why), why, t: Date.now() })?.catch(e => console.error(e));
   }
   close() { this.live = false; clearInterval(this.ping); clearTimeout(this.timer); for (const c of this.pages) try { c.close(); } catch {} this.pages.clear(); this.msg = this.pics = this.key = null; }
 

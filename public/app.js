@@ -6,7 +6,7 @@ import * as art from './draw.js';
 import * as video from './video.js';
 import * as conv from './convert.js';
 import { wantsPicker, saveFolder } from './folder.js';
-import { AUTO, kindOf, choose } from './pick.js';
+import { AUTO, kindOf, choose, spares, isSpare, blind } from './pick.js';
 import { recall, PAST } from './recall.js';
 import { caller, cheapest, NAMES, SPENT, CLOUD_PAINTER } from './talk.js';
 import { connections } from './links.js';
@@ -135,6 +135,7 @@ const SERVICES = {
   mistral: { name: NAMES.mistral, link: 'https://console.mistral.ai/api-keys', sees: ['image'] },
   deepseek: { name: NAMES.deepseek, link: 'https://platform.deepseek.com/api_keys', sees: [] },
   xai: { name: NAMES.xai, link: 'https://console.x.ai', like: /^xai-/, sees: ['image'] },
+  zai: { name: NAMES.zai, link: 'https://z.ai/manage-apikey/apikey-list', sees: [] },
   pollinations: { name: NAMES.pollinations, link: 'https://enter.pollinations.ai/keys', like: /^sk_/, sees: [] }, // only makes pictures
 };
 const svcOf = m => m.p || 'openrouter', svc = () => svcOf(model()), TEAM = 3;
@@ -143,7 +144,7 @@ const svcOf = m => m.p || 'openrouter', svc = () => svcOf(model()), TEAM = 3;
 const BUILDER = { p: 'cloudflare', m: '@cf/zai-org/glm-4.7-flash' };
 const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
 const ownKeys = p => [p === 'openrouter' ? S.key : S.keys[p], ...(S.more[p] || [])].filter(Boolean);
-const keysOf = p => p === 'cloudflare' ? [CLOUD] : [...ownKeys(p), ...(setup.has.includes(p) ? [SHARE] : [])];
+const keysOf = p => p === 'cloudflare' || p === 'classic' ? [CLOUD] : [...ownKeys(p), ...(setup.has.includes(p) ? [SHARE] : [])];
 const keyOf = p => p === 'auto' ? CLOUD : keysOf(p)[0] || '';
 const nameOf = p => SERVICES[p]?.name || 'Free models, unless you allow paid ones';
 const sameModel = (a, b) => a.id === b.id && svcOf(a) === svcOf(b);
@@ -208,6 +209,7 @@ const freshen = () => {
 };
 async function abilities(model = S.model) {
   const p = svcOf(model), known = (setup.main.sees && sameModel(setup.main, model) ? setup.main : null) || facts[p + ' ' + model.id] || Object.values(facts.picks || {}).flatMap(Object.values).flat().find(m => p === 'openrouter' && m.id === model.id) || facts.lists?.[p]?.find(m => m.id === model.id); if (known) return known;
+  if (isSpare(p, model.id)) return { sees: blind(p, model.id) ? ['text'] : ['text', 'image'], makes: ['text'], tools: true };
   if (model.id === FREE.id || p === 'auto') return { sees: ['text', 'image'], makes: ['text'], tools: true };
   const m = await loadList(p).then(l => l.find(m => m.id === model.id), () => null);
   return m || { sees: SERVICES[p].sees || ['text', 'image'], makes: ['text'] };
@@ -579,7 +581,7 @@ async function begin(c, msg, r, job) {
   if (new Blob([body]).size < BIG) return follow(msg, r, body, !!job.state);
   return { small: true };
 }
-const keysFor = job => { const list = p => [...new Set([call.last(p), ...keysOf(p)])].filter(Boolean); return Object.fromEntries(['openrouter', 'cloudflare', job.p, ...(job.painter ? [job.painter.p] : []), ...(job.next || []).map(m => m.p)].map(p => [p, list(p)])); };
+const keysFor = job => { const list = p => [...new Set([call.last(p), ...keysOf(p)])].filter(Boolean); return Object.fromEntries(['openrouter', 'cloudflare', 'classic', job.p, ...(job.painter ? [job.painter.p] : []), ...(job.next || []).map(m => m.p)].map(p => [p, list(p)])); };
 // Everything the server needs to do a scheduled task by itself. The name and memory stay out, because this copy is not locked with the password.
 async function pack(t) {
   const c = { ...blank(proj.has(t.project) ? t.project : ''), msgs: [{ role: 'user', content: t.text }] }, msg = { role: 'assistant', content: '', run: { id: 'pack', ...pickFor(chosen()[0] || AUTO, c), pack: true } }, model = { p: msg.run.p, id: msg.run.m }, a = await abilities(model), draws = a.makes.includes('image');
@@ -643,7 +645,7 @@ const noteOf = (r, live, m) => Object.defineProperty(r, 'note', { get: () => liv
 
 // Which model answers, and which take over if it fails: { p, m, next }.
 function pickFor(m, chat) {
-  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(!LAB || /(:free|^openrouter\/free)$/.test(m.id) ? { next: [...BACKUP, ...(m.id === FREE.id || !keyOf('openrouter') ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
+  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(!LAB || /(:free|^openrouter\/free)$/.test(m.id) ? { next: [...spares(setup.spare || [], filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind))), ...BACKUP, ...(m.id === FREE.id || !keyOf('openrouter') ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
   const words = said(chat.msgs), last = { ...chat.msgs.findLast(m => m.role === 'user'), content: words }, page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
   const kind = chat.code ? 'code' : kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content) }).replace('draw', keyOf('pollinations') || !pays() ? 'chat' : 'draw'), o = { paid: pays(), router: !!keyOf('openrouter'), others: pays() ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
   let l = kinds.includes('video') ? choose(facts.picks, kind === 'draw' ? 'chat' : kind, { ...o, need: 'video' }) : [];
@@ -652,7 +654,7 @@ function pickFor(m, chat) {
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
   const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
   const build = (chat.code || kind === 'site') && !kinds.some(k => /^(image|video|frames)$/.test(k)) && (chat.code || !web.typed(last.content).length);
-  if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...(build ? [BUILDER] : []), ...BACKUP); if (keyOf('openrouter')) all.push({ p: 'openrouter', m: FREE.id }); }
+  if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...spares(setup.spare || [], kinds.some(k => /^(image|video|frames)$/.test(k))), ...(build ? [BUILDER] : []), ...BACKUP); if (keyOf('openrouter')) all.push({ p: 'openrouter', m: FREE.id }); }
   return { ...all[0], next: all.slice(1), sees: build && !l.length ? ['text'] : sees };
 }
 const now = () => chat;
