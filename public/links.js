@@ -118,6 +118,8 @@ export function connections(x) {
         ['save', 'Another calendar', () => x.files.save(new Blob([['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Olad//EN', 'BEGIN:VEVENT', `UID:${id()}${Date.now()}@olad`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`, ...(d.start.length > 10 ? [`DTSTART:${range.split('/')[0]}`, `DTEND:${range.split('/')[1]}`] : [`DTSTART;VALUE=DATE:${range.split('/')[0]}`, `DTEND;VALUE=DATE:${range.split('/')[1]}`]), `SUMMARY:${line(d.title)}`, ...(d.place ? [`LOCATION:${line(d.place)}`] : []), ...(d.notes ? [`DESCRIPTION:${line(d.notes)}`] : []), 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')], { type: 'text/calendar' }), x.slug(d.title) + '.ics')],
       ]);
     },
+    // Which apps are connected, for the model.
+    about: (l = S.links) => l.length ? `Apps that the user connected to you: ${l.map(l => l.name).join(', ')}.` : 'The user has not connected other apps to you yet.',
     forJob: () => S.links.map(({ about, ...l }) => l),
     // Logins that end soon are made new before a message is sent. Where that fails, the app says so when it is used.
     async freshen(list) {
