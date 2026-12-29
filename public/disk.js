@@ -1,9 +1,10 @@
 // The user's own files and folders, as tools for the AI: download a website, write, read, move and send files.
 // The files are kept by src/drive.js. talk.js uses this, on the server and in the page.
-import { typed, outside } from './web.js';
+import { typed, outside as strange } from './web.js';
 
-export const ROUNDS = 24;
+export const ROUNDS = 24, CODING = 60;
 const text = d => ({ type: 'string', description: d });
+const top = p => String(p || '').replace(/^[./]+/, '').split('/')[0].toLowerCase();
 const tool = (name, description, properties, required) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const FORMATS = ['zip', 'tar', 'tar.gz'];
 const format = { type: 'string', enum: FORMATS, description: 'The archive that the card downloads. Default zip.' };
@@ -23,10 +24,14 @@ const REST = [
 ];
 const LOOK = tool('look_at_website', 'Open a website from the user’s files in a real browser and see it: a picture of the whole page, the errors of its code, and files that are missing. Use it after building or changing a website, then fix what is wrong and look again.', { folder: text('The folder of the website'), page: text('Default index.html'), screen: { type: 'string', enum: ['phone', 'computer'], description: 'Default phone' } }, ['folder']);
 export const SEER = '@cf/google/gemma-4-26b-a4b-it';
-const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB', top = p => String(p || '').replace(/^[./]+/, '').split('/')[0].toLowerCase();
+const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 const WANTS = /\b(download|zip|tar|archive|scrape|crawl|mirror|rip|save|copy|clone|get|grab)\b/i, WHOLE = /\b(zip|tar|archive|assets?|(all|every)( of)? (the |its |their )?(files?|pages?|images?|pictures?)|(whole|entire|full|complete) (web ?)?(site|page)|crawl|scrape|mirror|rip|download)\b/i;
 
 export function use({ job, msg, state, io, gate, web, step }) {
+  // The coding agent works in one folder, its workspace, so it can leave the name of the folder out.
+  const root = job.code?.folder, inside = p => { if (!root) return p; const q = String(p ?? '').replace(/^(\.?\/)+/, '').replace(/^work(\/|$)/, ''), t = top(q); return !q ? root : t === root.toLowerCase() || mine.includes(t) ? q : `${root}/${q}`; };
+  // The words of a file are a stranger's, unless the coding agent works with files that it or the user wrote.
+  const outside = t => root && !(state.got || job.got || []).length ? t : strange(t);
   const ask = async (op, x) => { state.files = true; const r = await io.files(op, x); if (r.error) throw r.error; return r; };
   // Once a stranger's words are in the conversation, they could ask for harm. Then files can be replaced, moved or deleted
   // only in folders that this chat made or that the user named.
@@ -52,12 +57,12 @@ export function use({ job, msg, state, io, gate, web, step }) {
     s.n = job.files; state.guarded = true; // names of files are a stranger's words too
     if (!job.files) return s.err = 'Nothing could be downloaded: ' + (job.errs[0]?.why || job.note || 'the website did not answer') + '.';
     const { list } = await ask('list', { folder: job.folder, max: 120 }), card = await send(job.folder, x.format);
-    return outside([`Downloaded ${url} into the folder "${job.folder}": ${job.files} files, ${size(job.bytes)}, ${job.pages} pages. Start page: ${job.home || 'none'}.`, job.state === 'run' ? 'It is still going on.' : '', job.note,
+    return strange([`Downloaded ${url} into the folder "${job.folder}": ${job.files} files, ${size(job.bytes)}, ${job.pages} pages. Start page: ${job.home || 'none'}.`, job.state === 'run' ? 'It is still going on.' : '', job.note,
       job.failed ? `${job.failed} addresses did not work: ${job.errs.slice(0, 6).map(e => `${e.url} (${e.why})`).join(', ')}` : '', `Files${job.files > list.length ? ' (first part)' : ''}:\n${list.map(f => `${f.path} ${size(f.size)}`).join('\n')}`].filter(Boolean).join('\n')) + '\n' + card;
   }
   // What a real browser shows. A model that cannot see pictures gets a description from one that can.
   async function look({ folder, page, screen }, intent) {
-    if ((state.looks = (state.looks || 0) + 1) > 5) return { text: 'You have looked often enough for this reply. Finish with what you know.' };
+    folder = inside(folder); if ((state.looks = (state.looks || 0) + 1) > (root ? 10 : 5)) return { text: 'You have looked often enough for this reply. Finish with what you know.' };
     const phone = screen !== 'computer', c = await ask('info', { folder }); if (!c.site) return { text: 'There is no web page in this folder.' };
     io.note(`Looking at ${c.folder} on a ${phone ? 'phone' : 'computer'}`); stranger(c.folder); state.looked = true;
     const [r, m] = await Promise.all([io.look({ folder: c.folder, page: page || c.home, phone }), ask('missing', { folder: c.folder })]), faults = [...(r.errors || []).map(e => 'Error on the page: ' + e), ...m.missing.map(f => 'Missing file: ' + f)];
@@ -66,35 +71,37 @@ export function use({ job, msg, state, io, gate, web, step }) {
     if (r.shot && !sees) try {
       const j = await (await io.call('cloudflare', 'chat', { signal: io.signal, body: { model: SEER, stream: false, max_tokens: 700, messages: [{ role: 'user', content: [{ type: 'text', text: `This is a ${phone ? 'phone' : 'computer'} screenshot of a whole web page${intent ? `. The page was made for this request: "${intent.slice(0, 600)}"` : ''}. Describe for its developer, from top to bottom, what is there and what looks wrong: text that is cut off, overlaps or is hard to read, broken or empty pictures, large empty areas, things out of line, weak design. Be exact about where. Only what you can see.` }, { type: 'image_url', image_url: { url: r.shot } }] }] } })).json(), t = j.choices?.[0]?.message?.content; if (t) seen = 'What the page looks like, described by a model that can see it:\n' + t; else seen = 'The picture could not be described.';
     } catch (e) { if (io.signal.aborted) throw e; seen = 'The picture could not be described.'; }
-    return { text: outside([faults.length ? faults.join('\n') : 'No errors and no missing files were found.', seen].filter(Boolean).join('\n\n')), faults: faults.length, ok: !r.error, ...(r.shot && sees ? { shot: r.shot, about: `The page ${page || c.home} of "${c.folder}" on a ${phone ? 'phone' : 'computer'}:` } : {}) };
+    return { text: strange([faults.length ? faults.join('\n') : 'No errors and no missing files were found.', seen].filter(Boolean).join('\n\n')), faults: faults.length, ok: !r.error, ...(r.shot && sees ? { shot: r.shot, about: `The page ${page || c.home} of "${c.folder}" on a ${phone ? 'phone' : 'computer'}:` } : {}) };
   }
   const DO = {
     async look_at_website(x) { return look(x); },
     async edit_file({ path, edits }) {
-      if (!safe([path])) return REFUSED; const r = await ask('edit', { path, edits }), folder = r.path.split('/')[0]; stranger(path);
-      if (!(state.wrote ||= []).includes(folder)) state.wrote.push(folder); step({ k: 'file', path: r.path, n: r.size }, `Changing ${r.path}`); return `Changed ${r.changed} ${r.changed === 1 ? 'place' : 'places'} in ${r.path}.`;
+      path = inside(path); if (!safe([path])) return REFUSED; const r = await ask('edit', { path, edits }), folder = r.path.split('/')[0]; stranger(path);
+      if (!(state.wrote ||= []).includes(folder)) state.wrote.push(folder); step({ k: 'file', path: root ? r.path.slice(root.length + 1) : r.path, n: r.size }, `Changing ${r.path}`); return `Changed ${r.changed} ${r.changed === 1 ? 'place' : 'places'} in ${r.path}.`;
     },
-    async search_files({ folder, text }) { const r = await ask('search', { folder, text }); if (folder) stranger(folder); else state.guarded ||= (state.got || job.got || []).length > 0; return r.n ? outside(`Found in ${r.n} lines${r.n > r.list.length ? ', the first are' : ''}:\n${r.list.join('\n')}`) : 'Nothing was found.'; },
+    async search_files({ folder, text }) { if (root) folder = inside(folder); const r = await ask('search', { folder, text }); if (folder) stranger(folder); else state.guarded ||= (state.got || job.got || []).length > 0; return r.n ? outside(`Found in ${r.n} lines${r.n > r.list.length ? ', the first are' : ''}:\n${r.list.join('\n')}`) : 'Nothing was found.'; },
     async download_website(x) { return web ? crawl(x) : 'The user has turned the web off with the Web button, so websites cannot be downloaded.'; },
     async list_files({ folder }) {
+      if (root) folder = folder === '/' ? '' : inside(folder);
       if (!folder) { const r = await ask('tops', {}); return r.folders.length ? outside(r.folders.map(f => `${f.folder}/ (${f.files} files, ${size(f.bytes)}${f.site ? ', website' : ''})`).join('\n')) : 'There are no files yet.'; }
       const r = await ask('list', { folder }); stranger(folder); return outside(`${r.files} files, ${size(r.bytes)}${r.files > r.list.length ? ', the first are' : ''}:\n${r.list.map(f => `${f.path} ${size(f.size)}`).join('\n')}`);
     },
-    async read_file({ path, from }) { const r = await ask('read', { path, from }); stranger(path); return outside(`${r.path}, characters ${r.from} to ${r.from + r.text.length} of ${r.length}:\n${r.text}`); },
+    async read_file({ path, from }) { path = inside(path); const r = await ask('read', { path, from, ...(root ? { max: 30000 } : {}) }); stranger(path); return outside(`${r.path}, characters ${r.from} to ${r.from + r.text.length} of ${r.length}:\n${r.text}`); },
     async write_file({ path, content }) {
-      if (typeof content !== 'string') return 'Give the complete text in "content".';
+      if (typeof content !== 'string') return 'Give the complete text in "content".'; path = inside(path);
       const r = await ask('write', { path, content, fresh: !safe([path]) }), folder = r.path.split('/')[0];
       if (!state.guarded || (await ask('list', { folder, max: 1 })).files < 2) made(r.path); // a new folder is this reply's own
-      if (!(state.wrote ||= []).includes(folder)) state.wrote.push(folder); step({ k: 'file', path: r.path, n: r.size }, `Writing ${folder}`); return `Saved ${r.path}, ${size(r.size)}.`;
+      if (!(state.wrote ||= []).includes(folder)) state.wrote.push(folder); step({ k: 'file', path: root ? r.path.slice(root.length + 1) : r.path, n: r.size }, `Writing ${folder}`); return `Saved ${r.path}, ${size(r.size)}.`;
     },
     async move_files({ moves }) {
+      if (root && Array.isArray(moves)) moves = moves.map(m => ({ from: inside(m?.from), to: inside(m?.to) }));
       if (!Array.isArray(moves) || !safe(moves.map(m => m?.from))) return Array.isArray(moves) ? REFUSED : 'Give a list of moves.';
       const r = await ask('move', { moves }); for (const m of r.list) { made(m.to); if ((state.got || []).includes(top(m.from))) state.got.push(top(m.to)); }
       const f = r.list[0]?.to.split('/')[0]; if (f && !(state.wrote ||= []).includes(f)) state.wrote.push(f);
       return outside(`Moved ${r.moved} files${r.fixed ? ` and changed the links in ${r.fixed}` : ''}.${r.missed.length ? ` Nothing was found for: ${r.missed.join(', ')}.` : ''}\n${r.list.map(m => `${m.from} is now ${m.to}`).join('\n')}`);
     },
-    async delete_files({ paths }) { const l = [paths].flat().filter(p => typeof p === 'string'); if (!l.length) return 'Say what to delete.'; if (!safe(l)) return REFUSED; return `Deleted ${(await ask('delete', { paths: l })).deleted} files.`; },
-    async send_files({ folder, format }) { return send(folder, format); },
+    async delete_files({ paths }) { const l = [paths].flat().filter(p => typeof p === 'string' && (!root || p.replace(/[./]/g, ''))).map(inside); if (!l.length) return 'Say what to delete.'; if (!safe(l)) return REFUSED; return `Deleted ${(await ask('delete', { paths: l })).deleted} files.`; },
+    async send_files({ folder, format }) { return send(inside(folder), format); },
   };
   return {
     tools: [...(web ? [DOWNLOAD] : []), ...REST, ...(io.look ? [LOOK] : [])],
@@ -113,7 +120,7 @@ export function use({ job, msg, state, io, gate, web, step }) {
     async keep(path, url) {
       const m = /^data:image\/([\w.+-]+);base64,(.+)$/s.exec(url || ''); if (!m) return '';
       const ext = m[1].replace('jpeg', 'jpg').replace(/\W.*/, ''), raw = atob(m[2]), bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-      const r = await io.files('put', { path: path.replace(/\.\w{2,5}$/, '') + '.' + ext, bytes }); if (r.error) return '';
+      path = inside(path); const r = await io.files('put', { path: path.replace(/\.\w{2,5}$/, '') + '.' + ext, bytes }); if (r.error) return '';
       state.files = true; if (!state.guarded) made(r.path); step({ k: 'file', path: r.path, n: r.size }, 'Saving the picture'); return `The picture is saved as ${r.path}. Use exactly this name in the page.`;
     },
     // Models without tools cannot ask for a download, so a clear request is carried out before they answer.

@@ -109,7 +109,7 @@ async function node(args, ctx) {
     for (const t of suite.list) {
       const head = names(t.up).join(' > '); if (head !== last) { if (head) out.add(`▶ ${head}\n`); last = head; } const tab = head ? '  ' : ''; if (t.skip) { suite.skip++; out.add(`${tab}﹣ ${t.name} # SKIP\n`); continue; }
       const t1 = performance.now(); try { for (let g = t.up, l = []; ; g = g.up) { l.unshift(g); if (!g) { for (const x of l) if (!begun.has(x)) { begun.add(x); for (const f of (x || suite).before || []) await f(); } break; } } for (const f of chain(t.up, 'beforeEach')) await f(); const sub = []; await t.f({ name: t.name, test: async (n, f) => { sub.push(n); await f({}); }, diagnostic: m => out.add(`ℹ ${m}\n`), skip() {}, mock: testing2.mock, after() {} }); for (const f of chain(t.up, 'afterEach')) await f(); suite.pass++; out.add(`${tab}✔ ${t.name} (${(performance.now() - t1).toFixed(1)}ms)\n`); }
-      catch (e) { if (e instanceof Quit) throw e; suite.bad++; out.add(`${tab}✖ ${t.name}\n${String(e?.stack || e).split('\n').slice(0, 6).map(l => tab + '    ' + l).join('\n')}\n`); }
+      catch (e) { if (e instanceof Quit) throw e; suite.bad++; out.add(`${tab}✖ ${t.name}\n${String(e?.stack || e).split('\n').filter(l => !/blob:/.test(l)).slice(0, 14).map(l => tab + '    ' + l).join('\n')}\n`); }
     }
     for (const f of suite.after || []) await f(); out.add(`ℹ tests ${suite.list.length}\nℹ pass ${suite.pass}\nℹ fail ${suite.bad}\nℹ skipped ${suite.skip}\n`); if (suite.bad) proc.exitCode = 1;
   }

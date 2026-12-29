@@ -227,4 +227,55 @@ Say what "finished" looks like in a sentence that can be checked. Then list the 
 - Do the work, do not only describe it. Check each result before going on.
 - If the plan turns out wrong, say so and change it.
 End with what is done, what is not, and the next step.`),
+s('premium-site', 'Premium website', 'A website that should look expensive and made for one brand, above all in a coding session', `
+Work in this order, and finish each part before the next.
+1. Brief, in your head: who comes here, the one thing they should do, and three words for the feeling. Pick one real object or place from the subject, and take the colours, shapes and words from it.
+2. System first. In css/base.css set variables for 5 colours, 2 fonts, a type scale (for example 15, 18, 24, 40 and a very large display size with clamp), a space scale (8, 16, 24, 48, 96, 160) and one easing curve. Everything else uses only these.
+3. First screen: one sentence that only this brand could say, set large. One strong picture or drawn scene that is part of the layout, cropped or bleeding off the edge. One clear button. Nothing that floats around without a reason.
+4. Rhythm: write down the shape of every section before you code it, and let no two neighbours be the same. Such as: full-width picture, narrow text column, uneven two columns, a horizontal strip, a numbered list with large figures, a quote on a dark ground.
+5. Detail that people feel: hanging punctuation, figures in one width in tables, underlines with some distance, a hover state that says something, a focus ring that fits the brand, a proper footer, a favicon as inline SVG, a title and description for sharing.
+6. Motion: at most three kinds. One entrance for the first screen, one gentle reveal on scroll, one answer to touch. 200 to 600 ms, only transform and opacity. All of it off with prefers-reduced-motion. The page must be complete if the script does not run.
+7. Pictures: make them with generate_picture into images/, if you have it, with one shared style in every description. Give width, height and alt text. Below the first screen use loading="lazy".
+8. Look at it on a phone and on a computer. Ask of each section: would a designer sign this? Take out one thing that is only decoration. Then fix sizes, line breaks of headings, contrast and gaps.`),
+s('languages', 'Programming languages here', 'Writing or running a program in Python, PHP, Ruby, Go, C, C++, Lua, SQL, TypeScript, Java, Rust or another language', `
+What the workspace of the coding agent runs, and how:
+- JavaScript, TypeScript: node main.ts. Tests: node --test finds files such as total.test.js. Use import from 'node:test' and 'node:assert/strict'. Types are taken out but not checked, so read them again yourself. tsc --outDir dist makes plain JavaScript.
+- Python: python3 main.py, pytest -q. NumPy, pandas, Matplotlib, SciPy, scikit-learn, SymPy, Pillow, openpyxl, python-docx and python-pptx are there. Save charts with savefig. No threads and no web servers.
+- PHP: php index.php. Fill $_GET and $_POST in a small test file, and check the page that is printed. No PDO drivers: keep the database code in one class behind an interface, and test the rest with an in-memory version.
+- Ruby: ruby app.rb. Minitest works.
+- Go: go run ., go test ./... with go.mod. An interpreter runs it: only the standard library, and an unused variable is not reported, so check that yourself.
+- C and C++: gcc -Wall -O2 main.c -o main && ./main < input.txt. g++ uses C++20. No exceptions, threads or sockets.
+- Lua: lua main.lua. SQL: sqlite3 app.db < schema.sql, then sqlite3 -box app.db "SELECT ...".
+- Bash with grep, sed, awk, jq and the usual tools.
+Rust, Java, Kotlin, Swift, C#, Dart, R and others cannot run here. Write the full project with its usual layout and build file (Cargo.toml, pom.xml, build.gradle.kts, .csproj, pubspec.yaml), unit tests and a README with the exact commands. Test hard logic by writing the same algorithm in Python and comparing results. Then say clearly that the project itself has not been compiled.`),
+s('testing', 'Testing code', 'Writing tests, or making sure that a program works', `
+Test behaviour that would hurt if it broke: money, dates, input from people, permissions, saving and loading.
+1. For each function that decides something: one usual case, the edges (empty, one, very many, zero, negative, wrong type, letters with accents), and one failure.
+2. Write what should come out before you run it. If a test fails, find out which side is wrong. Never change the expected value only to make it pass.
+3. Keep logic apart from files, network and screen, so that it can be tested without them.
+4. When you repair a bug, first write a test that fails because of it.
+5. Run everything once more at the end. Tell the user how many tests pass and what is not covered.`),
+s('full-stack', 'Full project with server and database', 'An app with a backend, an API, accounts, a database, React, Next.js, Express, Django, Laravel or similar', `
+Servers and packages do not run in the workspace, so plan for that.
+1. Agree on the smallest version that is useful. Name the data (tables, fields, relations) and the few actions people take.
+2. Layout: a folder for the web side, one for the server, one for the database (schema.sql and migrations), .env.example, README with exact start commands, and pinned versions in the package file.
+3. Run what can run: load schema.sql into sqlite3 with sample rows and try every query. Keep rules such as prices and permissions in plain modules, and test them with node --test or pytest.
+4. Server: check every input, one place for errors, passwords only hashed with a slow method such as argon2 or bcrypt, queries with parameters, permissions checked on the server for each request, a limit on login attempts, no secrets in code.
+5. For something to look at now, let the web side work with sample data when there is no server, and show it in the preview.
+6. End with what was run here, what was not, and how to put it online, for example Cloudflare, Netlify or Vercel for web pages.`),
+s('games', 'Browser games', 'Making a game that is played in the browser', `
+1. One sentence for the rule, and one for why it is fun. Build the core loop first with plain shapes, and add looks later.
+2. Loop: requestAnimationFrame, with movement by elapsed time, capped at 50 ms. Keep the state in one object, and keep update and draw apart.
+3. Input: keyboard, mouse and touch from the start. Large touch areas, touch-action: none on the play field, no scrolling while playing. Pause when the page is hidden.
+4. Canvas: scale by devicePixelRatio, and fit the window on every resize. Collisions on simple shapes, a little smaller than the picture, so that it feels fair.
+5. Feel: quick answer to every input, small shakes, particles and sounds made with WebAudio after the first tap, with a mute button. Difficulty that rises slowly.
+6. Screens for start, pause and end, with the score and best score (localStorage inside try and catch). One tap plays again.
+7. Test the rules without the screen in node: scoring, winning, collisions.`),
+s('refactor', 'Changing an existing project', 'Working in code that someone else wrote, or a big change to a project', `
+1. Read before writing: the README, the package file, the folder list, then the files on the path of the change. Search for where a function is used before you change it.
+2. Follow the habits of the project: names, layout, style, libraries. Do not reformat or rewrite what the task does not touch.
+3. Make the smallest change that solves the cause. Work in steps that keep the project working.
+4. Run its tests before and after. If there are none, write a few around the part that you change.
+5. Remove code that nothing uses any more, and only that. Update the README when a command or setting changed.
+6. Tell the user which files changed and why, and anything odd that you noticed but left alone.`),
 ];

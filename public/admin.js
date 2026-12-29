@@ -32,6 +32,7 @@ export function adminPage(x) {
     },
     models() {
       return `<p>Users never see a model name. They get this model for every message.</p><ul class="rows"><li><span><b>${esc(A.main.name)}</b><small>${A.main.p === 'auto' ? 'Olad picks the best model for each message, and another when one fails' : esc(SERVICES[A.main.p]?.name || A.main.p)}</small></span><button class="line" id="mPick">Change</button></li></ul>
+        <ul class="rows"><li><span><b>Coding agent: ${esc(A.coder?.name || 'the same model')}</b><small>A stronger model writes better code and long projects. ${A.coder ? esc(SERVICES[A.coder.p]?.name || 'Olad picks the best model') : 'Free models often stop in the middle of big jobs'}</small></span>${A.coder ? '<button class="line" id="cSame">Use the same</button>' : ''}<button class="line" id="cPick">Change</button></li></ul>
         ${sw('paid', A.paid, 'Let Automatic use paid models', 'Better answers, above all for websites and code. It spends the credit of the keys for all users.')}
         ${sw('search', A.search, 'Web search for users', 'Uses your OpenRouter credit, about $0.01 for each search. Opening websites is always free.')}
         ${sw('paint', A.paint, 'Pictures from Pollinations for users', 'Uses your Pollinations balance. When this is off, users get Cloudflare’s free picture model.')}
@@ -39,6 +40,7 @@ export function adminPage(x) {
     },
     train() {
       return `<p>Olad follows this in every chat, with every user. Only you can see it. Changes work from the next message on.</p><label for="aText">Overall instructions</label><textarea id="aText" rows="14" maxlength="40000" placeholder="For example: who Olad is, how it speaks, what it knows about your business, and what it should always or never do.">${esc(A.instructions)}</textarea><p class="hint"><span id="aSaved" role="status"></span></p>
+        <label for="aCode">For the coding agent only</label><textarea id="aCode" rows="8" maxlength="20000" placeholder="For example: the design style you like, the languages to prefer, and how to name things.">${esc(A.codeText || '')}</textarea><p class="hint">Olad already has a coding guide of its own. This comes on top of it, and only in coding sessions.</p>
         <p class="hint">This trains how Olad behaves. It does not change the AI model itself. Users can add their own instructions on top, for their own chats.</p><button class="line" data-go="skills">Skills: know-how for special tasks</button>`;
     },
     skills() {
@@ -52,10 +54,10 @@ export function adminPage(x) {
     },
   };
   function draw() { if (timer) return; $('admBody').innerHTML = VIEW[tab](); if (tab === 'keys') link(); }
-  function flush() { if (!timer) return; clearTimeout(timer); timer = 0; const v = $('aText')?.value; if (v !== undefined && v !== A.instructions) return api('admin/set', { instructions: v }).then(r => { A = r; if ($('aSaved')) $('aSaved').textContent = 'Saved for all users.'; }, e => toast(e?.error || 'The instructions could not be saved. Try again.')); }
+  function flush() { if (!timer) return; clearTimeout(timer); timer = 0; const v = $('aText')?.value, c = $('aCode')?.value; if (v !== undefined && (v !== A.instructions || c !== A.codeText)) return api('admin/set', { instructions: v, codeText: c }).then(r => { A = r; if ($('aSaved')) $('aSaved').textContent = 'Saved for all users.'; }, e => toast(e?.error || 'The instructions could not be saved. Try again.')); }
   $('adm').addEventListener('close', flush);
   $('admBody').addEventListener('input', e => {
-    if (e.target.id === 'aText') { $('aSaved').textContent = ''; clearTimeout(timer); timer = setTimeout(flush, 900); }
+    if (e.target.id === 'aText' || e.target.id === 'aCode') { $('aSaved').textContent = ''; clearTimeout(timer); timer = setTimeout(flush, 900); }
     if (e.target.id === 'kText') { const p = KEYED.find(p => SERVICES[p].like?.test(e.target.value.trim())); if (p) { $('kSvc').value = p; link(); } }
   });
   $('admBody').addEventListener('change', e => {
@@ -65,7 +67,7 @@ export function adminPage(x) {
   $('admBody').addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.go) { flush(); tab = d.go; tabs(); draw(); $('adm').scrollTop = 0; }
-    else if (d.see) x.openModels('', d.see, true); else if (b.id === 'mPick') x.openModels('', '', true);
+    else if (d.see) x.openModels('', d.see, true); else if (b.id === 'mPick') x.openModels('', '', true); else if (b.id === 'cPick') x.openModels('', '', 'coder'); else if (b.id === 'cSame') set({ coder: null });
     else if (d.drop) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; setTimeout(() => { if (b.isConnected) draw(); }, 3000); } else if (await run('unkey', { p: d.drop, i: +d.i })) toast('The key is removed.'); }
     else if (b.id === 'kMove') {
       b.disabled = true; let n = 0;

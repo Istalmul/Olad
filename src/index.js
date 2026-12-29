@@ -178,13 +178,13 @@ export class Accounts extends DurableObject {
     return s && { user: s.user, key: createHash('sha256').update('files').update(s.dek).digest() };
   }
   // The same for replies that are written on the server. Each reply has an object of its own.
-  // A message can need several runs ("more"), and counts once.
+  // A message can need several runs ("more"), and counts once. The coding agent needs one for each command it runs.
   runKey(token, claimed, fresh, more) {
     const s = this.session(token, claimed);
     if (!s) return { error: 'session' };
     if (fresh && !this.allow('run ' + s.user, 600, 60 * MIN)) return { error: 'many' };
     if (fresh) {
-      const max = this.shared.get('daily'), left = (Math.floor(Date.now() / DAY) + 1) * DAY - Date.now(), all = this.allow('runs ' + s.user, max * 5, left), ok = more || this.allow('day ' + s.user, max, left);
+      const max = this.shared.get('daily'), left = (Math.floor(Date.now() / DAY) + 1) * DAY - Date.now(), all = this.allow('runs ' + s.user, max * 15, left), ok = more || this.allow('day ' + s.user, max, left);
       if (!(all && ok) && !this.admin(s.user)) return { error: 'daily' };
     }
     return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) };
@@ -415,7 +415,7 @@ export default {
       const x = await req.json().catch(() => null); if (!x || typeof x !== 'object') return fail('request');
       const r = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('tasks ' + s.user)).schedule(planned, x, { ...s, site: url.hostname }); return r.error ? fail(r.error) : json(r);
     }
-    const op = path.match(/^\/api\/drive\/(tops|list|info|read|write|put|move|delete|crawl|wait|stop|see|unpack)$/)?.[1];
+    const op = path.match(/^\/api\/drive\/(tops|list|info|read|write|put|move|delete|crawl|wait|stop|see|unpack|dump|save)$/)?.[1];
     if (op) {
       if (+(req.headers.get('Content-Length') || 0) > MAX_DRIVE) return fail('heavy');
       const s = token && await db.driveKey(token, url.searchParams.get('user')); if (!s) return fail('session');

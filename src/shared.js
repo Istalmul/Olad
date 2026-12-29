@@ -5,7 +5,7 @@ import { plain } from '../public/pick.js';
 
 // The page sends this word in place of a key when the owner's key should be used.
 export const SHARE = 'olad-shared';
-const START = { instructions: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' } };
+const START = { instructions: '', coder: null, codeText: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' } };
 const FREE = /^[^:]+:free$|^openrouter\/free$/, CHEAP = /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/;
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 
@@ -26,22 +26,25 @@ export class Shared {
 
   // What every page may know. No names of models apart from the one to ask, and no keys.
   setup(admin) {
-    const keys = this.get('keys'), main = this.get('main'), paid = this.get('paid'), paint = this.get('paint');
-    const has = Object.keys(keys).filter(p => keys[p].length && (admin || p === 'openrouter' || p === main.p || (p === 'pollinations' ? paint : paid)));
-    return { admin, has, main, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, ...(admin ? { fresh: !this.has('instructions') } : {}) };
+    const keys = this.get('keys'), main = this.get('main'), coder = this.get('coder'), paid = this.get('paid'), paint = this.get('paint');
+    const has = Object.keys(keys).filter(p => keys[p].length && (admin || p === 'openrouter' || p === main.p || p === coder?.p || (p === 'pollinations' ? paint : paid)));
+    return { admin, has, main, coder, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, ...(admin ? { fresh: !this.has('instructions') } : {}) };
   }
   // What the server needs to write a reply.
-  forRun(admin) { return { admin, instructions: this.get('instructions'), keys: this.get('keys'), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text }) => ({ id, name, when, text })) }; }
+  forRun(admin) { return { admin, instructions: this.get('instructions'), codeText: this.get('codeText'), keys: this.get('keys'), main: this.get('main'), coder: this.get('coder'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text }) => ({ id, name, when, text })) }; }
   // The same for the admin page, where keys show only their last letters.
   show() {
     const g = this.get('google');
-    return { instructions: this.get('instructions'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), google: { id: g.id, secret: !!g.secret } };
+    return { instructions: this.get('instructions'), codeText: this.get('codeText'), coder: this.get('coder'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), google: { id: g.id, secret: !!g.secret } };
   }
   set(x) {
     if (str(x.instructions, 40000) && !(x.first && this.has('instructions'))) this.put('instructions', x.instructions);
+    if (str(x.codeText, 20000)) this.put('codeText', x.codeText);
     for (const k of ['paid', 'search', 'paint']) if (typeof x[k] === 'boolean') this.put(k, x[k]);
     if (Number.isInteger(x.daily) && x.daily > 0 && x.daily <= 10000) this.put('daily', x.daily);
-    if (x.main && str(x.main.p, 20) && str(x.main.id, 200) && str(x.main.name, 200)) { const { p, id, name, sees, makes, tools, quick } = x.main; this.put('main', { p, id, name, ...(sees ? { sees, makes, tools, quick } : {}) }); }
+    // coder: another model for the coding agent, or null for the same one.
+    if (x.coder === null) this.put('coder', null);
+    for (const k of ['main', 'coder']) if (x[k] && str(x[k].p, 20) && str(x[k].id, 200) && str(x[k].name, 200)) { const { p, id, name, sees, makes, tools, quick } = x[k]; this.put(k, { p, id, name, ...(sees ? { sees, makes, tools, quick } : {}) }); }
     if (x.google && str(x.google.id, 300)) this.put('google', { id: x.google.id.trim(), secret: str(x.google.secret, 300) && x.google.secret ? x.google.secret.trim() : x.google.id ? this.get('google').secret : '' });
     if (x.skill && str(x.skill.id, 40) && /^[\w-]+$/.test(x.skill.id)) {
       const { id, name, when, text, on, gone } = x.skill, own = this.get('skills').filter(s => s.id !== id), off = this.get('off').filter(i => i !== id);
@@ -64,7 +67,7 @@ export function may(cfg, picks, p, what, body) {
   if (what !== 'chat') return !!cfg.paint && p === 'pollinations';
   const id = body?.model; if (typeof id !== 'string' || body.models) return false;
   if (body.plugins) return p === 'openrouter' && !!cfg.search && CHEAP.test(id) && body.max_tokens <= 64;
-  if ((cfg.main.p === p && cfg.main.id === id) || (p === 'openrouter' && FREE.test(id))) return true;
+  if ([cfg.main, cfg.coder].some(m => m?.p === p && m.id === id) || (p === 'openrouter' && FREE.test(id))) return true;
   const paid = Object.values(picks?.paid || {}).flat();
   return !!cfg.paid && (p === 'openrouter' ? paid.some(m => m.id === id) : paid.some(m => plain(m.id) === plain(id)));
 }

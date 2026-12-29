@@ -171,6 +171,17 @@ async function paint(p, { model, prompt, refs = [], shape, quiet }, io) {
   if (!quiet) all.forEach(u => io.picture(u)); return Object.assign(all.map(() => prompt.slice(0, 600)), { model, all });
 }
 
+// A coding session can write and read hundreds of thousands of letters. What lies far back is shortened, so that it still
+// fits into the model: files can be read again, and old output is no longer needed.
+const FULL = 24e4;
+function shorten(l, from) {
+  const long = () => l.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : 0) + (m.tool_calls || []).reduce((n, c) => n + c.function.arguments.length, 0), 0); if (long() < FULL) return;
+  for (let i = from; i < l.length - 8 && long() > FULL * 0.6; i++) {
+    const m = l[i]; if (m.role === 'tool' && m.content.length > 700) m.content = m.content.slice(0, 500) + '\n… (shortened. Do it again if you need the rest.)';
+    if (m.tool_calls) m.tool_calls = m.tool_calls.map(c => { if (c.function.arguments.length < 900) return c; let x; try { x = JSON.parse(c.function.arguments); } catch { return c; } for (const k of ['content', 'command']) if (typeof x[k] === 'string' && x[k].length > 400) x[k] = '(shortened: read the file to see it)'; if (Array.isArray(x.edits)) x.edits = [{ find: '(shortened)', replace: '(shortened)' }]; return { ...c, function: { ...c.function, arguments: JSON.stringify(x) } }; });
+  }
+}
+
 const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
 const NEEDS_WEB = /\b(search|google|look ?up|browse|online|internet|latest|news|today|tonight|yesterday|current(ly)?|right now|this (week|month|year)|price of|who won|score)\b/i;
 export const SPENT = 'The limit for this reply is reached. Answer now with what you have.';
@@ -189,6 +200,7 @@ export const SPENT = 'The limit for this reply is reached. Answer now with what 
      image                      for a model that only makes pictures: { model, prompt, refs, shape }
      drive, folders, got        may use the user's files and folders (disk.js), those in this chat, and which of them were downloaded
      work, project, helper      a bigger task, a chat in a project, and one that another chat started (plan.js)
+     code                       a coding session: { folder }, the workspace. It may take many rounds
      quiet                      the user is not told about services and models
      guarded                    the last message holds a stranger's words, such as the answer of a connected app
      painter                    makes pictures when the model asks for them: { p, model, edit, refs: [{ name, url }], asked }
@@ -207,7 +219,7 @@ export async function talk(job, msg, io) {
   // The model at work, and those that can take over.
   let { p } = job, next = state.next || job.next || [];
   const use = m => { p = m.p; body.model = m.model; if (m.quick) body.reasoning = { effort: 'low' }; else delete body.reasoning; }; use(state.use || job);
-  let able = job.able;
+  let able = job.able, sent = 0, there = '';
   if (job.draws) body.modalities = ['image', 'text'];
   const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
   const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
@@ -284,7 +296,7 @@ export async function talk(job, msg, io) {
   async function ask(from) {
     const base = body.messages; let fails = 0, cuts = 0;
     for (;;) {
-      const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
+      sent++; const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
       body.messages = said ? [...base, { role: 'assistant', content: said }, { role: 'user', content: CONTINUE }] : base;
       try {
         const got = await listen(p, body, msg, io, state, next.length ? 30e3 : free ? 60e3 : 240e3, free ? 60e3 : 240e3);
@@ -310,13 +322,17 @@ export async function talk(job, msg, io) {
       }
     }
   }
-  const most = box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
+  const most = job.code ? disk.CODING : box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
   if (job.on && !able) await ahead();
+  if (job.code && box) { const r = await io.files('list', { folder: job.code.folder, max: 300 }), l = r.list || []; there = l.length ? `The workspace now has ${r.files} files${r.files > l.length ? ', the first are' : ''}:\n${l.map(f => f.path.slice(job.code.folder.length + 1) + ' ' + f.size).join('\n')}` : 'The workspace is still empty.'; }
   for (; ; state.round++) {
+    // One run on the server may only make so many requests, so a long job goes on in a new one. The page starts it.
+    if (job.code && sent > 28 && !over()) return { calls: [], messages: messages.slice(job.base), after: [], state };
+    if (job.code) shorten(messages, job.base);
     if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
-    const system = sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0];
+    const system = [sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0], there].filter(Boolean).join('\n\n');
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
-    io.note(!w.steps.length ? '' : /^(file|look)$/.test(w.steps.at(-1).k) ? 'Working on the files' : w.steps.at(-1).k === 'app' ? 'Thinking' : 'Thinking about what was found');
+    io.note(!w.steps.length ? '' : /^(file|look|cmd)$/.test(w.steps.at(-1).k) ? job.code ? 'Working on it' : 'Working on the files' : w.steps.at(-1).k === 'app' ? 'Thinking' : 'Thinking about what was found');
     let got; const from = msg.content.length;
     try { got = await ask(from); }
     catch (e) {
