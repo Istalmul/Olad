@@ -7,6 +7,8 @@ A chatbot, coding agent and AI agent that you run on your own Cloudflare account
 - `src/drive.js` keeps the user's files and folders, `src/crawl.js` downloads websites into them, `src/links.js` changes the addresses inside pages and styles, and `src/pack.js` makes .zip and .tar archives. `public/disk.js` gives all of that to the model as tools.
 - `src/shared.js` keeps the admin's settings and shared keys, `src/skills.js` the built-in skills, `src/connect.js` works in the user's other apps, `src/ical.js` reads calendars and `src/bridge.js` talks to Blender.
 - `src/tasks.js` runs scheduled tasks, `public/tasks.js` is their page, and `public/when.js` works out their times.
+- `src/push.js` sends notifications (Web Push, locked for each device), `public/notify.js` is the switch, and `public/sw.js` shows them.
+- `src/getskill.js` reads skills from a GitHub link, and `public/skills.js` is where users add them.
 - `public/admin.js` is the admin page, `public/projects.js` the projects, `public/links.js` the connections, and `public/plan.js` the tools for steps, choices, notes and helper chats. `public/olad-blender.py` is the Blender add-on.
 - `public/device.js` is full access to the user's phone or computer.
 - `public/vendor` and `public/fonts` hold copies of open source libraries and fonts, listed in `public/vendor/LICENSES.txt`.
@@ -41,6 +43,9 @@ Users see no model names, keys or overall instructions. They have their own inst
   - The answers are locked: only the user's login opens them.
   - A run counts as one message. Tasks pause when the user has not opened Olad for 14 days. Tools that need the page, such as Python and drawing, finish when Olad is opened. Tasks use the admin's keys and Cloudflare's models, not a user's own keys.
 - **Connections:** GitHub (repositories, files, branches, pull requests, issues), calendars by their secret iCal address, Blender on the user's computer, and apps with a remote MCP server, such as Notion or Linear. Olad asks before it changes something in an app, unless the user chose "Always". That choice does not count once words from a website or an app are in the conversation. Tokens are in the user's encrypted account.
+  - **GitHub by signing in:** the owner taps "Set up GitHub" once, under Admin, Connections. That makes a GitHub App with everything filled in. From then on users tap Connect, sign in, and choose the repositories. Without it, users can paste a token. A chat can offer the button too, and goes on by itself after connecting. Scheduled tasks can use GitHub only with a token, because a sign-in has to be renewed by the user's browser.
+- **Skills from GitHub:** paste a link to a repository or a folder with a `SKILL.md`, in Settings for yourself or in Admin for everyone, or ask for it in a chat. The text can be read before it is added. A skill is at most 60 KB with its files.
+- **Notifications:** a switch in Settings, Account, and on the Scheduled page. They say that a reply or a scheduled task is ready, with the title of the chat, and never the answer itself. Nothing is shown while Olad is open on that device. On an iPhone, Olad has to be on the Home Screen.
   - Google's own services need an OAuth client that the admin makes in Google Cloud and adds under Connections.
   - Blender: `public/olad-blender.py` asks Olad for work every few seconds while it is connected, and asks the user before each script. It works from Blender 4.2.
 

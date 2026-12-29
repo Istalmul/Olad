@@ -67,6 +67,10 @@ export async function login({ url, name, scope, client }, back, google, self) {
     if (!google.id) throw 'The owner of this Olad has not set up Google yet.';
     return { go: ask(GOOGLE.auth, { response_type: 'code', client_id: google.id, redirect_uri: back, scope, state, access_type: 'offline', prompt: 'consent', ...pkce }), pending: { url, name, state, verifier, back, app: 'google' } };
   }
+  if (url === 'github') {
+    if (!google.github) throw 'The owner of this Olad has not set up GitHub yet. You can use a token instead.';
+    return { go: ask('https://github.com/login/oauth/authorize', { client_id: google.github.id, redirect_uri: back, state, prompt: 'select_account', ...pkce }), pending: { url, name, state, verifier, back, app: 'github' } };
+  }
   let why = ''; try { await begin({ url, name }, self); return { open: true }; } catch (e) { if (!e?.login) throw e; why = e.why; }
   const hint = /resource_metadata="?([^",\s]+)/.exec(why)?.[1], res = await meta([...(hint ? [hint] : []), ...wellKnown(url, 'oauth-protected-resource')], self), base = res?.authorization_servers?.[0] || new URL(url).origin;
   const srv = await meta([...wellKnown(base, 'oauth-authorization-server'), ...wellKnown(base, 'openid-configuration')], self);
@@ -87,14 +91,22 @@ async function tokens(at, x, self) {
   if (!r.ok || typeof j?.access_token !== 'string') throw { login: true, text: 'The login did not work' + (j?.error_description ? `: ${String(j.error_description).slice(0, 200)}` : '. Connect it again.') };
   return { token: j.access_token, refresh: j.refresh_token || x.refresh_token || '', until: j.expires_in ? Date.now() + j.expires_in * 1000 : 0 };
 }
-const appOf = (x, google) => x.app === 'google' ? { at: GOOGLE.token, client_id: google.id, client_secret: google.secret } : { at: x.token_url || x.token, client_id: x.client_id, client_secret: x.client_secret };
+const appOf = (x, google) => x.app === 'github' ? { at: 'https://github.com/login/oauth/access_token', client_id: google.github?.id, client_secret: google.github?.secret } : x.app === 'google' ? { at: GOOGLE.token, client_id: google.id, client_secret: google.secret } : { at: x.token_url || x.token, client_id: x.client_id, client_secret: x.client_secret };
 export async function finish(p, code, google, self) {
   const { at, ...app } = appOf(p, google), t = await tokens(at, { grant_type: 'authorization_code', code, redirect_uri: p.back, code_verifier: p.verifier, resource: p.resource, ...app }, self);
+  if (p.app === 'github') { // the user signs in first, and picks the repositories the first time
+    const l = { k: 'github', name: 'GitHub', app: 'github', slug: google.github.slug, ...t }; return { ...l, installed: (await ghj(l, '/user/installations')).total_count > 0 };
+  }
   return { k: 'mcp', url: p.url, name: p.name, ...t, ...(p.app ? { app: p.app } : { token_url: p.token, client_id: p.client_id, client_secret: p.client_secret, resource: p.resource }) };
 }
 export async function renew(link, google, self) { const { at, ...app } = appOf(link, google); return tokens(at, { grant_type: 'refresh_token', refresh_token: link.refresh, resource: link.resource, ...app }, self); }
 
 /* ---- GitHub ---- */
+// Trades the code of a new GitHub app for its name and keys.
+export async function newApp(code) {
+  const r = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, { method: 'POST', signal: AbortSignal.timeout(TIME), headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Olad' } }), j = await r.json().catch(() => null);
+  return r.ok && j?.client_id && j.client_secret && j.slug ? { id: j.client_id, secret: j.client_secret, slug: j.slug } : null;
+}
 const REPO = /^[\w.-]{1,100}\/[\w.-]{1,100}$/, repo = text('owner/name');
 const GITHUB = [
   tool('github_repos', 'List the user’s GitHub repositories, newest changes first.', { search: text('Only names with this in it') }),

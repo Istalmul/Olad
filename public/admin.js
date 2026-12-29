@@ -42,11 +42,12 @@ export function adminPage(x) {
         <p class="hint">This trains how Olad behaves. It does not change the AI model itself. Users can add their own instructions on top, for their own chats.</p><button class="line" data-go="skills">Skills: know-how for special tasks</button>`;
     },
     skills() {
-      if (skill) return `<button class="back" id="sBack">${ICON.go}<span>Skills</span></button><form id="sForm"><label for="sName">Name</label><input id="sName" maxlength="80" value="${esc(skill.name)}"><label for="sWhen">When should Olad use it?</label><input id="sWhen" maxlength="400" value="${esc(skill.when)}" placeholder="For example: Writing invoices for my shop"><label for="sText">What should it know or do?</label><textarea id="sText" rows="14" maxlength="20000">${esc(skill.text)}</textarea><div class="btns"><button class="solid">Save skill</button>${skill.own ? `<button type="button" class="line" id="sGone">${skill.built ? 'Back to the original' : 'Delete skill'}</button>` : ''}</div></form>`;
-      return `<p>Olad opens a skill by itself when a task needs it. Turn them off, change them, or write your own.</p><button class="line" id="sNew">New skill</button><ul class="rows">${A.skills.map(s => `<li><button data-skill="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.when)}${s.own ? s.built ? ' · changed by you' : ' · yours' : ''}</small></button><label class="switch"><input type="checkbox" role="switch" data-on="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.on ? 'checked' : ''}></label></li>`).join('')}</ul>`;
+      if (skill) return `<button class="back" id="sBack">${ICON.go}<span>Skills</span></button><form id="sForm"><label for="sName">Name</label><input id="sName" maxlength="80" value="${esc(skill.name)}"><label for="sWhen">When should Olad use it?</label><input id="sWhen" maxlength="400" value="${esc(skill.when)}" placeholder="For example: Writing invoices for my shop"><label for="sText">What should it know or do?</label><textarea id="sText" rows="14" maxlength="60000">${esc(skill.text)}</textarea><div class="btns"><button class="solid">Save skill</button>${skill.own ? `<button type="button" class="line" id="sGone">${skill.built ? 'Back to the original' : 'Delete skill'}</button>` : ''}</div></form>`;
+      return `<p>Olad opens a skill by itself when a task needs it. Turn them off, change them, or write your own.</p><button class="line" id="sNew">Write a skill</button>${x.skills.box(true)}<h3>All skills</h3><ul class="rows">${A.skills.map(s => `<li><button data-skill="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.when)}${s.own ? s.built ? ' · changed by you' : ' · yours' : ''}</small></button><label class="switch"><input type="checkbox" role="switch" data-on="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.on ? 'checked' : ''}></label></li>`).join('')}</ul>`;
     },
     apps() {
-      return `<p>GitHub, calendars, Blender and most other apps need nothing here. Each user connects their own in Settings, under Connections.</p><h3>Gmail, Google Calendar and Google Drive</h3><p>Google wants every AI app to be registered by its owner. It is free. Until then, users can still read a calendar with its secret address.</p>
+      return `<p>Calendars, Blender and most other apps need nothing here. Each user connects their own in Settings, under Connections.</p><h3>GitHub</h3>
+        ${A.github ? `<p>GitHub is set up. Users tap Connect, sign in, and choose the repositories Olad may use. <a href="https://github.com/apps/${esc(A.github)}" target="_blank" rel="noopener">See the app</a></p><button class="bad" id="ghGone">Remove</button>` : '<p>Do this once, and every user can connect GitHub by signing in. GitHub opens with everything filled in. Tap <b>Create GitHub App</b> there, and you come back here.</p><button class="solid" id="ghMake">Set up GitHub</button>'}<h3>Gmail, Google Calendar and Google Drive</h3><p>Google wants every AI app to be registered by its owner. It is free. Until then, users can still read a calendar with its secret address.</p>
         <ol><li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud credentials</a> and make a project.</li><li>Turn on the <a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener">APIs</a> for Gmail, Calendar and Drive, with their MCP servers.</li><li>Create credentials, OAuth client ID, Web application.</li><li>As redirect address add <code>${esc(location.origin)}/</code></li><li>Paste the client ID and the secret here.</li></ol>
         <form id="gForm"><label for="gId">Client ID</label><input id="gId" autocomplete="off" spellcheck="false" value="${esc(A.google.id)}"><label for="gSecret">Client secret</label><input id="gSecret" type="password" autocomplete="off" placeholder="${A.google.secret ? 'Saved. Leave empty to keep it.' : ''}"><button class="solid">Save</button></form><p class="hint">While Google has not checked your app, only people that you add there as test users can connect.</p>`;
     },
@@ -72,6 +73,12 @@ export function adminPage(x) {
       for (const p of KEYED) for (const k of [...ownKeys(p)]) { try { A = await api('admin/key', { p, key: k }); } catch (x) { if (!A.keys[p]?.includes(k.slice(-4))) { toast(x?.error || 'A key could not be moved.'); continue; } } setKeys(p, ownKeys(p).filter(o => o !== k)); n++; }
       got(A); toast(`Moved ${count(n, 'key', 'keys')}. They answer all users now.`);
     }
+    else if (b.id === 'ghGone') { if (b.classList.contains('armed')) set({ github: null }, 'Removed. Users who connected this way have to connect again.'); else { b.classList.add('armed'); b.textContent = 'Tap again to remove it'; } }
+    else if (b.id === 'ghMake') {
+      const state = crypto.randomUUID(), o = location.origin, f = document.createElement('form'); try { localStorage.setItem('olad.ghapp', state); } catch { return toast('This browser does not let Olad remember this step. Turn off private browsing and try again.'); }
+      const app = { name: 'Olad ' + Math.random().toString(36).slice(2, 7), url: o, description: 'Lets Olad work with the repositories you choose.', redirect_url: o + '/admin', callback_urls: [o + '/'], setup_url: o + '/', setup_on_update: true, public: true, default_permissions: { contents: 'write', pull_requests: 'write', issues: 'write', administration: 'write', workflows: 'write', metadata: 'read' }, default_events: [] };
+      f.method = 'post'; f.action = 'https://github.com/settings/apps/new?state=' + state; f.innerHTML = '<input type="hidden" name="manifest">'; f.firstChild.value = JSON.stringify(app); document.body.append(f); f.submit();
+    }
     else if (b.id === 'sNew') { skill = { id: 'own-' + Math.random().toString(36).slice(2, 9), name: '', when: '', text: '' }; draw(); $('sName').focus(); }
     else if (d.skill) { skill = A.skills.find(s => s.id === d.skill); draw(); $('adm').scrollTop = 0; }
     else if (b.id === 'sBack') { skill = null; draw(); }
@@ -89,8 +96,14 @@ export function adminPage(x) {
     catch (x) { bad([400, 401, 403].includes(x.status) ? `${n} did not accept this key. Check the service, and that you copied all of the key.` : x.code === 'request' ? 'You already added this key.' : x.shown || x.error || 'Could not check this key. Try again.'); }
     finally { if ($('kOk')) $('kOk').disabled = false; }
   });
+  // GitHub sends the owner back here after they made the app.
+  async function made() {
+    const p = new URLSearchParams(location.search), code = p.get('code'); if (!code || !x.lab) return; let was = ''; try { was = localStorage.getItem('olad.ghapp'); localStorage.removeItem('olad.ghapp'); } catch {}
+    if (!was || was !== p.get('state')) return; history.replaceState(history.state, '', '/admin');
+    try { got(await api('admin/github', { code })); toast('GitHub is set up. Users can connect it now.'); open('apps'); } catch (e) { toast(e?.error || 'GitHub could not be set up. Try again.'); }
+  }
   return {
-    open, set,
+    open, set, made, run, skills() { if ($('adm').open && tab === 'skills' && !skill) draw(); },
     // The instructions that the owner wrote before there was an admin page become the overall ones. This happens once,
     // without showing them, and the owner's own chats go on following them.
     async first() {
