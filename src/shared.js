@@ -1,0 +1,70 @@
+// What the owner of this Olad sets for everyone on the admin page: API keys, the model, the overall instructions,
+// skills and limits. Users never get to see any of it. It sits in the accounts object, apart from the users' own data.
+import { SKILLS } from './skills.js';
+import { plain } from '../public/pick.js';
+
+// The page sends this word in place of a key when the owner's key should be used.
+export const SHARE = 'olad-shared';
+const START = { instructions: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' } };
+const FREE = /^[^:]+:free$|^openrouter\/free$/, CHEAP = /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/;
+const str = (v, max) => typeof v === 'string' && v.length <= max;
+
+export class Shared {
+  constructor(sql) { this.sql = sql; sql.exec('CREATE TABLE IF NOT EXISTS shared(k TEXT PRIMARY KEY, v TEXT NOT NULL)'); }
+  get(k) { const r = this.sql.exec('SELECT v FROM shared WHERE k=?', k).toArray()[0]; return r ? JSON.parse(r.v) : START[k]; }
+  put(k, v) { this.sql.exec('INSERT INTO shared VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v)); }
+  has(k) { return this.sql.exec('SELECT 1 FROM shared WHERE k=?', k).toArray().length > 0; }
+
+  // The owner is the first account of this Olad. A secret named ADMIN_EMAIL in Cloudflare can name another one.
+  owner(email) {
+    const id = q => this.sql.exec(...q).toArray()[0]?.id;
+    if (email) return id(['SELECT id FROM users WHERE email=?', email.trim().toLowerCase()]) || null;
+    let o = this.get('owner'); if (!o) { o = id(['SELECT id FROM users ORDER BY created LIMIT 1']); if (o) this.put('owner', o); }
+    return o || null;
+  }
+  skills() { const off = new Set(this.get('off')), own = this.get('skills'); return [...SKILLS.filter(s => !own.some(o => o.id === s.id)).map(s => ({ ...s, own: false })), ...own.map(s => ({ ...s, own: true, built: SKILLS.some(b => b.id === s.id) }))].map(s => ({ ...s, on: !off.has(s.id) })); }
+
+  // What every page may know. No names of models apart from the one to ask, and no keys.
+  setup(admin) {
+    const keys = this.get('keys'), main = this.get('main'), paid = this.get('paid'), paint = this.get('paint');
+    const has = Object.keys(keys).filter(p => keys[p].length && (admin || p === 'openrouter' || p === main.p || (p === 'pollinations' ? paint : paid)));
+    return { admin, has, main, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, ...(admin ? { fresh: !this.has('instructions') } : {}) };
+  }
+  // What the server needs to write a reply.
+  forRun(admin) { return { admin, instructions: this.get('instructions'), keys: this.get('keys'), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text }) => ({ id, name, when, text })) }; }
+  // The same for the admin page, where keys show only their last letters.
+  show() {
+    const g = this.get('google');
+    return { instructions: this.get('instructions'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), google: { id: g.id, secret: !!g.secret } };
+  }
+  set(x) {
+    if (str(x.instructions, 40000) && !(x.first && this.has('instructions'))) this.put('instructions', x.instructions);
+    for (const k of ['paid', 'search', 'paint']) if (typeof x[k] === 'boolean') this.put(k, x[k]);
+    if (Number.isInteger(x.daily) && x.daily > 0 && x.daily <= 10000) this.put('daily', x.daily);
+    if (x.main && str(x.main.p, 20) && str(x.main.id, 200) && str(x.main.name, 200)) { const { p, id, name, sees, makes, tools, quick } = x.main; this.put('main', { p, id, name, ...(sees ? { sees, makes, tools, quick } : {}) }); }
+    if (x.google && str(x.google.id, 300)) this.put('google', { id: x.google.id.trim(), secret: str(x.google.secret, 300) && x.google.secret ? x.google.secret.trim() : x.google.id ? this.get('google').secret : '' });
+    if (x.skill && str(x.skill.id, 40) && /^[\w-]+$/.test(x.skill.id)) {
+      const { id, name, when, text, on, gone } = x.skill, own = this.get('skills').filter(s => s.id !== id), off = this.get('off').filter(i => i !== id);
+      if (gone) { this.put('skills', own); this.put('off', off); }
+      else {
+        if (str(name, 80) && name.trim() && str(when, 400) && str(text, 20000)) { if (own.length >= 60) return { error: 'skills' }; this.put('skills', [...own, { id, name: name.trim(), when: when.trim(), text }]); }
+        if (typeof on === 'boolean') this.put('off', on ? off : [...off, id]);
+      }
+    }
+    return {};
+  }
+  addKey(p, key) { const keys = this.get('keys'), l = keys[p] || []; if (l.includes(key) || l.length > 9) return { error: 'request' }; this.put('keys', { ...keys, [p]: [...l, key] }); return {}; }
+  dropKey(p, i) { const keys = this.get('keys'), l = (keys[p] || []).filter((k, n) => n !== i); const rest = { ...keys, [p]: l }; if (!l.length) delete rest[p]; this.put('keys', rest); return {}; }
+}
+
+// May this call use the owner's key? Users could change what their page sends, so the server decides it for every call.
+// picks: from src/picks.js, the paid models that Automatic knows.
+export function may(cfg, picks, p, what, body) {
+  if (cfg.admin || what === 'models') return true;
+  if (what !== 'chat') return !!cfg.paint && p === 'pollinations';
+  const id = body?.model; if (typeof id !== 'string' || body.models) return false;
+  if (body.plugins) return p === 'openrouter' && !!cfg.search && CHEAP.test(id) && body.max_tokens <= 64;
+  if ((cfg.main.p === p && cfg.main.id === id) || (p === 'openrouter' && FREE.test(id))) return true;
+  const paid = Object.values(picks?.paid || {}).flat();
+  return !!cfg.paid && (p === 'openrouter' ? paid.some(m => m.id === id) : paid.some(m => plain(m.id) === plain(id)));
+}

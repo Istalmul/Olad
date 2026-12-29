@@ -67,6 +67,21 @@ export async function get(text, self) {
 
 // The browser also refuses, for everything a page loads, any address that is a number or a private name.
 const PRIVATE = String.raw`^\w+://([^/@]*@)?([\d.]+|\[[^/]*|[^./:]+|[^/:]+\.(local|localhost|internal))(:\d+)?(/|$)`;
+// Takes a picture of a page that the AI made, on a computer or a phone, and gives the errors that the page itself wrote down (src/drive.js).
+export async function look(browser, url, phone) {
+  if (!browser) return { error: 'Pictures of websites are not set up.' };
+  const ask = () => browser.quickAction('snapshot', {
+    url, viewport: phone ? { width: 390, height: 844, isMobile: true, hasTouch: true } : { width: 1280, height: 800 }, screenshotOptions: { type: 'jpeg', quality: 60, fullPage: true },
+    gotoOptions: { waitUntil: 'load', timeout: 25000 }, waitForTimeout: 3000, bestAttempt: true, rejectRequestPattern: [PRIVATE],
+  });
+  try {
+    let r = await ask(); if (r.status === 429) { await r.body?.cancel(); await new Promise(ok => setTimeout(ok, 11e3)); r = await ask(); } // free accounts get one picture every 10 seconds
+    if (!r.ok) { const t = await r.text().catch(() => ''); console.error('look', r.status, t.slice(0, 300)); return { error: r.status === 429 ? 'The free browser time of today is used up, so no picture could be taken.' : 'No picture could be taken right now.' }; }
+    const { result } = await r.json(), m = /data-olad-errors="([^"]*)"/.exec((result?.content || '').slice(0, 20000)); let errors = [];
+    if (m) try { errors = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')); } catch {}
+    return { shot: result?.screenshot ? 'data:image/jpeg;base64,' + result.screenshot.replace(/^data:[^,]*,/, '') : '', errors };
+  } catch (e) { console.error(e); return { error: 'No picture could be taken right now.' }; }
+}
 export async function shot(text, self, browser) {
   if (!browser) return no('Pictures of websites are not set up.', 501);
   try {

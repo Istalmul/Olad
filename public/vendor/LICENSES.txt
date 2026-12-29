@@ -9,3 +9,8 @@ fonts/hanken-grotesk-*    Hanken Grotesk        OFL-1.1     https://github.com/m
 fonts/jetbrains-mono-*    JetBrains Mono        OFL-1.1     https://github.com/JetBrains/JetBrainsMono
 fonts/NotoSans_*          Noto Sans             OFL-1.1     https://github.com/notofonts
 fonts/DejaVuSansMono.ttf  DejaVu Sans Mono      Bitstream Vera / public domain  https://dejavu-fonts.github.io
+py/openpyxl.whl           openpyxl              MIT         https://foss.heptapod.net/openpyxl/openpyxl
+py/et_xmlfile.whl         et_xmlfile            MIT         https://foss.heptapod.net/openpyxl/et_xmlfile
+py/docx.whl               python-docx           MIT         https://github.com/python-openxml/python-docx
+py/pptx.whl               python-pptx           MIT         https://github.com/scanny/python-pptx
+py/xlsxwriter.whl         XlsxWriter            BSD-2       https://github.com/jmcnamara/XlsxWriter

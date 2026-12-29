@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0e101b">
-<!-- The page may only talk to OpenRouter and to its own account server, which passes calls on to other AI services.
+<!-- The page may only talk to its own server, which passes calls on to the AI services, and to OpenRouter for keys that a user added.
      jsdelivr.net gives the Python that draws pictures; draw.js checks every file from it. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; manifest-src 'self'; connect-src 'self' https://openrouter.ai https://cdn.jsdelivr.net/pyodide/ blob: data:; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%232a3fe0'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
@@ -24,6 +24,9 @@
 <link rel="modulepreload" href="/convert.js">
 <link rel="modulepreload" href="/pick.js">
 <link rel="modulepreload" href="/talk.js">
+<link rel="modulepreload" href="/links.js">
+<link rel="modulepreload" href="/projects.js">
+<link rel="modulepreload" href="/admin.js">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -51,9 +54,13 @@
   <button id="new" class="row"></button>
   <button id="libBtn" class="row"></button>
   <button id="diskBtn" class="row"></button>
+  <nav id="projNav" aria-label="Projects"><button id="newProj" class="row"></button><div id="projs"></div></nav>
   <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats">
   <ul id="chats"></ul>
   <button class="row" data-get hidden></button>
+  <button id="toAdmin" class="row" hidden></button>
+  <button id="toUser" class="row" hidden></button>
+  <button id="admBtn" class="row" hidden></button>
   <button id="setBtn" class="row foot"></button>
 </aside>
 <div id="shade"></div>
@@ -62,6 +69,7 @@
   <header>
     <button id="menu" class="icon" aria-label="Show chats"></button>
     <button id="model" title="Change model"></button>
+    <button id="where" hidden></button>
     <button id="new2" class="icon" aria-label="New chat"></button>
   </header>
   <div id="log"></div>
@@ -111,7 +119,7 @@
   <div class="tabs" role="tablist">
     <button role="tab" data-t="act" id="t-act" aria-controls="p-act">Instructions</button>
     <button role="tab" data-t="mem" id="t-mem" aria-controls="p-mem">Memory</button>
-    <button role="tab" data-t="keys" id="t-keys" aria-controls="p-keys">API keys</button>
+    <button role="tab" data-t="link" id="t-link" aria-controls="p-link">Connections</button>
     <button role="tab" data-t="acc" id="t-acc" aria-controls="p-acc">Account</button>
   </div>
   <section role="tabpanel" id="p-act" aria-labelledby="t-act">
@@ -127,23 +135,14 @@
     <ul id="mList" class="rows"></ul>
     <button id="mClear" class="bad">Forget everything</button>
   </section>
-  <section role="tabpanel" id="p-keys" aria-labelledby="t-keys">
-    <p>Olad works without a key, with Cloudflare’s free models. They have a daily limit that everyone on this Olad shares. Your own keys add more models.</p>
-    <p>Add as many keys as you like. They all stay active, and adding one never replaces another. Keys are saved encrypted in your account.</p>
-    <form id="kAdd">
-      <label for="kSvc">Service</label>
-      <select id="kSvc"></select>
-      <label for="kText">API key</label>
-      <input id="kText" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="kErr">
-      <p class="hint"><a id="kLink" target="_blank" rel="noopener"></a></p>
-      <p class="err" id="kErr" role="alert" hidden></p>
-      <button class="solid" id="kOk">Add key</button>
-    </form>
-    <h3 id="kHave">Your keys</h3>
-    <ul id="kList" class="rows"></ul>
-  </section>
+  <section role="tabpanel" id="p-link" aria-labelledby="t-link"></section>
   <section role="tabpanel" id="p-acc" aria-labelledby="t-acc">
     <p>You are logged in as <b id="who"></b>.</p>
+    <div id="ownKeys">
+      <h3>Your own API keys</h3>
+      <p class="hint">You added these earlier, and your messages still use them first. Once removed, they can’t be added again here.</p>
+      <ul id="kList" class="rows"></ul>
+    </div>
     <button id="outBtn" class="line">Log out</button>
   </section>
 </dialog>
@@ -154,7 +153,6 @@
   <div class="chips" id="need" role="group" aria-label="Show only models that">
     <button data-n="free">Free</button><button data-n="image">See pictures</button><button data-n="video">Watch videos</button><button data-n="draw">Make pictures</button>
   </div>
-  <label class="switch"><input type="checkbox" id="paid" role="switch"><span><b>Let Automatic use paid models</b><small>Stronger models finish big jobs, such as a whole website. They use credit from all the keys you added. When this is off, Automatic only uses free models from OpenRouter and Cloudflare. Web searches cost credit either way.</small></span></label>
   <label class="switch"><input type="checkbox" id="several" role="switch"><span><b>Use several models at once</b><small>Up to 3 models answer every message, from any of your keys. Each answer is charged separately, so 3 models cost about 3 times as much, web searches included. Only the first model does deep research.</small></span></label>
   <label class="switch"><input type="checkbox" id="quick" role="switch"><span><b>Quick replies</b><small>Models that think before they answer think less, so replies start sooner. Turn this off for hard questions. Works with OpenRouter models, and never changes deep research.</small></span></label>
   <div id="paintRow" hidden>
@@ -166,6 +164,36 @@
   <div id="models"></div>
   <button id="modKeys" class="line">Add another API key</button>
   <button id="modDone" class="solid" hidden></button>
+</dialog>
+
+<dialog id="projDlg" class="page" aria-labelledby="projTitle">
+  <header><h2 id="projTitle">Project</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <section>
+    <label for="prName">Name</label>
+    <input id="prName" type="text" maxlength="60" autocomplete="off">
+    <label for="prText">Instructions</label>
+    <textarea id="prText" rows="6" maxlength="12000" placeholder="What is this project about, and how should Olad work on it?"></textarea>
+    <h3>Files</h3>
+    <ul id="prFiles" class="rows"></ul>
+    <button id="prUp" class="line">Add files</button><input id="prPick" type="file" multiple hidden>
+    <h3>Notes</h3>
+    <ul id="prNotes" class="rows"></ul>
+    <form id="prAdd" class="inline"><input id="prNote" type="text" maxlength="500" placeholder="Add a note" aria-label="Add a note"><button class="solid">Add</button></form>
+    <button id="prGone" class="bad">Delete project</button>
+  </section>
+</dialog>
+
+<dialog id="adm" class="page wide" aria-labelledby="admTitle">
+  <header><h2 id="admTitle">Admin settings</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <div class="tabs" role="tablist" id="admTabs">
+    <button role="tab" data-t="over" aria-controls="admBody">Overview</button>
+    <button role="tab" data-t="keys" aria-controls="admBody">API keys</button>
+    <button role="tab" data-t="models" aria-controls="admBody">Models</button>
+    <button role="tab" data-t="train" aria-controls="admBody">Training</button>
+    <button role="tab" data-t="skills" aria-controls="admBody">Skills</button>
+    <button role="tab" data-t="apps" aria-controls="admBody">Connections</button>
+  </div>
+  <section role="tabpanel" id="admBody" tabindex="-1"></section>
 </dialog>
 
 <dialog id="getDlg" class="page" aria-labelledby="getTitle">

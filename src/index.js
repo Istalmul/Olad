@@ -5,6 +5,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import * as web from './web.js';
+import { Shared, SHARE, may } from './shared.js';
+import { Bridge } from './bridge.js';
+import * as apps from './connect.js';
 import { read } from '../public/web.js';
 import { Run } from './run.js';
 import { picks } from './picks.js';
@@ -30,7 +33,7 @@ export class Accounts extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     // Objects that only write a reply or read websites keep no tables.
-    if (/^(run|web|drive) /.test(ctx.id.name || '')) return;
+    if (/^(run|web|drive|bridge) /.test(ctx.id.name || '')) return;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, created TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -42,6 +45,33 @@ export class Accounts extends DurableObject {
       this.sql.exec('ALTER TABLE users ADD COLUMN dek BLOB; ALTER TABLE sessions ADD COLUMN dek BLOB; DELETE FROM sessions;');
     }
   }
+  /* ---- What the owner sets for everyone (src/shared.js) ---- */
+  get shared() { return this.common ??= new Shared(this.sql); }
+  admin(id) { return !!id && this.shared.owner(this.env.ADMIN_EMAIL) === id; }
+  who(token) { const u = this.me(token), admin = !!u && this.admin(u.id); return u ? { user: { ...u, admin }, setup: this.shared.setup(admin) } : { user: null }; }
+  config(id) { return this.shared.forRun(this.admin(id)); }
+  // For calls that the page makes itself. A limit an hour keeps one user from using up everything.
+  relayed(token, chat) {
+    const u = this.me(token); if (!u) return { error: 'session' };
+    return chat && !this.allow('relay ' + u.id, 150, 60 * MIN) ? { error: 'many' } : { cfg: this.config(u.id) };
+  }
+  manage(token, op, x) {
+    const u = this.me(token); if (!u) return { error: 'session' }; if (!this.admin(u.id)) return { error: 'owner' };
+    let r = {};
+    if (op === 'set') r = this.shared.set(x);
+    else if (op === 'key') r = Object.hasOwn(SERVICES, x.p) && x.p !== 'cloudflare' && goodKey(x.key) && x.key !== SHARE ? this.shared.addKey(x.p, x.key) : { error: 'request' };
+    else if (op === 'unkey') r = this.shared.dropKey(String(x.p), x.i);
+    if (r.error) return r;
+    const n = q => this.one(q, Date.now());
+    return { ...this.shared.show(), setup: this.shared.setup(true), stats: { users: this.one('SELECT COUNT(*) AS n FROM users').n, week: this.one('SELECT COUNT(*) AS n FROM users WHERE created>?', new Date(Date.now() - 7 * DAY).toISOString()).n, today: n("SELECT COUNT(*) AS n FROM tries WHERE k LIKE 'day %' AND until>?").n, messages: n("SELECT COALESCE(SUM(n),0) AS n FROM tries WHERE k LIKE 'day %' AND until>?").n, spent: Math.min(1, this.spent() / 9500) } };
+  }
+  // A program on the user's computer (src/bridge.js).
+  get line() { return this.wire ??= new Bridge; }
+  look() { return this.line.state(); }
+  tell(code) { return this.line.ask(code); }
+  polled(about) { return this.line.poll(about); }
+  finished(x) { return this.line.done(x); }
+
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
 
   // Counts one use of k and says whether it is still within the limit.
@@ -50,11 +80,6 @@ export class Accounts extends DurableObject {
     this.sql.exec('DELETE FROM tries WHERE until<?', now);
     const { n } = this.one('INSERT INTO tries VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', k, now + ms);
     return n <= max;
-  }
-  // Lets a logged-in user open websites, up to a limit per hour.
-  browse(token, what, max) {
-    const u = this.me(token);
-    return !u ? { error: 'session' } : this.allow(what + ' ' + u.id, max, 60 * MIN) ? {} : { error: 'browse' };
   }
   // How much of today's free Workers AI amount is used, by everyone together. It starts again at midnight UTC.
   spent() { return this.one("SELECT n FROM tries WHERE k='neurons' AND until>?", Date.now())?.n || 0; }
@@ -152,14 +177,20 @@ export class Accounts extends DurableObject {
     return s && { user: s.user, key: createHash('sha256').update('files').update(s.dek).digest() };
   }
   // The same for replies that are written on the server. Each reply has an object of its own.
-  runKey(token, claimed, fresh) {
+  // A message can need several runs ("more"), and counts once.
+  runKey(token, claimed, fresh, more) {
     const s = this.session(token, claimed);
     if (!s) return { error: 'session' };
     if (fresh && !this.allow('run ' + s.user, 600, 60 * MIN)) return { error: 'many' };
+    if (fresh) {
+      const max = this.shared.get('daily'), left = (Math.floor(Date.now() / DAY) + 1) * DAY - Date.now(), all = this.allow('runs ' + s.user, max * 5, left), ok = more || this.allow('day ' + s.user, max, left);
+      if (!(all && ok) && !this.admin(s.user)) return { error: 'daily' };
+    }
     return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) };
   }
   // The user's files and folders (src/drive.js): which object holds them, and the key that opens them.
-  driveKey(token, claimed) { const s = this.session(token, claimed); return s && boxOf(s); }
+  driveKey(token, claimed, what) { const s = this.session(token, claimed); return !s ? s : what && !this.allow(what + ' ' + s.user, 400, 60 * MIN) ? { error: 'many' } : boxOf(s); }
+  google() { return this.shared.get('google'); }
   get box() { return this.drive ??= new Drive(this.ctx.storage, this.site); }
   async files(op, key, x, site) { this.site ||= site; this.box.self ||= site; return this.box.ask(op, key, x); }
   get run() {
@@ -178,6 +209,13 @@ export class Accounts extends DurableObject {
     if (what === 'start') {
       this.site = req.headers.get('X-Site');
       const [name, open] = (req.headers.get('X-Drive') || '').split(' ');
+      const accounts = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')), cfg = await accounts.config(this.ctx.id.name.split(' ')[1]);
+      this.run.shared = { cfg, picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
+      this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
+      if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
+        const r = await this.run.files('see', { folder, probe: true }); if (r.error) return r;
+        return web.look(this.env.BROWSER, `https://${this.site}/see/${name}/${r.token}/${String(page || r.home).split('/').map(encodeURIComponent).join('/')}`, phone);
+      };
       if (open) this.run.files = (op, x) => boxAt(this.env, name).files(op, Buffer.from(open, 'base64'), x, this.site);
       const raw = await req.arrayBuffer(); if (raw.byteLength > MAX_RUN) return fail('heavy');
       let job; try { job = JSON.parse(new TextDecoder().decode(raw)); } catch { return fail('request'); }
@@ -230,7 +268,9 @@ const ERRORS = {
   heavy: [413, 'These files are too big to send together.'],
   many: [429, 'You have sent many messages this hour. Try again later.'],
   lost: [404, 'This reply is no longer on the server. Try again.'],
-  browse: [429, 'You have opened many websites this hour. Try again later.'],
+  daily: [429, 'You have reached today’s limit of messages. It starts again at midnight UTC.'],
+  owner: [403, 'Only the owner of this Olad can do this.'],
+  skills: [400, 'There is no room for more skills. Delete one first.'],
   service: [502, 'Olad could not reach this AI service. Try again.'],
   request: [400, 'That request was not understood.'],
 };
@@ -248,21 +288,53 @@ const address = req => {
 
 // Other AI services a user can add a key for. Most of them refuse calls straight from a web page, so
 // the page sends those here and they are passed on. Nothing about the call is kept.
-async function relay(req, env, service, what) {
-  const key = req.headers.get('X-Service-Key') || '';
-  if (service === 'openrouter' || !Object.hasOwn(SERVICES, service) || !can(service, what) || !goodKey(key)) return fail('request');
+// With the word SHARE in place of a key, the owner's keys are used, for what the owner allows.
+async function relay(req, env, service, what, cfg) {
+  let key = req.headers.get('X-Service-Key') || ''; const shared = key === SHARE;
+  if ((service === 'openrouter' && !shared) || !Object.hasOwn(SERVICES, service) || !can(service, what) || !goodKey(key)) return fail('request');
   let r;
   try {
-    if (what === 'models' || what === 'key') r = await send(env, service, what, key);
+    if (what === 'models' || what === 'key') { const k = shared ? cfg.keys[service]?.[0] : key; if (k) r = await send(env, service, what, k); }
     else {
       if (+(req.headers.get('Content-Length') || 0) > MAX_RELAY) return fail('heavy');
       const body = await req.arrayBuffer();
       if (body.byteLength > MAX_RELAY) return fail('heavy');
-      r = await send(env, service, what, key, { body, signal: req.signal });
+      if (shared && !cfg.admin) {
+        let x; try { x = JSON.parse(new TextDecoder().decode(body)); } catch { return fail('request'); }
+        if (!may(cfg, cfg.paid ? await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() : null, service, what, x)) return fail('owner');
+      }
+      for (const k of shared ? cfg.keys[service] || [] : [key]) { await r?.body?.cancel(); r = await send(env, service, what, k, { body, signal: req.signal }); if (![401, 402, 403, 429].includes(r.status)) break; }
     }
+    if (!r) return fail('service');
   } catch { return fail('service'); }
   // Marked, so the page can tell the service's own errors from Olad's.
   return new Response(r.body, { status: r.status < 300 || r.status > 399 ? r.status : 502, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Service': service } });
+}
+
+// Each program that is joined to Olad has an object of its own, found with its secret code.
+const bridgeAt = (env, code) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('bridge ' + sha('bridge ' + code)));
+// Asked by the add-on in Blender, which has no login: the code is what lets it in.
+async function bridge(req, env, what) {
+  const code = req.headers.get('X-Olad-Code') || ''; if (!/^[a-z0-9]{24,64}$/.test(code) || +(req.headers.get('Content-Length') || 0) > 8e6) return fail('request');
+  const x = await req.json().catch(() => null); if (!x) return fail('request');
+  return json(what === 'poll' ? await bridgeAt(env, code).polled(x.about) : await bridgeAt(env, code).finished(x));
+}
+// Connections of the user to other systems (src/connect.js). The tokens in them are used and not kept.
+async function link(op, x, env, url, s, db) {
+  const google = /^(login|finish|renew)$/.test(op) ? (await db.google()) : null, self = url.hostname, c = { self, bridge: code => bridgeAt(env, code), zone: x.zone, files: (o, y) => boxAt(env, s.name).files(o, s.key, y, self) };
+  try {
+    if (op === 'check') return json(await apps.check(x.link, c));
+    if (op === 'login') return json(await apps.login(x, url.origin + '/', google, self));
+    if (op === 'finish') return json({ link: await apps.finish(x.pending, x.code, google, self) });
+    if (op === 'renew') return json(await apps.renew(x.link, google, self));
+    // The user tapped "Allow" for exactly this.
+    const a = apps.connect([x.link], c), r = a.has(x.name) ? await a.run(x.name, x.args) : 'This connection is no longer there.';
+    return json({ ...(typeof r === 'string' ? { text: r } : r), stranger: a.stranger(x.name) });
+  } catch (e) {
+    if (e?.login) return json({ code: 'login', error: e.text || 'This service did not accept the login. Connect it again.' }, 400);
+    if (typeof e === 'string' || e instanceof String) return json({ code: 'link', error: String(e) }, 400);
+    console.error(e); return json({ code: 'link', error: 'This connection did not work. Try again.' }, 502);
+  }
 }
 
 // Shows a folder of the user's files as a website. The AI or a stranger made these pages, so they run in a sandbox:
@@ -281,11 +353,12 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname;
     if (path.startsWith('/see/')) return see(req, env, url);
+    if (path === '/admin' || path === '/admin/') return env.ASSETS ? env.ASSETS.fetch(new Request(url.origin + '/', req)) : Response.redirect(url.origin + '/?admin', 302); // the same page; it asks who you are
     if (!path.startsWith('/api/')) return new Response('Not found', { status: 404 });
     const db = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
     const token = (req.headers.get('Cookie') || '').match(/(?:^|;\s*)__Host-olad=([0-9a-f]{64})(?:;|$)/)?.[1];
 
-    if (path === '/api/me' && req.method === 'GET') return json({ user: token ? await db.me(token) : null });
+    if (path === '/api/me' && req.method === 'GET') return json(token ? await db.who(token) : { user: null });
     if (path === '/api/drive/get' && req.method === 'GET') { // a link, so that the browser saves big archives while they arrive
       const s = token && await db.driveKey(token, url.searchParams.get('user')); if (!s) return fail('session');
       const r = await boxAt(env, s.name).fetch('https://drive/send?' + url.searchParams, { headers: { 'X-Key': Buffer.from(s.key).toString('base64') } });
@@ -293,6 +366,7 @@ export default {
       const h = new Headers(r.headers); h.set('Cache-Control', 'no-store'); h.set('X-Content-Type-Options', 'nosniff'); h.set('Content-Security-Policy', "sandbox; default-src 'none'"); return new Response(r.body, { headers: h });
     }
     if (req.method !== 'POST') return json({ error: 'Not found' }, 404);
+    const wire = path.match(/^\/api\/bridge\/(poll|done)$/)?.[1]; if (wire) return bridge(req, env, wire);
     // Other sites cannot send these requests in a visitor's name.
     if (req.headers.get('Origin') !== url.origin) return fail('request');
 
@@ -302,22 +376,26 @@ export default {
     }
     if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat|key|images|edits)$/);
-    if (relayed) return token && await db.me(token) ? relay(req, env, relayed[1], relayed[2]) : fail('session');
-    if (path === '/api/web/get' || path === '/api/web/shot') {
-      const shot = path.endsWith('shot'), r = token ? await db.browse(token, shot ? 'shot' : 'web', shot ? 60 : 600) : { error: 'session' };
-      if (r.error) return fail(r.error);
-      if (+(req.headers.get('Content-Length') || 0) > 4096) return fail('request');
-      const link = (await req.json().catch(() => null))?.url;
-      if (typeof link !== 'string') return fail('request');
-      return shot ? web.shot(link, url.hostname, env.BROWSER) : web.get(link, url.hostname);
+    if (relayed) { const r = token ? await db.relayed(token, !/^(models|key)$/.test(relayed[2])) : { error: 'session' }; return r.error ? fail(r.error) : relay(req, env, relayed[1], relayed[2], r.cfg); }
+    const manage = path.match(/^\/api\/admin\/(show|set|key|unkey)$/)?.[1];
+    if (manage) {
+      if (+(req.headers.get('Content-Length') || 0) > 2e5) return fail('request');
+      const x = await req.json().catch(() => null); if (!x) return fail('request');
+      const r = token ? await db.manage(token, manage, x) : { error: 'session' }; return r.error ? fail(r.error) : json(r);
     }
-    const op = path.match(/^\/api\/drive\/(tops|list|info|read|write|put|move|delete|crawl|wait|stop|see)$/)?.[1];
+    const linked = path.match(/^\/api\/link\/(check|login|finish|renew|call)$/)?.[1];
+    if (linked) {
+      if (+(req.headers.get('Content-Length') || 0) > 3e6) return fail('request');
+      const s = token && await db.driveKey(token, url.searchParams.get('user'), 'link'); if (!s) return fail('session'); if (s.error) return fail(s.error);
+      const x = await req.json().catch(() => null); return x && typeof x === 'object' ? link(linked, x, env, url, s, db) : fail('request');
+    }
+    const op = path.match(/^\/api\/drive\/(tops|list|info|read|write|put|move|delete|crawl|wait|stop|see|unpack)$/)?.[1];
     if (op) {
       if (+(req.headers.get('Content-Length') || 0) > MAX_DRIVE) return fail('heavy');
       const s = token && await db.driveKey(token, url.searchParams.get('user')); if (!s) return fail('session');
       const raw = await req.arrayBuffer(); if (raw.byteLength > MAX_DRIVE) return fail('heavy');
       let x; try { x = JSON.parse(new TextDecoder().decode(raw)); } catch { return fail('request'); }
-      if (op === 'put' && typeof x?.bytes === 'string') x.bytes = Buffer.from(x.bytes, 'base64'); else if (op === 'put') return fail('request');
+      if (/^(put|unpack)$/.test(op)) { if (typeof x?.bytes !== 'string') return fail('request'); x.bytes = Buffer.from(x.bytes, 'base64'); }
       const r = await boxAt(env, s.name).files(op, s.key, x, url.hostname);
       return json(op === 'see' && r.token ? { ...r, token: undefined, url: `/see/${s.name}/${r.token}/` } : r);
     }
@@ -326,7 +404,7 @@ export default {
       const ids = (url.searchParams.get('id') || '').split(',').filter(x => /^[\w-]{8,40}$/.test(x)).slice(0, reply === 'stop' ? 40 : 1);
       if (!ids.length) return fail('request');
       if (+(req.headers.get('Content-Length') || 0) > MAX_RUN) return fail('heavy');
-      const s = token ? await db.runKey(token, url.searchParams.get('user'), reply === 'start') : { error: 'session' };
+      const s = token ? await db.runKey(token, url.searchParams.get('user'), reply === 'start', url.searchParams.has('more')) : { error: 'session' };
       if (s.error) return fail(s.error);
       const tell = (id, body) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${id}`)).fetch(`https://run/${reply}`, { method: 'POST', body, headers: { 'X-Key': Buffer.from(s.key).toString('base64'), 'X-Site': url.hostname, 'X-Drive': `${s.box.name} ${Buffer.from(s.box.key).toString('base64')}` } });
       if (reply === 'stop') { await Promise.all(ids.map(id => tell(id))); return json({}); }
