@@ -59,7 +59,7 @@ try {
     sh('for p in $(pm list packages contacts | cut -d: -f2); do am force-stop $p; done'); await wait(1000); r = await step('phone_do', { action: 'open_app', app: 'Contacts' });
   }
   const form = /field “(?!Search)/; for (let i = 0; i < 4 && !item(r.text, form); i++) { // past the first questions of Contacts, to a new contact
-    n = item(r.text, /create|new contact|cancel|skip|don.t allow/i); if (!n) break; p = run('phone_do', { action: 'tap', item: n }); for (let k = 0; k < 6 && !find(ALLOW); k++) await wait(500); if (find(ALLOW)) await press(ALLOW); r = await p; console.log(r.text);
+    n = item(r.text, /device only|create|new contact|cancel|skip|don.t allow/i); if (!n) break; p = run('phone_do', { action: 'tap', item: n }); for (let k = 0; k < 6 && !find(ALLOW); k++) await wait(500); if (find(ALLOW)) await press(ALLOW); r = await p; console.log(r.text);
   }
   n = item(r.text, /field.*(first name|name)/i) || item(r.text, form); r = await step('phone_do', { action: 'type', item: n, text: 'Ada Test' }); ok('types', /Typed/.test(r.text) && /Ada Test/.test(r.text), n + ' ' + r.text); pic('6-typed');
 

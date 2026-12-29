@@ -5,7 +5,7 @@
 #   KEYSTORE=/path/olad.jks KEYPASS=... android/build.sh out.apk
 #   SITE=http://10.0.2.2:9000 TEST=1 ...   for a test build that talks to another server
 set -eu
-cd "$(dirname "$0")"; OUT=$(realpath -m "${1:-olad.apk}"); LIB=${LIB:-$HOME/.cache/olad-android}; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+OUT=$(realpath -m "${1:-olad.apk}"); cd "$(dirname "$0")"; LIB=${LIB:-$HOME/.cache/olad-android}; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 get() { [ -f "$LIB/$2" ] || { mkdir -p "$LIB"; curl -fsSL "$1" -o "$LIB/$2.part"; mv "$LIB/$2.part" "$LIB/$2"; }; echo "$3  $LIB/$2" | sha256sum -c --quiet; }
 get https://repo1.maven.org/maven2/org/robolectric/android-all/16-robolectric-13921718-2/android-all-16-robolectric-13921718-2.jar android.jar ead18e465e8a4c2b93a59d7d7a68c1830f3cd8f1b6bcdfd96f45d658ba979ce3
 # Ubuntu's aapt2 can't read the resources of newer Androids, so those come from Android 13.
