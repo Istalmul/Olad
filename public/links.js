@@ -31,26 +31,34 @@ export function connections(x) {
   const ask = (what, body) => api(`link/${what}${q()}`, body), id = () => Math.random().toString(36).slice(2, 10);
   const put = l => change('links', [...S.links.filter(o => o.id !== l.id), l]), at = () => `olad.${x.user.id}.login`;
   let form = '', after = '', busy = false, wait = 0, code = '';
-  const icon = l => ICON[{ github: 'run', calendar: 'cal', blender: 'box' }[l.k] || 'plug'];
+  // The Olad Phone app opens Olad with its code behind the #. It leaves the address bar at once, and nothing is connected before the user taps.
+  const CODE = /^[a-z0-9]{40}$/, KEEP = 'olad.phone'; let given = '';
+  function take() { const c = location.hash.match(/^#phone=([a-z0-9]{40})$/)?.[1]; if (c) { given = c; history.replaceState(history.state, '', location.pathname + location.search); } try { c ? sessionStorage.setItem(KEEP, c) : given = sessionStorage.getItem(KEEP) || ''; } catch {} return !!c; }
+  take(); addEventListener('hashchange', () => { if (take() && x.user) show(); });
+  const show = () => { form = 'phone'; x.settings('link'); draw(); };
+  const icon = l => ICON[{ github: 'run', calendar: 'cal', blender: 'box', phone: 'phone' }[l.k] || 'plug'];
   const field = (id, label, more = '') => `<label for="${id}">${label}</label><input id="${id}" autocomplete="off" autocapitalize="off" spellcheck="false" ${more}>`;
   const FORMS = {
     github: () => `<p>Olad can read your repositories, change code, open pull requests and make new repositories.${x.setup.admin && !x.setup.github ? ' To connect by signing in instead, open Admin, Connections, and set up GitHub once.' : ''}</p><ol><li><a href="${esc(TOKEN)}" target="_blank" rel="noopener">Open GitHub and make a token</a>. The rights are already filled in.</li><li>Under Repository access, choose the repositories Olad may use.</li><li>Tap Generate token, copy it, and paste it here.</li></ol>${field('lToken', 'GitHub token', 'type="password"')}`,
     calendar: () => `<p>Olad can read your calendar and tell you what is planned. It cannot change it this way, but it gives you cards to add events with one tap.</p><ol><li>On a computer, open <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener">Google Calendar settings</a> and pick your calendar on the left.</li><li>Under Integrate calendar, copy the <b>Secret address in iCal format</b>.</li><li>Paste it here. Apple and Outlook calendars have such an address too.</li></ol>${field('lUrl', 'Calendar address', 'type="password" placeholder="https://…/basic.ics"')}`,
     blender: () => `<p>Olad can build and change 3D models in Blender on your computer.</p><ol><li>On the computer with Blender 4.2 or newer, <a href="/olad-blender.py" download>download the add-on</a>.</li><li>In Blender: Edit, Preferences, Add-ons, the arrow at the top right, Install from Disk. Choose the file.</li><li>In the 3D view press N, open the Olad tab, paste this code and press Connect. Blender asks you before each script, until you untick that there.</li></ol><p class="code1"><code>${code ||= [...crypto.getRandomValues(new Uint8Array(32))].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('')}</code><button type="button" class="line" data-copy>Copy code</button></p><p class="hint">Whoever has this code can run scripts in your Blender while it is connected, so keep it to yourself.</p>`,
+    phone: () => given ? `<p>The Olad Phone app on this phone wants to connect to your Olad, <b>${esc(x.user.email)}</b>.</p><p>Go on only if you just tapped Connect in that app. Afterwards your chats can ask to use the phone while you have it turned on there. You allow each task on the phone.</p>${field('lToken', 'Code from the app', `value="${given}" readonly`)}`
+      : `<p>Olad can use the apps on your Android phone for you: see the screen, tap, type and scroll. It works on Android 11 and newer, not on an iPhone.</p><ol><li>On the phone, <a href="/olad.apk" download="olad.apk">download the Olad Phone app</a> and open the file. Android asks whether your browser may install apps. It is not from Google Play, so Android warns you.</li><li>In the app, tap Connect. Olad opens and asks you to confirm.</li><li>Tap Open Accessibility, choose Olad Phone and turn it on. If Android says “Restricted setting”, the app shows what to do.</li><li>Tap Turn on in the app, and ask Olad in a chat, such as “Open YouTube on my phone and find a video about rice farming”.</li></ol><p>The phone asks you before each task, and again before Olad taps things like Send, Pay or Delete. A red Stop button shows the whole time. Olad stays out of bank, money and password apps that it knows. What is on the screen goes to the AI service that writes the reply.</p>${field('lToken', 'On another device? Copy the code in the app and paste it here', 'type="password"')}<p class="hint">Whoever has the code can ask to use the phone while it is on, so keep it to yourself.</p>`,
     mcp: () => `<p>Any app with an MCP server can be connected. Its help pages say the address.</p>${field('lUrl', 'MCP address', 'type="url" placeholder="https://…/mcp"')}${field('lName', 'Name', 'maxlength="30"')}${field('lToken', 'Token or key, if it gave you one', 'type="password"')}`,
   };
   const tile = (key, name, about, ic) => `<button data-add="${esc(key)}">${ICON[ic]}<span><b>${esc(name)}</b><small>${esc(about)}</small></span></button>`;
   function draw() {
     const el = $('p-link'); if (!el) return;
     if (form) {
-      el.innerHTML = `<button class="back" data-back>${ICON.go}<span>Connections</span></button><form id="lForm">${FORMS[form]()}<p class="err" id="lErr" role="alert" hidden></p><button class="solid">${form === 'blender' ? 'Save connection' : 'Connect'}</button></form>`;
+      el.innerHTML = `<button class="back" data-back>${ICON.go}<span>Connections</span></button><form id="lForm">${FORMS[form]()}<p class="err" id="lErr" role="alert" hidden></p><button class="solid">${form === 'blender' ? 'Save connection' : form === 'phone' && given ? 'Connect this phone' : 'Connect'}</button></form>`;
       return;
     }
     el.innerHTML = `<p>Connect Olad to your other apps, so that it can work in them for you. It always asks before it changes something there.</p>`
       + (S.links.length ? `<ul class="rows">${S.links.map(l => `<li><i>${icon(l)}</i><span><b>${esc(l.name)}</b><small>${esc(l.about || '')}${l.always ? ' · changes without asking' : ''}</small></span>${l.slug ? `<a class="line" href="${esc(repos(l))}">Repositories</a>` : ''}${l.always ? `<button class="line" data-ask="${l.id}">Ask me</button>` : ''}<button class="bad" data-gone="${l.id}" aria-label="Remove ${esc(l.name)}">Remove</button></li>`).join('')}</ul>` : '')
-      + `<h3>Add a connection</h3><div class="tiles">${tile('github', 'GitHub', 'Code and repositories', 'run')}${tile('calendar', 'Calendar', 'See what is planned', 'cal')}${tile('blender', 'Blender', '3D models', 'box')}`
+      + `<h3>Add a connection</h3><div class="tiles">${tile('github', 'GitHub', 'Code and repositories', 'run')}${tile('calendar', 'Calendar', 'See what is planned', 'cal')}${tile('phone', 'Android phone', 'Use the apps on it', 'phone')}${tile('blender', 'Blender', '3D models', 'box')}`
       + (x.setup.google ? GOOGLE.map(a => tile('g:' + a.name, a.name, a.about, 'plug')).join('') : '') + APPS.map(a => tile('a:' + a.name, a.name, a.about, 'plug')).join('') + tile('mcp', 'Another app', 'With an MCP address', 'plus') + '</div>';
   }
+  const forget = () => { given = ''; try { sessionStorage.removeItem(KEEP); } catch {} };
   const bad = t => { const e = $('lErr'); if (e) { e.textContent = t; e.hidden = false; } else toast(t); };
   async function save({ installed, ...l }, chat = after) {
     const r = await ask('check', { link: l }), old = l.k === 'github' && S.links.find(o => o.k === 'github'); put({ id: old ? old.id : id(), ...l, ...r, about: r.about || '' }); form = ''; after = ''; draw(); toast(`${l.name} is connected.`);
@@ -74,7 +82,7 @@ export function connections(x) {
       e.preventDefault(); try { const r = await fetch('/olad-blender.py'); if (!r.ok) throw 0; saveFile(new Blob([(await r.text()).replace('SITE = "https://"', `SITE = "${location.origin}"`)], { type: 'text/x-python' }), 'olad-blender.py'); } catch { toast('The add-on could not be downloaded. Try again.'); } return;
     }
     const b = e.target.closest('#p-link button'); if (!b || busy || b.closest('form') && !('copy' in b.dataset)) return; const d = b.dataset;
-    if ('copy' in d) return copy(code, b); if ('back' in d) { form = ''; return draw(); }
+    if ('copy' in d) return copy(code, b); if ('back' in d) { form = ''; forget(); return draw(); }
     if (d.gone) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; return setTimeout(() => { if (b.isConnected) draw(); }, 3000); } change('links', S.links.filter(l => l.id !== d.gone)); return draw(); }
     if (d.ask) { const l = S.links.find(l => l.id === d.ask); put({ ...l, always: false }); return draw(); }
     if (!d.add) return; if (FORMS[d.add] && !(d.add === 'github' && x.setup.github)) { form = d.add; draw(); return $('p-link').querySelector('input')?.focus(); }
@@ -89,9 +97,10 @@ export function connections(x) {
       if (form === 'github') await save({ k: 'github', name: 'GitHub', token: v('lToken') });
       else if (form === 'calendar') await save({ k: 'calendar', name: S.links.some(l => l.k === 'calendar') ? 'Calendar ' + (S.links.filter(l => l.k === 'calendar').length + 1) : 'Calendar', url: v('lUrl') });
       else if (form === 'blender') { S.links = S.links.filter(l => l.k !== 'blender'); await save({ k: 'blender', name: 'Blender', token: code }); code = ''; }
+      else if (form === 'phone') { if (!CODE.test(v('lToken'))) throw { error: 'This is not a code from the Olad Phone app. It has 40 letters and numbers.' }; const old = S.links.filter(l => l.k === 'phone'); S.links = S.links.filter(l => l.k !== 'phone'); try { await save({ k: 'phone', name: 'Android phone', token: v('lToken') }); } catch (e) { S.links = [...S.links, ...old]; throw e; } forget(); }
       else { const a = { name: v('lName') || new URL(v('lUrl')).hostname.split('.').slice(-2)[0], url: v('lUrl') }; v('lToken') ? await save({ k: 'mcp', ...a, token: v('lToken') }) : await login(a); }
     } catch (x) { bad(x?.error || 'This did not work. Check what you pasted.'); }
-    finally { busy = false; if (b.isConnected) { b.disabled = false; b.textContent = 'Connect'; } }
+    finally { busy = false; if (b.isConnected) { b.disabled = false; b.textContent = form === 'phone' && given ? 'Connect this phone' : 'Connect'; } }
   });
 
   const pad = n => String(n).padStart(2, '0'), local = s => new Date(s.length > 10 ? s : s + 'T00:00'), flat = s => s.replace(/[-:]/g, '').replace(/(T\d{4})$/, '$100');
@@ -99,7 +108,8 @@ export function connections(x) {
   function until(d) { const day = d.start.length < 11, t = local(d.end && (d.end.length > 10) !== day ? d.end : d.start); if (day) t.setDate(t.getDate() + 1); else if (!d.end || d.end.length < 11) t.setHours(t.getHours() + 1); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}${day ? '' : `T${pad(t.getHours())}:${pad(t.getMinutes())}`}`; }
   return {
     draw,
-    open() { if (!after) form = ''; },
+    open() { if (!after && !given) form = ''; },
+    phone(ask) { if (given || ask) { after = ''; show(); } }, // from the Olad Phone app, or to get it
     dateText: d => local(d.start).toLocaleString([], d.start.length > 10 ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short' }) + (d.place ? ' · ' + d.place : ''),
     addDate(b, d) {
       const range = `${flat(d.start)}/${flat(until(d))}`, line = s => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
@@ -108,6 +118,8 @@ export function connections(x) {
         ['save', 'Another calendar', () => x.files.save(new Blob([['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Olad//EN', 'BEGIN:VEVENT', `UID:${id()}${Date.now()}@olad`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`, ...(d.start.length > 10 ? [`DTSTART:${range.split('/')[0]}`, `DTEND:${range.split('/')[1]}`] : [`DTSTART;VALUE=DATE:${range.split('/')[0]}`, `DTEND;VALUE=DATE:${range.split('/')[1]}`]), `SUMMARY:${line(d.title)}`, ...(d.place ? [`LOCATION:${line(d.place)}`] : []), ...(d.notes ? [`DESCRIPTION:${line(d.notes)}`] : []), 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')], { type: 'text/calendar' }), x.slug(d.title) + '.ics')],
       ]);
     },
+    // Which apps are connected, for the model.
+    about: (l = S.links) => l.length ? `Apps that the user connected to you: ${l.map(l => l.name).join(', ')}.` : 'The user has not connected other apps to you yet.',
     forJob: () => S.links.map(({ about, ...l }) => l),
     // Logins that end soon are made new before a message is sent. Where that fails, the app says so when it is used.
     async freshen(list) {
@@ -116,10 +128,10 @@ export function connections(x) {
       }));
     },
     // The apps that a chat can offer to connect, and what happens after a tap on such a card.
-    offers: () => [...(S.links.some(l => l.k === 'github') ? [] : ['GitHub']), ...(x.setup.google ? GOOGLE : []).map(a => a.name), 'Calendar', 'Blender', ...APPS.map(a => a.name)].filter(n => !S.links.some(l => l.name === n)),
+    offers: () => [...(S.links.some(l => l.k === 'github') ? [] : ['GitHub']), ...(x.setup.google ? GOOGLE : []).map(a => a.name), 'Calendar', 'Android phone', 'Blender', ...APPS.map(a => a.name)].filter(n => !S.links.some(l => l.name === n)),
     async connect(c, name, b) {
       if (busy) return; const has = S.links.find(l => l.name === name || name === 'GitHub' && l.k === 'github'); if (has) return goOn(c.id, has.name);
-      const key = name.toLowerCase(); if (FORMS[key] && !(key === 'github' && x.setup.github)) { form = key; after = c.id; return x.settings('link'); }
+      const key = name === 'Android phone' ? 'phone' : name.toLowerCase(); if (FORMS[key] && !(key === 'github' && x.setup.github)) { form = key; after = c.id; return x.settings('link'); }
       busy = true; b.disabled = true; toast('Opening the login…'); try { await x.sync(); await login(key === 'github' ? HUB : [...APPS, ...GOOGLE].find(a => a.name === name), null, c.id); } catch (e) { toast(e?.error || 'This app could not be connected. Try again.'); } finally { busy = false; b.disabled = false; }
     },
     // The user came back from the login page of a service.

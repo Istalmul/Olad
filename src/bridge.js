@@ -1,19 +1,33 @@
-// Joins Olad to a program on the user's own computer, such as Blender. The add-on there (public/olad-blender.py) asks
-// every few seconds whether there is a script to run, so no port has to be opened. Each connection has an object of its
-// own, found only with its secret code. Nothing is stored: a script waits in memory until the add-on takes it.
-const FRESH = 15e3, WAIT = 170e3;
+// Joins Olad to a program on one of the user's own devices: Blender (public/olad-blender.py) or the Olad Phone app
+// (android/). The program asks whether there is work, so no port has to be opened. Blender asks every few seconds; the
+// phone says "wait", and then its question stays open until there is work. Each connection has an object of its own,
+// found only with its secret code. Nothing is stored: a job waits in memory until the program takes it.
+const FRESH = 15e3, WAIT = 170e3, HOLD = 20e3;
 export class Bridge {
-  constructor() { this.seen = 0; this.about = ''; this.jobs = []; this.open = new Map; }
-  state() { return { on: Date.now() - this.seen < FRESH, about: this.about }; }
-  poll(about) { this.seen = Date.now(); this.about = String(about || '').slice(0, 80); const job = this.jobs.shift(); return job || {}; }
+  constructor() { this.seen = 0; this.about = ''; this.jobs = []; this.open = new Map; this.held = null; }
+  state() { return { on: !!this.held || Date.now() - this.seen < FRESH, about: this.about }; }
+  poll({ about, wait, off }) {
+    this.seen = Date.now(); this.about = String(about || '').slice(0, 80); this.held?.({});
+    this.gone = off; if (off) { this.seen = 0; this.jobs = []; this.fail('off'); return {}; }
+    // The phone does one job at a time and answers before it asks again, so a job that it still has was lost on the way.
+    if (wait) this.fail('lost', id => !this.jobs.some(j => j.id === id));
+    const job = this.jobs.shift(); if (job || !wait) return job || {};
+    return new Promise(ok => { const go = this.held = x => { clearTimeout(t); if (this.held === go) this.held = null; this.seen = Date.now(); ok(x); }, t = setTimeout(() => go({}), HOLD); });
+  }
+  fail(error, which = () => true) { for (const [id, go] of [...this.open]) if (which(id)) { this.open.delete(id); go({ error }); } }
   done({ id, text, error, picture }) {
-    this.seen = Date.now(); const go = this.open.get(id); if (!go) return {}; this.open.delete(id);
-    go({ text: String(text || '').slice(0, 12000), error: String(error || '').slice(0, 4000), shot: /^[\w+/=]{100,4000000}$/.test(picture || '') ? 'data:image/png;base64,' + picture : '' }); return {};
+    if (!this.gone) this.seen = Date.now(); const go = this.open.get(id); // the last answer can come after "off"
+    if (!go) return {}; this.open.delete(id);
+    const shot = typeof picture === 'string' && /^[\w+/=]{100,4000000}$/.test(picture) ? `data:image/${picture.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${picture}` : '';
+    go({ text: String(text || '').slice(0, 12000), error: String(error || '').slice(0, 4000), shot }); return {};
   }
   ask(code) {
     if (!this.state().on) return { error: 'off' };
     if (this.jobs.length > 5) return { error: 'busy' };
-    const id = crypto.randomUUID(); this.jobs.push({ id, code });
-    return new Promise(ok => { const t = setTimeout(() => { this.open.delete(id); this.jobs = this.jobs.filter(j => j.id !== id); ok({ error: 'slow' }); }, WAIT); this.open.set(id, x => { clearTimeout(t); ok(x); }); });
+    const id = crypto.randomUUID(), job = { id, code };
+    return new Promise(ok => {
+      const t = setTimeout(() => { this.open.delete(id); this.jobs = this.jobs.filter(j => j.id !== id); ok({ error: 'slow' }); }, WAIT); this.open.set(id, x => { clearTimeout(t); ok(x); });
+      if (this.held) this.held(job); else this.jobs.push(job);
+    });
   }
 }

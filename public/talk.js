@@ -175,6 +175,14 @@ const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch 
 const NEEDS_WEB = /\b(search|google|look ?up|browse|online|internet|latest|news|today|tonight|yesterday|current(ly)?|right now|this (week|month|year)|price of|who won|score)\b/i;
 export const SPENT = 'The limit for this reply is reached. Answer now with what you have.';
 
+// Only the last screens of the phone matter. Without the older ones, a task of many steps stays short enough for the model.
+const SCREEN = 'The phone’s screen now:';
+export function oldScreens(messages) {
+  const ids = new Set(messages.flatMap(m => m.tool_calls || []).filter(c => /^phone_(do|screen)$/.test(c.function.name)).map(c => c.id));
+  messages.filter(m => m.role === 'tool' && ids.has(m.tool_call_id) && m.content.length > 400).slice(0, -2).forEach(m => { m.content = m.content.slice(0, 300) + '\n… (an older screen, left out)'; });
+  for (let i = messages.length; i--;) if (messages[i].role === 'user' && messages[i].content[0]?.text === SCREEN) messages.splice(i, 1);
+}
+
 /* Gets the reply. The model may search and open websites first: each round runs what it asked for and sends back the results.
    job: what to ask, as plain JSON, made by answer() in app.js.
      p, model, messages, sees   the service, the model, the chat, and what the model can see
@@ -267,12 +275,14 @@ export async function talk(job, msg, io) {
   }
   // Uses a tool of a connected app. What changes something there waits for the user's tap.
   async function useApp(name, x) {
+    const phone = name.startsWith('phone_');
+    if (phone) { if (state.tapped === state.round) return 'Not done: only one step on the phone at a time, because each one changes the screen. Look at the result of the first step, then go on.'; state.tapped = state.round; state.phone = true; }
     const q = apps.asks(name, x, state.guarded);
     if (q) { if ((msg.asks ||= []).length > 5) return 'Too many things wait for the user. Stop here.'; msg.asks.push({ ...q, name, args: x || {} }); io.change(); return { stop: true, text: 'This waits for the user, who sees a card with what you want to do and the buttons Allow and Don’t allow. It has not happened yet. Stop here, and say in one short sentence what you are about to do.' }; }
-    const s = step({ k: 'app', q: name.replace(/__/g, ': ').replace(/_/g, ' ') }, name === 'blender_run' ? 'Working in Blender' : `Using ${name.split('_')[0]}`);
+    const s = step({ k: 'app', q: phone ? 'Phone: ' + (typeof x?.goal === 'string' && x.goal.trim() || name.slice(6)).slice(0, 90) : name.replace(/__/g, ': ').replace(/_/g, ' ') }, phone ? 'Using your phone' : name === 'blender_run' ? 'Working in Blender' : `Using ${name.split('_')[0]}`);
     const r = await apps.run(name, x || {}); signal.throwIfAborted(); if (apps.stranger(name)) state.guarded = true; s.ok = true;
     if (typeof r === 'string') return r; if (r.shot && name === 'blender_run') io.picture(r.shot);
-    return { text: r.text, ...(r.shot && job.sees.includes('image') ? { shot: r.shot, about: 'The picture that the tool gave:' } : {}) };
+    return { text: r.text, ...(r.shot && job.sees.includes('image') ? { shot: r.shot, about: phone ? SCREEN : 'The picture that the tool gave:' } : {}) };
   }
   function tell(said, got = []) {
     const m = messages.findLast(m => m.role === 'user'), parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
@@ -310,7 +320,7 @@ export async function talk(job, msg, io) {
       }
     }
   }
-  const most = box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
+  const most = box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.phone ? 40 : state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
   if (job.on && !able) await ahead();
   for (; ; state.round++) {
     if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
@@ -363,6 +373,7 @@ export async function talk(job, msg, io) {
       return 'There is no such tool, or something is missing in the request.';
     }));
     mine.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text || results[i] }));
+    if (state.phone) oldScreens(messages);
     const shots = results.filter(x => x.shot), after = shots.length ? [{ role: 'user', content: shots.flatMap(pictureOf) }] : [];
     if (results.some(x => x.stop)) { // it waits for the user now
       if (!forPage.length) { msg.content += said.trim(); await box?.finish(); return { done: true }; }
