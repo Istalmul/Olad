@@ -5,12 +5,13 @@ A chatbot, coding agent and AI agent that you run on your own Cloudflare account
 - `public/app.js` is the chat page, with `md.js` (Markdown), `draw.js` and `draw.html` (pictures made with code), `video.js` (still frames from videos), `files.js` (pictures, videos and files), `docs.js` (PDF and Word), `slides.js` (presentations), `design.js` (their looks, covers and charts), `convert.js` (which message asks for a file, and of which text) and `web.js` (web search and reading websites).
 - `src/index.js` is the account server, `src/web.js` opens websites for it, and `src/run.js` writes the replies. `public/talk.js` is the conversation with a model. It runs on the server, and in the page only for messages over 12 MB.
 - `src/drive.js` keeps the user's files and folders, `src/crawl.js` downloads websites into them, `src/links.js` changes the addresses inside pages and styles, and `src/pack.js` makes .zip and .tar archives. `public/disk.js` gives all of that to the model as tools.
-- `src/shared.js` keeps the admin's settings and shared keys, `src/skills.js` the built-in skills, `src/connect.js` works in the user's other apps, `src/ical.js` reads calendars and `src/bridge.js` talks to Blender.
+- `src/shared.js` keeps the admin's settings and shared keys, `src/skills.js` the built-in skills, `src/connect.js` works in the user's other apps, `src/ical.js` reads calendars and `src/bridge.js` talks to Blender and to the Olad Phone app.
 - `src/tasks.js` runs scheduled tasks, `public/tasks.js` is their page, and `public/when.js` works out their times.
 - `src/push.js` sends notifications (Web Push, locked for each device), `public/notify.js` is the switch, and `public/sw.js` shows them.
 - `src/getskill.js` reads skills from a GitHub link, and `public/skills.js` is where users add them.
 - `public/admin.js` is the admin page, `public/projects.js` the projects, `public/links.js` the connections, and `public/plan.js` the tools for steps, choices, notes and helper chats. `public/olad-blender.py` is the Blender add-on.
 - `public/device.js` is full access to the user's phone or computer.
+- `android/` is the Olad Phone app, in plain Java. `public/olad.apk` is the built app that users download.
 - `public/vendor` and `public/fonts` hold copies of open source libraries and fonts, listed in `public/vendor/LICENSES.txt`.
 
 The admin types the keys into the admin page. Never put a key in this repository.
@@ -40,9 +41,16 @@ Users see no model names, keys or overall instructions. They have their own inst
   - `src/coder.js` is its guide. The admin can add to it under Training, and choose another model for it under Models.
 - **Full access:** the button beside the message box lets the model use the device that the page is open on, as far as a browser allows it: files in folders that the user picks, the screen (computers only, to look at), the location, photos, contacts that the user picks (Android), the clipboard, and opening other apps with everything filled in.
   - It is off until the user turns it on, for one browser, and ends when they turn it off, log out or close Olad. An amber bar shows that it is on. Each reply lists what was used. Nobody else can turn it on, and the admin page knows nothing about it.
+  - While it is on, the system message says so, with what it covers and which folders are shared. Without a folder, the model can show a button to choose one (`device_folder`), and the amber bar has that button too.
   - Deleting a file, photos, the screen, contacts, reading the clipboard and opening an app always wait for the user's tap. Once a website's or an app's words are in the reply, every step on the device does. A file that is changed is first copied to "Olad backups" in the same folder.
   - What the model reads goes to the AI service and into the chat, like an attached file. Scheduled tasks, helper chats and the second and third model never get the device.
-  - A website cannot tap or type in other apps. That needs a separate app on the device, which Olad does not have.
+  - A website cannot tap or type in other apps. On Android the Olad Phone app can. An iPhone does not allow it.
+- **Olad Phone (Android 11 and newer):** an app from Olad's own page that lets the user's chats see the screen of the phone, tap, type, scroll and open apps. Users add it under Settings, Connections, Android phone. It is not on Google Play, because Google does not allow apps there in which an AI acts through Accessibility by itself.
+  - The user turns it on in the app. A red Stop button is on the screen the whole time. It turns off with that button, when the screen locks, and after 20 minutes without work.
+  - The phone itself asks before each task, and again before a tap on a button such as Send, Pay or Delete, a button without a name, or anything in the phone's settings. The server and the model cannot skip these cards.
+  - It does not read password fields, and it stays out of bank, money, password and installer apps that it knows by name (`Rules.java`). Other private apps are not known to it, and buttons in other languages than English are mostly not recognised as Send or Pay.
+  - What is on the screen goes to the AI service that writes the reply. The code that joins the phone to an account is made on the phone and kept in the user's encrypted account. Scheduled tasks, helper chats and the second and third model never get the phone. A reply can take up to 40 steps.
+  - To build it: `KEYSTORE=/path/key.jks KEYPASS=… android/build.sh public/olad.apk`. An update needs a higher `versionCode` and the same key. The key is not in this repository, and must never be. `.github/workflows/android.yml` tries the app on simulated phones when it changes.
 - **Scheduled tasks:** a user can have 10, once or every hour, day, weekday, week or month. They run on the server (`src/tasks.js`, started by a Durable Object alarm) while Olad is closed, and each answer waits for up to 14 days and opens as a new chat. The model can offer a task in a chat; the user turns it on.
   - The user's data opens only with their login, so a task keeps its own copy of its words, the user's instructions and those of its project. This copy is not locked with the password. The user's name and memory stay out of it. Only if the user turns it on for a task, the keys to their files and connected apps are kept there too.
   - The answers are locked: only the user's login opens them.

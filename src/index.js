@@ -69,11 +69,11 @@ export class Accounts extends DurableObject {
     const n = q => this.one(q, Date.now());
     return { ...this.shared.show(), setup: this.shared.setup(true), stats: { users: this.one('SELECT COUNT(*) AS n FROM users').n, week: this.one('SELECT COUNT(*) AS n FROM users WHERE created>?', new Date(Date.now() - 7 * DAY).toISOString()).n, today: n("SELECT COUNT(*) AS n FROM tries WHERE k LIKE 'day %' AND until>?").n, messages: n("SELECT COALESCE(SUM(n),0) AS n FROM tries WHERE k LIKE 'day %' AND until>?").n, spent: Math.min(1, this.spent() / 9500) } };
   }
-  // A program on the user's computer (src/bridge.js).
+  // A program on the user's computer or phone (src/bridge.js).
   get line() { return this.wire ??= new Bridge; }
   look() { return this.line.state(); }
   tell(code) { return this.line.ask(code); }
-  polled(about) { return this.line.poll(about); }
+  polled(x) { return this.line.poll(x); }
   finished(x) { return this.line.done(x); }
 
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
@@ -353,11 +353,11 @@ async function relay(req, env, service, what, cfg) {
 
 // Each program that is joined to Olad has an object of its own, found with its secret code.
 const bridgeAt = (env, code) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('bridge ' + sha('bridge ' + code)));
-// Asked by the add-on in Blender, which has no login: the code is what lets it in.
+// Asked by the add-on in Blender and by the Olad Phone app, which have no login: the code is what lets it in.
 async function bridge(req, env, what) {
   const code = req.headers.get('X-Olad-Code') || ''; if (!/^[a-z0-9]{24,64}$/.test(code) || +(req.headers.get('Content-Length') || 0) > 8e6) return fail('request');
   const x = await req.json().catch(() => null); if (!x) return fail('request');
-  return json(what === 'poll' ? await bridgeAt(env, code).polled(x.about) : await bridgeAt(env, code).finished(x));
+  return json(what === 'poll' ? await bridgeAt(env, code).polled({ about: x.about, wait: x.wait === true, off: x.off === true }) : await bridgeAt(env, code).finished(x));
 }
 // Connections of the user to other systems (src/connect.js). The tokens in them are used and not kept.
 async function link(op, x, env, url, s, db) {

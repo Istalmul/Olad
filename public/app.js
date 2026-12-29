@@ -523,13 +523,14 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(fmt, conv.isDeck(fmt) ? 'presentation' : FMT[fmt][0], pics.length) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
     const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
     if (by && able) looks ??= !by.edit ? [] : (await Promise.all(pics.map(async f => ({ name: f.name, url: await small(f).catch(() => '') })))).filter(x => x.url);
-    const both = tools => [false, true].map(guarded => system(research && tools, guarded, sketch && !tools, past, project ? proj.about(project) : ''));
+    const offers = !msg.n && !draws && !msg.run.pack && /\b(connect\w*|link|log ?in|sign ?in|github|git|repo\w*|push|calendar|blender|gmail|e-?mails?|drive|notion|todoist|linear|airtable|gamma|netlify|cloudflare|supabase|neon|sentry|stripe|calendly|hugging ?face|android|my phone|whats ?app|phone apps?)\b/i.test(said(history)) ? links.offers() : [];
+    const both = tools => [false, true].map(guarded => [system(research && tools, guarded, sketch && !tools, past, project ? proj.about(project) : ''), tools && byHand && dev.about(), tools && able && !msg.n && !draws && (S.links.length || offers.length) && links.about(S.links.filter(l => l.k !== 'phone' || !c.helper))].filter(Boolean).join('\n\n'));
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), code, pageTools: [...(code ? [codes.TOOL] : [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])]), ...(byHand ? dev.tools() : [])],
-      title: c.title, chat: c.id, skills: own.forJob(), offers: !msg.n && !draws && !msg.run.pack && /\b(connect\w*|link|log ?in|sign ?in|github|git|repo\w*|push|calendar|blender|gmail|e-?mails?|drive|notion|todoist|linear|airtable|gamma|netlify|cloudflare|supabase|neon|sentry|stripe|calendly|hugging ?face)\b/i.test(said(history)) ? links.offers() : [],
-      lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      title: c.title, chat: c.id, skills: own.forJob(), offers,
+      lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive: !msg.n && !fmt && !draws, folders: [...(code ? [code.folder] : []), ...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
       msg: Object.fromEntries(['content', 'think', ...MADE].filter(k => msg[k] !== undefined).map(k => [k, msg[k]])),
@@ -584,7 +585,7 @@ async function pack(t) {
   const c = { ...blank(proj.has(t.project) ? t.project : ''), msgs: [{ role: 'user', content: t.text }] }, msg = { role: 'assistant', content: '', run: { id: 'pack', ...pickFor(chosen()[0] || AUTO, c), pack: true } }, model = { p: msg.run.p, id: msg.run.m }, a = await abilities(model), draws = a.makes.includes('image');
   const job = await getReply({ c, model, a, msg, r: {}, history: c.msgs, last: c.msgs[0], draws, fmt: draws ? '' : conv.wantsDoc(t.text) }, true);
   for (const k in job.sys || {}) job.sys[k] = [job.sys[k][1], job.sys[k][1]];
-  return { ...job, keys: keysFor(job), apps: t.reach ? links.forJob().filter(l => !l.refresh && l.k !== 'blender') : [] };
+  return { ...job, keys: keysFor(job), apps: t.reach ? links.forJob().filter(l => !l.refresh && !/^(blender|phone)$/.test(l.k)) : [] };
 }
 const addPic = (r, u) => { if (u && !r.pics.includes(u)) r.pics.push(u); };
 const wakers = new Set; // called when the page is looked at again, or the internet is back
@@ -1152,7 +1153,7 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, fit, openSite, getPack, admin: t => adm.open(t), chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, fit, openSite, getPack, admin: t => adm.open(t), chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
   get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx), codes = coding(ctx);
@@ -1321,7 +1322,7 @@ async function start({ user: u, setup: x }) {
   chat = blank(); draw(); freshen(); first.finally(() => {
     // "Free models (automatic)" was the first choice before Olad could pick by itself. This changes it once.
     if (!times.paid) { change('paid', false); if (S.model.id === FREE.id) { change('model', AUTO); drawSide(); } freshen(); }
-    resume(); adm.first(); adm.made(); links.back(); bell.check(); fromBell(new URLSearchParams(location.search).get('chat'));
+    resume(); adm.first(); adm.made(); links.back(); links.phone(); bell.check(); fromBell(new URLSearchParams(location.search).get('chat'));
   }).catch(() => {});
   // Files left behind by an unfinished message.
   first.then(async () => { const used = inUse(), left = (await files.localIds()).filter(id => !used.has(id) && !todo.includes(id)); if (left.length) files.drop(left); });
