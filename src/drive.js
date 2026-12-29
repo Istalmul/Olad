@@ -208,10 +208,17 @@ const OPS = {
     return { missing: [...out].slice(0, 30) };
   },
   // All files of a folder at once, to save them somewhere else. Files with passwords (.env) stay here.
-  dump({ folder }) {
-    const p = clean(folder), l = this.under(p).filter(f => !/(^|\/)\.env(\.|$)/.test(f.path)); if (!p || !l.length) return { error: `There is no folder "${p}".` }; if (this.busy(p)) return { error: 'This folder is still being downloaded.' };
+  dump({ folder, all }) {
+    const p = clean(folder), l = this.under(p).filter(f => all || !/(^|\/)\.env(\.|$)/.test(f.path)); if (!p || !l.length) return { error: `There is no folder "${p}".` }; if (this.busy(p)) return { error: 'This folder is still being downloaded.' };
     if (l.length > 1500 || l.reduce((n, f) => n + f.size, 0) > 18e6) return { error: 'This folder is too big to send at once: 1500 files and 18 MB is the most.' };
     return { list: l.map(f => ({ path: this.files.has(p) ? f.path.split('/').pop() : f.path.slice(p.length + 1), b64: this.bytes(f).toString('base64') })) };
+  },
+  // What a program in the coding workspace made, changed and deleted. Unlike put, this replaces files.
+  save({ folder, files = [], gone = [] }) {
+    const root = clean(folder); if (!root || !Array.isArray(files) || !Array.isArray(gone)) return { error: 'Say which folder.' }; if (this.busy(root)) return { error: 'This folder is still being downloaded.' }; const saved = [];
+    for (const n of gone.slice(0, 1500)) { const f = this.files.get(`${root}/${clean(n)}`); if (f) this.drop(f); }
+    for (const x of files.slice(0, 400)) { const n = clean(x?.path), p = `${root}/${n}`; if (!n || [...this.files.keys()].some(k => k.startsWith(p + '/') || p.startsWith(k + '/'))) return { error: `"${n}" cannot be saved: a file and a folder have the same name.`, saved }; const r = this.put(p, Buffer.from(String(x.b64 || ''), 'base64')); if (r.error) return { ...r, saved }; saved.push({ path: p, size: r.f.size }); }
+    return { saved };
   },
   // Puts what is in a .zip into a new folder. strip: leaves out the one folder that is around everything.
   unpack({ bytes, folder, strip }) {
