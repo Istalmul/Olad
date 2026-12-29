@@ -24,11 +24,19 @@ export function explain(p, status, msg) {
   return [why, msg && `${n} says: ${msg}`].filter(Boolean).join(' ') || `${n} returned error ${status}.`;
 }
 
+// The free amounts start again at midnight UTC. This is that time where the user is.
+function midnight(zone) {
+  try { return new Date(Math.ceil(Date.now() / 864e5) * 864e5).toLocaleTimeString('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }) + (zone ? '' : ' UTC'); } catch { return 'midnight UTC'; }
+}
+
 // Users of this Olad are not told which services and models are behind it. This says the same problems without the names.
-export function plainly(t) {
+// zone: the user's time zone, to say when a limit for the day ends.
+export function plainly(t, zone) {
   if (!t) return t; const kept = /written so far is kept/.test(t) ? ' What was written so far is kept.' : '';
   if (/cut off at the model/.test(t)) return 'The reply got very long and was cut off. Ask Olad to go on.';
-  if (/used up|per[- ]day|daily|credit|balance|limit/i.test(t)) return 'Olad has reached its limit for now. Try again later.' + kept;
+  if (/today’s free|used up for today|per[- ]day|daily/i.test(t)) return `Olad has used up its free amount for today. It starts again at ${midnight(zone)}.` + kept;
+  if (/too many requests/i.test(t)) return 'Olad is very busy right now. Try again in a minute.' + kept;
+  if (/used up|credit|balance|limit/i.test(t)) return 'Olad has reached its limit for now. Try again later.' + kept;
   if (/too (big|long)/i.test(t)) return 'This chat or its files are too big. Start a new chat, or send a smaller file.';
   if (/picture/i.test(t)) return 'The picture could not be made right now. Try again, or describe it in another way.';
   return /restarted|this page|this file|hold|^This picture/i.test(t) ? t : 'Olad could not finish this reply. Try again in a moment.' + kept;
@@ -163,7 +171,7 @@ async function paint(p, { model, prompt, refs = [], shape, quiet }, io) {
   catch (e) {
     if (io.signal.aborted) throw e;
     // Without credit or an answer from Pollinations, Cloudflare's free picture model makes it.
-    if (own && !change && e?.status !== 400) try { return await paint('cloudflare', { model: CLOUD_PAINTER, prompt, quiet }, io); } catch (x) { if (io.signal.aborted) throw x; }
+    if (own && !change && e?.status !== 400) try { return await paint('cloudflare', { model: CLOUD_PAINTER, prompt, quiet }, io); } catch (x) { if (io.signal.aborted) throw x; if (e?.shown && x?.shown) throw { ...e, shown: `${e.shown} Cloudflare’s free picture model did not answer either: ${x.shown}` }; }
     if (e?.shown) throw e; throw { shown: `${NAMES[p]} did not send the picture. Try again.` };
   }
   const all = (j.data || []).map(d => d.b64_json ? `data:${d.media_type || KIND[d.b64_json.slice(0, 4)] || 'image/png'};base64,${d.b64_json}` : d.url).filter(Boolean);
@@ -260,7 +268,7 @@ export async function talk(job, msg, io) {
     } catch (e) {
       if (signal.aborted || !e?.shown) throw e;
       if ([401, 402, 403].includes(e.status)) { state.painted = 9; if (!job.quiet) msg.err = e.shown; } // the user has to act, so it is shown to them as it is
-      return 'The picture was not made: ' + (job.quiet ? plainly(e.shown) : e.shown);
+      return 'The picture was not made: ' + (job.quiet ? plainly(e.shown, job.zone) : e.shown);
     } finally { delete msg.drawing; io.change(); }
   }
   const pictureOf = x => [{ type: 'text', text: x.about || `Picture of ${x.url}, taken by the open_website tool:` }, { type: 'image_url', image_url: { url: x.shot } }];
