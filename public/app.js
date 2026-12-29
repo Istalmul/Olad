@@ -143,7 +143,7 @@ const BUILDER = { p: 'cloudflare', m: '@cf/zai-org/glm-4.7-flash' };
 const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
 // The services that the owner added with a base URL stand beside the others. What their models see is told by few of them, so the name decides.
 const isOwn = p => /^own[a-z]{8}$/.test(p), SEES = /gpt-(4o|4\.1|[5-9])|chatgpt|\bo[34]\b|claude|gemini|gemma-[34]|grok-[4-9]|pixtral|mistral-(small|medium|large)-3|llama-4|llava|vision|[-\d]vl\b|\d(\.\d)?v\b|kimi-k[2-9]\.|omni/i;
-const NO_CHAT = /embed|tts|whisper|speech|moderation|rerank|transcri|dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|seedream|veo-|sora|lyria|realtime/i;
+const NO_CHAT = /embed|tts|whisper|speech|moderation|rerank|transcri|dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|seedream|veo-|sora|lyria|realtime|nvclip|nemoguard|safety|guard-|reward|-parse|translate|deplot|bge-|retriever|cosmos-(predict|transfer)/i;
 function addOwn() {
   const l = setup.apis || []; learnNames(l);
   for (const p of KEYED.filter(p => isOwn(p) && !l.some(a => a.id === p))) { delete SERVICES[p]; KEYED.splice(KEYED.indexOf(p), 1); }
@@ -165,7 +165,7 @@ const call = caller(async (p, what, key, { body, signal } = {}) => {
     ? { method: body ? 'POST' : 'GET', headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) } }
     : { method: 'POST', headers: { 'X-Service-Key': key, 'Content-Type': 'application/json' } };
   const r = await fetch(straight ? OR + direct[what] : `/api/relay/${p}/${what}`, { ...init, signal, body: body && JSON.stringify(body) });
-  if (!r.ok && !straight && !r.headers.get('X-Service')) throw { shown: (await r.json().catch(() => null))?.error || 'Olad could not pass this on. Try again.' };
+  if (!r.ok && !straight && !r.headers.get('X-Service')) { const j = await r.json().catch(() => null); throw { code: j?.code, shown: j?.error || 'Olad could not pass this on. Try again.' }; }
   return r;
 }, p => keysOf(p));
 // Models that think first unless told otherwise, and can be asked to think less.
