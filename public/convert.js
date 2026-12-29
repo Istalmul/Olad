@@ -11,11 +11,27 @@ function typeIn(t) { const into = t.match(INTO), m = (into && !/\ba\s+word$/i.te
 const ASK = [new RegExp(String.raw`\b(?:as|into|to|in)\s+(?:an?\s+)?(?:(?!this|that|the|my|your|these|those|our|his|her)\w+\s+)?` + TYPE, 'i'),
   new RegExp(String.raw`\b(?:make|create|generate|write|give|want|need|send|prepare|produce|draft|export|build|design)\b[^.?!\n]{0,60}?\b(?:an?|me|in|as)\s+(?:(?!this|that|the|my|your)[\w-]+\s+){0,2}` + TYPE, 'i'),
   new RegExp(String.raw`\b(?:make|create|generate|write|prepare|draft|export|need|want)\s+` + TYPE, 'i')];
-export function wantsDoc(t) {
+export function wantsDoc(t, before) {
+  const deck = wantsDeck(t); if (deck) return deck;
   if (t.length < 4000 && !QUESTION.test(t)) for (const r of ASK) { const m = t.match(r); if (m && (!/^word$/i.test(m[1]) || /\b(as|into|to|in)\s+word$/i.test(m[0]))) return fmtOf(m[1]); }
-  return '';
+  return redo(t, before);
 }
-export const mentions = t => /\b(pdfs?|docx|word (doc(ument)?s?|files?))\b/i.test(t);
+export const mentions = t => /\b(pdfs?|docx|word (doc(ument)?s?|files?)|power ?points?|pptx?|slides|presentations?)\b/i.test(t);
+
+/* ---- Presentations: "slides" is a PowerPoint file, "deck" the same slides as a PDF ---- */
+export const isDeck = fmt => fmt === 'slides' || fmt === 'deck';
+const DECK = String.raw`(?:power ?points?|pptx?|slide ?decks?|pitch ?decks?|slide ?shows?|slides|presentations?)\b`;
+const MAKES = new RegExp(String.raw`\b(?:make|create|generate|design|build|prepare|produce|draft|write|give|need|want|turn|convert|change|transform|put|export)\b[^.?!\n]{0,90}?\b` + DECK, 'i');
+// "Write a speech for my presentation" is not about making one, and a slider belongs to a website.
+const ABOUT = new RegExp(String.raw`\b(?:for|about|during|at|before|after|of|from|on|in)\s+(?:my|our|the|his|her|their|this|that|(?:to)?morrow's)\s+(?:[\w-]+\s+){0,2}` + DECK, 'gi');
+export function wantsDeck(t) {
+  if (t.length >= 4000 || QUESTION.test(t) || /\b(sliders?|carousel|html|css|react|javascript)\b|\b(web ?site|web ?page|landing page)\b[^.?!\n]*\bslide/i.test(t)) return '';
+  if (!MAKES.test(t.replace(ABOUT, ' ')) && !/^\W*(?:an?\s+)?(?:[\w-]+\s+){0,2}(?:presentation|slides|power ?point|pitch deck|slide deck)\s+(?:on|about|for)\b/i.test(t)) return '';
+  const into = t.match(INTO); return !into ? 'slides' : fmtOf(into[1]) === 'pdf' ? 'deck' : /power|ppt/i.test(t) ? 'slides' : 'word';
+}
+// "Make it shorter" or "add a slide about prices", right after a file: the same file again, changed.
+const REDO = /\b(add|remove|delete|longer|shorter|shorten|translate|rewrite|fix|correct|edit|expand|replace|improve|update|change|simpler|simplify|slide \d+)\b/i;
+export const redo = (t, doc) => doc && t.length < 400 && !QUESTION.test(t) && REDO.test(t) && !/\b(web ?site|web ?page|app|code|picture|image|photo|logo|excel|spreadsheet)\b/i.test(t) ? doc.fmt : '';
 
 /* ---- "Convert the story to PDF": the text is already there ---- */
 const set = s => new Set(s.split(' '));
@@ -43,7 +59,7 @@ function inline(t) {
 }
 
 /* ---- What the model wrote around the text ---- */
-const REFUSE = /\b(i|i'm|im|as an ai|as a (?:large |text)[\w -]*)\b[^\n]{0,80}\b(can't|cannot|can not|unable|not able|don't (?:currently )?have|do not (?:currently )?have|lack|not possible|couldn't)\b[^\n]{0,140}\b(pdfs?|files?|documents?|word|docx|attachments?|convert\w*|tools?)\b/i;
+const REFUSE = /\b(i|i'm|im|as an ai|as a (?:large |text)[\w -]*)\b[^\n]{0,80}\b(can't|cannot|can not|unable|not able|don't (?:currently )?have|do not (?:currently )?have|lack|not possible|couldn't)\b[^\n]{0,140}\b(pdfs?|files?|documents?|word|docx|power ?points?|pptx?|slides|presentations?|attachments?|convert\w*|tools?)\b/i;
 const OPENING = /^(sure|certainly|of course|absolutely|okay|ok|great|alright|no problem|here(?:'s| is| are| you go))\b[^\n]{0,220}[:!.]$/i;
 const CLOSING = /^(would you like|do you want|want me to|shall i|should i|let me know if you(?:'d| would)? (?:like|want|need) (?:me|any (?:changes|edits|adjustments))|if you(?:'d| would)? (?:like|want),? i can|i can also|feel free to (?:copy|ask)|you can (?:now )?(?:copy|save|paste))\b/i;
 const HOW = /\b(copy|paste|google docs|microsoft word|save as|print to|online converter|smallpdf|libreoffice)\b/i;
@@ -73,11 +89,13 @@ export function source(msgs, about = []) {
   });
   const pool = list.some(x => x.big) ? list.filter(x => x.big) : list;
   // The text that the user names wins. Otherwise it is the newest one.
-  const score = x => { const near = ((msgs[x.i - 1]?.role === 'user' && x.m.role !== 'user' ? msgs[x.i - 1].content : '') + ' ' + (x.m.doc?.title || '') + ' ' + x.text.slice(0, 400)).toLowerCase(); return about.filter(w => near.includes(w.replace(/s$/, ''))).length; };
+  const score = x => { const near = ((msgs[x.i - 1]?.role === 'user' && x.m.role !== 'user' ? msgs[x.i - 1].content : '') + ' ' + (x.m.doc?.title || '') + (isDeck(x.m.doc?.fmt) ? ' presentation slides powerpoint deck' : '') + ' ' + x.text.slice(0, 400)).toLowerCase(); return about.filter(w => near.includes(w.replace(/s$/, ''))).length; };
   return pool.reduce((best, x) => { const n = score(x); return !best || n >= best.n ? { ...x, n } : best; }, null);
 }
 // Decides what a message converts: { fmt, md, from } for text, { fmt, files } for files, { fmt } when there is nothing yet, or null when it is one for the model.
 export function plan(t, files, msgs) {
+  // Slides that are there already become a PowerPoint file at once. Other text needs the model, which turns it into slides.
+  if (!files?.length && /^\W*(?:(?:can|could|please|pls|now|you|ok)\W+)*(?:convert|turn|change|export|save|download|give|send|put)\b/i.test(t) && t.length < 120 && new RegExp(String.raw`\b(?:to|into|as|in)\s+(?:an?\s+|the\s+)?(?:power ?points?|pptx?)\b`, 'i').test(t) && !EDIT.test(t)) { const from = source(msgs); if (isDeck(from?.m.doc?.fmt)) return { fmt: 'slides', md: from.text, from: from.m }; }
   const x = asksToConvert(t), fits = l => l?.length && l.every(f => !/^(video|frames)$/.test(f.kind) && f.kind !== x.fmt);
   if (!x) return files?.length ? null : inline(t);
   if (files?.length) return fits(files) ? { fmt: x.fmt, files } : null;
@@ -88,14 +106,20 @@ export function plan(t, files, msgs) {
 }
 
 /* ---- For the model ---- */
-export const TOOL = { type: 'function', function: {
+// What the app can draw, for every kind of file. design.js reads it.
+const BLOCKS = 'The app designs the file. Settings may stand first, between two lines of ---, one on each line: look (modern, executive, editorial, fresh, bold, sunset or plain), accent (a colour such as #0f766e), subtitle, author, date. Besides normal Markdown there are these code blocks. ```stats has a line for each big number: value | label | note. ```chart bar, ```chart line and ```chart donut have "title:", "unit:" and a line for each value, "January: 12"; for several series "labels: Jan, Feb" and then "Sales: 12, 15". ```timeline has lines: date | title | text. ```steps has lines: title | text. "> [!TIP]" and "> [!WARNING]" make a coloured box. Only use numbers that you were given or know.';
+const PAPER = 'Start with the title as a # heading, and use ## for the parts. "cover: yes" in the settings gives a cover page, "cover: no" none.';
+const SLIDES = 'Put --- between slides. The first has a # title and one short line. Each other slide has a ## title that says its point as a sentence, and one idea in under 40 words. Vary what is under the titles: a list of 3 to 5 points, "- **Name**: text" for cards, "1. **Name**: text" for steps, stats, a chart, a table, a timeline, a > quote with "— name" below it, two ### headings for a comparison, or only a # title to open a new part. End with a # closing slide. A line that starts with "Notes:" is what the speaker says.';
+const PICS = n => n ? ` To place a picture from this chat, write ![what it shows](picture1) on a line of its own; there ${n === 1 ? 'is picture1' : `are picture1 to picture${n}`}.` : '';
+export const tool = pics => ({ type: 'function', function: {
   name: 'make_file',
-  description: 'Give the user a PDF or Word file. The app makes it and shows it in the chat, where the user can open and download it. Use this whenever the user wants a PDF, Word file or document. For text that is already in the chat, leave "content" out, and do not write it again. Do not repeat the text of the file in the reply.',
+  description: 'Give the user a designed PDF, Word file or presentation (PowerPoint). The app makes it and shows it in the chat, where the user can open it, change its look and download it. Use this whenever the user wants a PDF, Word file, document, slides or presentation. For text that is already in the chat, leave "content" out, and do not write it again. To change a file, call this again with the complete new text. Do not repeat the text of the file in the reply.',
   parameters: { type: 'object', required: ['format', 'title'], properties: {
-    format: { type: 'string', enum: ['pdf', 'word'] }, title: { type: 'string', description: 'A short name for the file' },
-    content: { type: 'string', description: 'The complete text in Markdown, starting with its title as a heading. Leave it out to use the last long text in this chat as it is.' },
-  } } } };
-export const WRITE = name => `[The app turns your reply into a ${name} file by itself. Reply with only the text of the document, in Markdown, starting with its title as a heading.]`;
-export const KNOW = '[The app makes PDF and Word files itself. The user gets one by writing, for example, "convert it to PDF".]';
+    format: { type: 'string', enum: ['pdf', 'word', 'presentation', 'presentation_pdf'] }, title: { type: 'string', description: 'A short name for the file' },
+    look: { type: 'string', enum: ['modern', 'executive', 'editorial', 'fresh', 'bold', 'sunset', 'plain'], description: 'modern: indigo, for most things. executive: navy and gold, for business, finance and law. editorial: white and wine red, for stories and essays. fresh: green, for health, food, nature and schools. bold: orange and black, for pitches and events. sunset: plum and amber, for beauty, travel and parties. plain: for letters, CVs and contracts.' },
+    content: { type: 'string', description: `The complete text in Markdown. Leave it out to use the last long text in this chat as it is. ${BLOCKS} ${PAPER} For a presentation: ${SLIDES}${PICS(pics)}` },
+  } } } });
+export const WRITE = (fmt, name, pics) => `[The app turns your reply into a ${name} by itself. Reply with only the text of the ${isDeck(fmt) ? 'slides' : 'document'}, in Markdown. ${BLOCKS} ${isDeck(fmt) ? SLIDES : PAPER}${PICS(pics)}]`;
+export const KNOW = '[The app makes PDF files, Word files and presentations itself. The user gets one by writing, for example, "convert it to PDF" or "make a presentation about it".]';
 // The same request without the file type, for a model that refused because of it.
-export const without = t => t.replace(new RegExp(String.raw`\s*\b(?:and\s+)?(?:(?:convert|turn|save|export|put|make|send|give)\s+(?:it|this|that|me)?\s*)?(?:to|into|as|in)\s+(?:an?\s+)?` + TYPE + String.raw`(?:\s+(?:file|format|document))?`, 'gi'), '').replace(/\b(pdf|docx)( (file|document))?\b/gi, 'text').trim();
+export const without = t => t.replace(new RegExp(String.raw`\s*\b(?:and\s+)?(?:(?:convert|turn|save|export|put|make|send|give)\s+(?:it|this|that|me)?\s*)?(?:to|into|as|in)\s+(?:an?\s+)?` + TYPE + String.raw`(?:\s+(?:file|format|document))?`, 'gi'), '').replace(new RegExp(String.raw`\s*\b(?:as|in|into|to)\s+(?:an?\s+)?(?:power ?points?|pptx?)\b(?:\s+(?:file|format|presentation))?`, 'gi'), '').replace(/\b(pdf|docx|pptx?|power ?point)( (file|document|presentation))?\b/gi, 'text').trim();
