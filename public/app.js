@@ -1138,21 +1138,37 @@ async function api(path, body) {
   return j;
 }
 const STEPS = {
-  email: ['Welcome to Olad', 'Enter your email to log in or get an account.', 'Continue'],
-  login: ['Log in to your email', 'Welcome back. Enter your password.', 'Log in'],
-  signup: ['Create your account', 'Choose a password with at least 8 characters.', 'Create account'],
-  offline: ['Olad is not loading', '', 'Try again']
+  email: ['Log in or sign up', 'Enter your email. If you are new, you get an account.', 'Continue', 'Checking…'],
+  login: ['Log in to your email', 'Welcome back. Enter your password.', 'Log in', 'Logging in…'],
+  signup: ['Create your account', 'Choose a password for this email.', 'Create account', 'Creating your account…'],
+  offline: ['Olad is not loading', '', 'Try again', 'Trying again…']
 };
 function showAuth(to, err = '') {
   step = to; const [t, p, b] = STEPS[to], pw = to === 'login' || to === 'signup';
-  $('authTitle').textContent = t; $('authText').textContent = p; $('authOk').textContent = b;
+  $('authTitle').textContent = t; $('authText').textContent = p; $('authText').hidden = !p; $('authOk').textContent = b;
   $('email').readOnly = pw; $('email').hidden = document.querySelector('label[for=email]').hidden = to === 'offline';
-  $('passRow').hidden = $('authBack').hidden = !pw; $('pass').value = '';
+  $('passRow').hidden = $('authBack').hidden = !pw; $('pass').value = ''; $('passHint').hidden = to !== 'signup'; showPass(false); passLeft();
   $('pass').autocomplete = to === 'signup' ? 'new-password' : 'current-password';
   authErr(err); $('authForm').hidden = false;
   if (to !== 'offline') $(pw ? 'pass' : 'email').focus();
+  look(); barColor(true);
 }
+// The phone's status bar takes the colour of the top of these pages, and the usual one after login.
+const bars = [...document.querySelectorAll('meta[name=theme-color]')].map(m => [m, m.content]);
+function barColor(on) { bars.forEach(([m, usual], i) => { m.content = on ? ['#2a3fe0', '#2334c4'][i] : usual; }); }
 function authErr(t) { $('authErr').textContent = t; $('authErr').hidden = !t; }
+const authBusy = on => { $('authOk').disabled = on; $('authOk').textContent = STEPS[step][on ? 3 : 2]; };
+function showPass(on) { $('pass').type = on ? 'text' : 'password'; $('passShow').textContent = on ? 'Hide' : 'Show'; $('passShow').setAttribute('aria-pressed', on); }
+function passLeft() { const n = 8 - $('pass').value.length; $('passLeft').textContent = n === 8 ? 'Use at least 8 characters.' : n > 1 ? `${n} more characters.` : n === 1 ? '1 more character.' : 'Long enough.'; $('passLeft').classList.toggle('ok', n <= 0); }
+// The eye of the big logo looks at the form, follows the email while it is typed, and closes for a hidden password.
+function look() {
+  const at = document.activeElement, typed = Math.min($('email').value.length, 28) / 28;
+  $('auth').classList.toggle('shut', step === 'offline' || (at === $('pass') && at.type === 'password'));
+  $('authEye').style.transform = at === $('email') && step === 'email' ? `translate(${-2 + typed * 4}px,3px)` : 'translate(0,2px)';
+}
+for (const t of ['focusin', 'focusout', 'input']) $('authForm').addEventListener(t, () => requestAnimationFrame(look));
+$('authForm').addEventListener('input', () => { passLeft(); authErr(''); });
+$('passShow').onclick = () => { showPass($('pass').type === 'password'); $('pass').focus(); };
 $('authBack').onclick = () => showAuth('email');
 $('authForm').onsubmit = async e => {
   e.preventDefault(); if ($('authOk').disabled) return;
@@ -1160,7 +1176,7 @@ $('authForm').onsubmit = async e => {
   const email = $('email').value.trim(), password = $('pass').value; authErr('');
   if (step !== 'email' && !password) return authErr('Enter your password.');
   if (step === 'signup' && password.length < 8) return authErr('Use at least 8 characters.');
-  $('authOk').disabled = true;
+  authBusy(true);
   try {
     if (step === 'email') showAuth((await api('check', { email })).exists ? 'login' : 'signup');
     else { await api(step, { email, password }); signal(); await start(await api('me')); }
@@ -1168,7 +1184,7 @@ $('authForm').onsubmit = async e => {
     if (x.code === 'exists') showAuth('login', x.error);
     else if (x.code === 'unknown') showAuth('signup', x.error);
     else { authErr(x.error || 'Something went wrong. Try again.'); if (x.code === 'wrong') $('pass').select(); }
-  } finally { $('authOk').disabled = false; }
+  } finally { authBusy(false); }
 };
 $('outBtn').onclick = async () => {
   const b = $('outBtn'); b.disabled = true; b.textContent = 'Saving your chats and logging out…';
@@ -1253,7 +1269,7 @@ async function start({ user: u, setup: x }) {
   // Without a key here, wait for the account's own keys, so that the first message uses them.
   const ready = KEYED.some(p => ownKeys(p).length) || setup.has.length > 0 || chats.length > 0, first = ready ? trySync() : sync();
   if (!ready) await first;
-  $('pass').value = ''; document.body.classList.add('in');
+  $('pass').value = ''; showPass(false); barColor(false); document.body.classList.add('in');
   chat = blank(); draw(); freshen(); first.finally(() => {
     // "Free models (automatic)" was the first choice before Olad could pick by itself. This changes it once.
     if (!times.paid) { change('paid', false); if (S.model.id === FREE.id) { change('model', AUTO); drawSide(); } freshen(); }
@@ -1263,9 +1279,9 @@ async function start({ user: u, setup: x }) {
   first.then(async () => { const used = inUse(), left = (await files.localIds()).filter(id => !used.has(id) && !todo.includes(id)); if (left.length) files.drop(left); });
 }
 async function boot() {
-  $('authOk').disabled = true;
+  authBusy(true);
   try { const me = await api('me'); if (me.user) await start(me); else showAuth('email'); }
   catch (x) { showAuth('offline', x.error || 'Something went wrong. Try again.'); }
-  finally { $('authOk').disabled = false; }
+  finally { authBusy(false); }
 }
 boot();
