@@ -29,7 +29,7 @@ const run = async (name, x) => { const r = await link().run(name, { goal: 'Testi
 async function step(name, x, cards = []) { const p = run(name, x); for (const c of cards) if (!await press(c)) ok(`card for ${JSON.stringify(x)}`, false, 'did not show'); return p; }
 const item = (t, re) => +t.split('\n').find(l => /^\[\d+\]/.test(l) && re.test(l))?.match(/\d+/)[0] || 0;
 async function own(label) { // a button of the app's own screen, found by its words
-  for (let i = 0; i < 8; i++) { sh('uiautomator dump /sdcard/u.xml'); const m = sh('cat /sdcard/u.xml').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`)); if (m) { sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
+  for (let i = 0; i < 8; i++) { const m = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml 2>/dev/null; true').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`)); if (m) { sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
 }
 async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = await own('Turn on'); for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); return yes && !!code && at(code).state().on; }
 

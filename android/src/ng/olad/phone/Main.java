@@ -57,10 +57,11 @@ public class Main extends Activity {
   private void rights() {
     Toast.makeText(this, "Choose Olad Phone and turn it on.", Toast.LENGTH_LONG).show(); startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
   }
+  private static void put(TextView t, String s) { if (!s.contentEquals(t.getText())) t.setText(s); } // only when it changes, or screen readers never come to rest
   private void show() {
     boolean ready = Hands.me != null, linked = Code.kept(this), on = ready && Hands.me.on();
-    state.setText(on ? "On. " + Hands.me.note() : !linked ? "Off. Connect your Olad account first." : !ready ? "Off. Give the right in step 2." : "Off. Olad can’t see or do anything on this phone.");
-    go.setText(on ? "Turn off" : "Turn on"); go.setEnabled(on || (ready && linked)); link.setText(linked ? "Connect again" : "Connect"); right.setText(ready ? "Right given. Open Accessibility" : "Open Accessibility");
+    put(state, on ? "On. " + Hands.me.note() : !linked ? "Off. Connect your Olad account first." : !ready ? "Off. Give the right in step 2." : "Off. Olad can’t see or do anything on this phone.");
+    put(go, on ? "Turn off" : "Turn on"); go.setEnabled(on || (ready && linked)); put(link, linked ? "Connect again" : "Connect"); put(right, ready ? "Right given. Open Accessibility" : "Open Accessibility");
   }
   @Override protected void onResume() { super.onResume(); tick.run(); }
   @Override protected void onPause() { super.onPause(); clock.removeCallbacks(tick); }
