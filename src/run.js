@@ -49,7 +49,10 @@ export class Run {
     const call = caller(async (p, what, key, o) => {
       if (p !== 'cloudflare' && p !== 'classic' && !own(p).includes(key) && !may(cfg, picks, p, what, o.body)) throw { status: 403, shown: 'This model is not turned on for users.' };
       const r = await send(this.env, p, what, key, { ...o, apis: cfg.apis, body: o.body && JSON.stringify(o.body) });
-      if (p === 'cloudflare' || p === 'classic' || cfg.admin || !own(p).includes(key)) await this.watchLimit(p, what, r, cfg); return r;
+      if (p === 'cloudflare' || p === 'classic' || cfg.admin || !own(p).includes(key)) await this.watchLimit(p, what, r, cfg);
+      // A model that the service took away is no longer shown to users. OpenRouter also says 404 when only this message does not fit.
+      if (what === 'chat' && !own(p).includes(key) && (r.status === 410 || r.status === 404 && p !== 'openrouter') && cfg.open.some(m => m.p === p && m.id === o.body?.model)) this.broke?.(p, o.body.model)?.catch(() => {});
+      return r;
     }, p => (keys[p] || []).flatMap(k => k === SHARE ? cfg.keys[p] || [] : [k]));
     ask.quiet = !this.lab;
     if (ask.sys) {

@@ -6,7 +6,7 @@ import * as art from './draw.js';
 import * as video from './video.js';
 import * as conv from './convert.js';
 import { wantsPicker, saveFolder } from './folder.js';
-import { AUTO, kindOf, choose, spares, isSpare, blind } from './pick.js';
+import { AUTO, kindOf, choose, best, spares, isSpare, blind } from './pick.js';
 import { recall, PAST } from './recall.js';
 import { caller, cheapest, NAMES, SPENT, CLOUD_PAINTER, learn as learnNames } from './talk.js';
 import { connections } from './links.js';
@@ -51,8 +51,9 @@ const store = {
 };
 const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
 // Settings that follow the account. "key" and "keys" hold the first key of each service, "more" the rest.
+// "pick" is the model that a user chose from the owner's list.
 // "model" answers every message, and the models in "team" answer beside it. "paid" lets the automatic choice cost credit.
-const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [], who: '' }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [], skills: [] };
+const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], pick: null, persona: { name: '', text: '' }, memory: { on: true, list: [], who: '' }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [], skills: [] };
 let S = structuredClone(DEFAULTS), chats = [], chat = null, tray = [], times = {}, gone = {};
 let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
@@ -138,14 +139,14 @@ const SERVICES = {
   zai: { name: NAMES.zai, link: 'https://z.ai/manage-apikey/apikey-list', sees: [] },
   pollinations: { name: NAMES.pollinations, link: 'https://enter.pollinations.ai/keys', like: /^sk_/, sees: [] }, // only makes pictures
 };
-const svcOf = m => m.p || 'openrouter', svc = () => svcOf(model()), TEAM = 3;
+const svcOf = m => m.p || 'openrouter', svc = () => svcOf(model()), TEAM = 10;
 // Cloudflare's models run on the account that Olad itself runs on. This word only stands in for a key.
 // Writes a website's files much faster than the backups, and shows them while it writes, but cannot see pictures.
 const BUILDER = { p: 'cloudflare', m: '@cf/zai-org/glm-4.7-flash' };
 const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
 // The services that the owner added with a base URL stand beside the others. What their models see is told by few of them, so the name decides.
 const isOwn = p => /^own[a-z]{8}$/.test(p), SEES = /gpt-(4o|4\.1|[5-9])|chatgpt|\bo[34]\b|claude|gemini|gemma-[34]|grok-[4-9]|pixtral|mistral-(small|medium|large)-3|llama-4|llava|vision|[-\d]vl\b|\d(\.\d)?v\b|kimi-k[2-9]\.|omni/i;
-const NO_CHAT = /embed|tts|whisper|speech|moderation|rerank|transcri|dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|seedream|veo-|sora|lyria|realtime/i;
+const NO_CHAT = /embed|tts|whisper|speech|moderation|rerank|transcri|dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|seedream|veo-|sora|lyria|realtime|nvclip|nemoguard|safety|guard-|reward|-parse|translate|deplot|bge-|retriever|cosmos-(predict|transfer)/i;
 function addOwn() {
   const l = setup.apis || []; learnNames(l);
   for (const p of KEYED.filter(p => isOwn(p) && !l.some(a => a.id === p))) { delete SERVICES[p]; KEYED.splice(KEYED.indexOf(p), 1); }
@@ -158,8 +159,9 @@ const nameOf = p => SERVICES[p]?.name || 'Free models, unless you allow paid one
 const sameModel = (a, b) => a.id === b.id && svcOf(a) === svcOf(b);
 // Every chosen model that has a key, the main one first.
 // Users get the model that the owner chose for everyone. The admin page can try any.
-// The coding agent can have a model of its own, and is always one model.
-const model = c => LAB ? S.model : c?.code && setup.coder || setup.main;
+const picked = () => S.pick && (S.pick.p === 'auto' ? AUTO : (setup.models || []).find(m => sameModel(m, S.pick)));
+// The coding agent can have a model of its own, unless the user picked one, and is always one model.
+const model = c => { if (LAB) return S.model; const own = picked(); return c?.code && setup.coder && (own || AUTO).p === 'auto' ? setup.coder : own || setup.main; };
 const chosen = c => !LAB || c?.code ? [model(c)] : [S.model, ...S.team].filter((m, i, all) => keyOf(svcOf(m)) && all.findIndex(x => sameModel(x, m)) === i).slice(0, TEAM);
 // Calls a service. OpenRouter is called directly, the others through Olad's own server.
 const call = caller(async (p, what, key, { body, signal } = {}) => {
@@ -168,9 +170,11 @@ const call = caller(async (p, what, key, { body, signal } = {}) => {
     ? { method: body ? 'POST' : 'GET', headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) } }
     : { method: 'POST', headers: { 'X-Service-Key': key, 'Content-Type': 'application/json' } };
   const r = await fetch(straight ? OR + direct[what] : `/api/relay/${p}/${what}`, { ...init, signal, body: body && JSON.stringify(body) });
-  if (!r.ok && !straight && !r.headers.get('X-Service')) throw { shown: (await r.json().catch(() => null))?.error || 'Olad could not pass this on. Try again.' };
+  if (!r.ok && !straight && !r.headers.get('X-Service')) { const j = await r.json().catch(() => null); throw { code: j?.code, shown: j?.error || 'Olad could not pass this on. Try again.' }; }
   return r;
 }, p => keysOf(p));
+// The same with the owner's keys only, to test what they can do.
+const shared = (p, body, signal) => call(p, 'chat', { key: p === 'cloudflare' ? CLOUD : SHARE, body, signal });
 // Models that think first unless told otherwise, and can be asked to think less.
 const quick = x => !!x && x.default_enabled !== false && (x.supported_efforts === null || !!x.supported_efforts?.includes('low'));
 // Pollinations' list of picture models, cheapest first where the price is for a whole picture.
@@ -194,7 +198,7 @@ function loadList(p) {
     if (!Array.isArray(all)) throw 0;
     if (p === 'pollinations') return paintersIn(all);
     if (p === 'cloudflare') return all.map(m => ({ ...m, p, makes: ['text'], note: 'Free', extra: `about ${m.day} messages a day` }));
-    if (isOwn(p)) return all.map(m => { const id = String(m.id || m.name), sees = m.architecture?.input_modalities || m.input_modalities; return { p, id, name: m.display_name || m.name || id, sees: Array.isArray(sees) ? [...new Set(['text', ...sees])] : SEES.test(id) ? ['text', 'image'] : ['text'], makes: ['text'], tools: m.supported_parameters?.includes?.('tools') ?? true, type: m.type }; }).filter(m => !NO_CHAT.test(m.id) && !/^(image|embedding|audio|video|rerank|moderation|transcribe)$/.test(m.type)).map(({ type, ...m }) => m);
+    if (isOwn(p)) return all.map(m => { const id = String(m.id || m.name), sees = m.architecture?.input_modalities || m.input_modalities; return { p, id, name: m.display_name || m.name || id.split('/').pop(), sees: Array.isArray(sees) ? [...new Set(['text', ...sees])] : SEES.test(id) ? ['text', 'image'] : ['text'], makes: ['text'], tools: m.supported_parameters?.includes?.('tools') ?? true, type: m.type }; }).filter(m => !NO_CHAT.test(m.id) && !/^(image|embedding|audio|video|rerank|moderation|transcribe)$/.test(m.type)).map(({ type, ...m }) => m);
     if (p !== 'openrouter') return all.map(m => ({ p, id: String(m.id).replace(/^models\//, ''), name: m.display_name || String(m.id).replace(/^models\//, ''), sees: SERVICES[p].sees, makes: ['text'] })).filter(m => !NOT_CHAT.test(m.id));
     const price = m => { const a = +m.pricing?.prompt, b = +m.pricing?.completion; return a === 0 && b === 0 ? 'Free' : a >= 0 && b >= 0 ? `$${+(a * 1e6).toFixed(3)} in, $${+(b * 1e6).toFixed(3)} out per million tokens` : 'Price varies'; };
     const out = all.map(m => ({ p, id: m.id, name: m.name || m.id, sees: m.architecture?.input_modalities || ['text'], makes: m.architecture?.output_modalities || ['text'], note: price(m), cost: +m.pricing?.prompt, tools: m.supported_parameters?.includes('tools') ?? true, quick: quick(m.reasoning) })).filter(m => m.makes.includes('text') || m.makes.includes('image'));
@@ -212,12 +216,12 @@ function learnFacts(p, l) {
 }
 const pays = () => setup.paid || S.paid && KEYED.some(p => ownKeys(p).length); // may Automatic use models that cost credit?
 const freshen = () => {
-  if (chosen().some(m => svcOf(m) === 'auto') && !(Date.now() - facts.picked < 6 * 36e5)) api('picks', {}).then(r => { if (r.picks) { facts.picks = r.picks; facts.picked = Date.now(); store.set('facts', facts); } }).catch(() => {});
+  if (chosen().some(m => svcOf(m) === 'auto') && !(facts.picks?.order && Date.now() - facts.picked < 6 * 36e5)) api('picks', {}).then(r => { if (r.picks) { facts.picks = r.picks; facts.picked = Date.now(); store.set('facts', facts); } }).catch(() => {});
   if (pays() && chosen().some(m => svcOf(m) === 'auto')) for (const p of KEYED) if (!/^(pollinations|openrouter)$/.test(p) && keyOf(p) && !facts.lists?.[p]) loadList(p).catch(() => {});
   for (const p of new Set([...chosen().map(svcOf), ...(keyOf('pollinations') ? ['pollinations'] : []), 'cloudflare'])) if (p !== 'auto' && !(Date.now() - facts.at?.[p] < 864e5)) loadList(p).catch(() => {});
 };
 async function abilities(model = S.model) {
-  const p = svcOf(model), known = [setup.main, setup.coder].find(m => m?.sees && sameModel(m, model)) || facts[p + ' ' + model.id] || Object.values(facts.picks || {}).flatMap(Object.values).flat().find(m => p === 'openrouter' && m.id === model.id) || facts.lists?.[p]?.find(m => m.id === model.id); if (known) return known;
+  const p = svcOf(model), known = [setup.main, setup.coder].find(m => m?.sees && sameModel(m, model)) || facts[p + ' ' + model.id] || (setup.models || []).find(m => sameModel(m, model)) || Object.values(facts.picks || {}).flatMap(Object.values).flat().find(m => p === 'openrouter' && m.id === model.id) || facts.lists?.[p]?.find(m => m.id === model.id); if (known) return known;
   if (isSpare(p, model.id)) return { sees: blind(p, model.id) ? ['text'] : ['text', 'image'], makes: ['text'], tools: true };
   if (model.id === FREE.id || p === 'auto') return { sees: ['text', 'image'], makes: ['text'], tools: true };
   const m = await loadList(p).then(l => l.find(m => m.id === model.id), () => null);
@@ -356,7 +360,8 @@ function drawSide() {
     return `${head}<li class="${c === chat ? 'on' : c.unread && !runs.has(c) ? 'new' : ''}"><button class="open" data-id="${esc(c.id)}">${runs.has(c) ? '<i class="live" role="img" aria-label="Working"></i>' : ''}${esc(c.title || 'New chat')}</button><button class="del" data-id="${esc(c.id)}" aria-label="Delete chat ${esc(c.title)}">${ICON.x}</button></li>`;
   }).join('') || `<p>${q ? 'Nothing matches.' : chat.code ? 'Your coding sessions will be listed here.' : 'Your chats will be listed here.'}</p>`;
   proj.side(); $('where').hidden = LAB || !proj.of(chat); if (!$('where').hidden) $('where').innerHTML = ICON.proj + `<span>${esc(proj.of(chat).name)}</span>`;
-  if (!LAB) return void ($('setBtn').innerHTML = ICON.set + '<span>Settings</span>');
+  document.body.classList.toggle('pick', !LAB && !!setup.models?.length && $('where').hidden);
+  if (!LAB) return void ($('model').innerHTML = `<span>${esc(shortName(model().name))}</span>${ICON.down}`, $('setBtn').innerHTML = ICON.set + '<span>Settings</span>');
   const team = chosen().length;
   $('model').innerHTML = `<span>${esc(shortName(S.model.name))}</span>${team > 1 ? `<b>+${team - 1}</b>` : ''}${ICON.down}`;
   $('teamBtn').hidden = team < 2; $('teamBtn').textContent = `${team} charges`; $('teamBtn').title = `${team} models answer each message, and each one charges separately`;
@@ -654,11 +659,15 @@ const noteOf = (r, live, m) => Object.defineProperty(r, 'note', { get: () => liv
 
 // Which model answers, and which take over if it fails: { p, m, next }.
 function pickFor(m, chat) {
-  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(!LAB || /(:free|^openrouter\/free)$/.test(m.id) ? { next: [...spares(setup.spare || [], filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind))), ...BACKUP, ...(m.id === FREE.id || !keyOf('openrouter') ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
+  // The models that the owner tested, best first for this message. Those that cost credit wait for the owner's OK.
+  const tested = (kind, need) => best((setup.models || []).filter(x => !x.pay || pays() || setup.spare?.includes(x.p)), facts.picks, kind, need);
+  const seen = filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind));
+  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(!LAB || /(:free|^openrouter\/free)$/.test(m.id) ? { next: [...(LAB ? [] : tested(kindOf(said(chat.msgs)).replace('draw', 'chat'), seen ? 'image' : '').filter(x => !sameModel(x, m)).slice(0, 3).map(x => ({ p: x.p, m: x.id }))), ...spares(setup.spare || [], filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind))), ...BACKUP, ...(m.id === FREE.id || !keyOf('openrouter') ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
   const words = said(chat.msgs), last = { ...chat.msgs.findLast(m => m.role === 'user'), content: words }, page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
   const kind = chat.code ? 'code' : kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content) }).replace('draw', keyOf('pollinations') || !pays() ? 'chat' : 'draw'), o = { paid: pays(), router: !!keyOf('openrouter'), others: pays() ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
   let l = kinds.includes('video') ? choose(facts.picks, kind === 'draw' ? 'chat' : kind, { ...o, need: 'video' }) : [];
   if (!l.length) l = choose(facts.picks, kind, { ...o, need: kinds.some(k => /^(image|video|frames)$/.test(k)) || kind === 'draw' && kinds.includes('image') ? 'image' : '' });
+  if (kind !== 'draw' && !kinds.includes('video')) { const t = tested(kind, seen ? 'image' : '').slice(0, 4); l = [...t, ...l.filter(x => !t.some(y => sameModel(x, y)))].slice(0, 6); }
   const all = l.map(x => ({ p: x.p, m: x.id }));
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
   const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
@@ -1089,9 +1098,10 @@ function drawSet(tab) {
   $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length && !S.memory.who; if (document.activeElement !== $('mWho')) $('mWho').value = S.memory.who || '';
   $('mList').innerHTML = S.memory.list.map(x => `<li><span>${esc(x.text)}</span><button class="bad" data-id="${esc(x.id)}" aria-label="Forget: ${esc(x.text)}">Forget</button></li>`).toReversed().join('') || '<li><span class="hint">Nothing saved yet. Tell Olad about yourself in any chat, or add something above.</span></li>';
   $('kList').innerHTML = KEYED.flatMap(p => ownKeys(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
-  $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); if (tab) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
+  $('accApi').hidden = !setup.admin; $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); if (tab) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
 }
 $('setBtn').onclick = () => openSettings();
+$('accAdd').onclick = () => { $('set').close(); adm.open('keys', 'other'); }; $('accAll').onclick = () => { $('set').close(); adm.open('keys'); };
 $('set').querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) drawSet(b.dataset.t); };
 $('set').querySelector('.tabs').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const all = [...e.currentTarget.children], b = all[(all.indexOf(document.activeElement) + d + all.length) % all.length]; b.focus(); drawSet(b.dataset.t); };
 let personaTimer;
@@ -1111,15 +1121,23 @@ function setKeys(p, list) {
 }
 $('kList').onclick = e => { const b = e.target.closest('button'); if (b) { setKeys(b.dataset.p, ownKeys(b.dataset.p).filter((k, i) => i !== +b.dataset.i)); drawSet(); drawSide(); } };
 /* ---- Model picker ---- */
-let need = '', ready = {}, only = '', several = false, forAll = false; // forAll: the model that every user gets is chosen
+let need = '', ready = {}, only = '', several = false, forAll = false; // forAll: the model that every user gets is chosen. 'add': one more that users may choose
 async function openModels(n = '', p = '', all4 = false) {
-  forAll = all4; $('modTitle').textContent = forAll === 'coder' ? 'Model for the coding agent' : forAll ? 'Model for all users' : 'Model for your test chats'; for (const id of ['several', 'quick']) $(id).closest('label').hidden = forAll;
-  need = n; only = p; several = !forAll && S.team.length > 0; $('find').value = ''; show($('modDlg')); ready = {}; drawModels();
+  forAll = all4; $('modTitle').textContent = !LAB && !setup.admin ? 'Choose a model' : forAll === 'coder' ? 'Model for the coding agent' : forAll === 'add' ? 'Add a model for users' : forAll ? 'First model for users' : LAB ? 'Model for your test chats' : 'Choose a model'; const user = !LAB && !forAll; for (const id of ['several', 'quick']) $(id).closest('label').hidden = !!forAll || user;
+  $('need').hidden = $('modKeys').hidden = user; $('find').hidden = user && (setup.models || []).length < 9;
+  need = n; only = p; several = !forAll && S.team.length > 0; $('find').value = ''; show($('modDlg')); ready = {}; drawModels(); if (user) return;
   const all = Object.keys(SERVICES).filter(p => keyOf(p) || p === 'openrouter');
   await Promise.all(all.map(async p => { try { ready[p] = await loadList(p); } catch (e) { ready[p] = e?.shown || 'Could not load the models. Close this and open it again.'; } drawModels(); }));
 }
 const FITS = { free: m => m.note === 'Free' || m.id === FREE.id, image: m => m.sees.includes('image'), video: m => m.sees.includes('video'), draw: m => m.makes.includes('image') };
+// What a user sees: only models that work and that the owner turned on, without the names of the services.
+function drawMine() {
+  const q = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), now = model(), l = [AUTO, ...(setup.main.p === 'auto' ? [] : [setup.main]), ...setup.models].filter((m, i, all) => all.findIndex(x => shortName(x.name) === shortName(m.name)) === i || sameModel(m, now));
+  for (const id of ['chosen', 'paintRow', 'modDone']) $(id).hidden = true;
+  $('models').innerHTML = l.filter(m => q.every(w => m.name.toLowerCase().includes(w))).map(m => `<button data-p="${m.p}" data-id="${esc(m.id)}" aria-current="${sameModel(m, now)}">${esc(shortName(m.name))}${m.p === 'auto' ? '<small>Olad picks the best model for each task</small>' : m.sees?.includes('image') ? '<small>Understands pictures</small>' : ''}</button>`).join('') || '<p class="none">No models match. Try a shorter search.</p>';
+}
 function drawModels() {
+  if (!LAB && !forAll) return drawMine();
   const main = forAll ? forAll === 'coder' && setup.coder || setup.main : S.model, picked = [main, ...(forAll ? [] : S.team)], on = m => picked.some(x => sameModel(x, m));
   $('several').checked = several; $('quick').checked = S.quick; $('modDone').hidden = !several;
   $('modDone').textContent = picked.length > 1 ? `Use these ${picked.length} models` : 'Use this model';
@@ -1129,16 +1147,17 @@ function drawModels() {
   $('chosen').hidden = !several;
   $('chosen').innerHTML = picked.map((m, i) => `<li><span><b>${esc(shortName(m.name))}</b><small>${nameOf(svcOf(m))}${keyOf(svcOf(m)) ? '' : ' · no key, so it is skipped'}</small></span>${picked.length > 1 ? `<button class="icon" data-i="${i}" aria-label="Remove ${esc(m.name)}">${ICON.x}</button>` : ''}</li>`).join('');
   for (const b of $('need').children) b.setAttribute('aria-pressed', b.dataset.n === need);
-  const q = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), order = Object.keys(SERVICES).filter(p => keyOf(p) || p === 'openrouter').sort((a, b) => (b === only) - (a === only));
-  const auto = q.length || need ? '' : `<button data-p="auto" data-id="auto" data-name="${AUTO.name}" ${several ? `aria-pressed="${on(AUTO)}"` : `aria-current="${sameModel(AUTO, main)}"`}>${AUTO.name}<small>Olad picks a model for each message, and switches to another when one fails or is too slow</small></button>`;
+  const q = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), order = Object.keys(SERVICES).filter(p => forAll === 'add' ? p === 'cloudflare' || p !== 'pollinations' && setup.has.includes(p) : keyOf(p) || p === 'openrouter').sort((a, b) => (b === only) - (a === only));
+  const auto = q.length || need || forAll === 'add' ? '' : `<button data-p="auto" data-id="auto" data-name="${AUTO.name}" ${several ? `aria-pressed="${on(AUTO)}"` : `aria-current="${sameModel(AUTO, main)}"`}>${AUTO.name}<small>Olad picks a model for each message, and switches to another when one fails or is too slow</small></button>`;
   $('models').innerHTML = auto + order.map(p => {
     const l = ready[p], head = `<h3>${SERVICES[p].name}</h3>`;
     if (!l) return head + '<p class="none">Loading models…</p>';
     if (typeof l === 'string') return head + `<p class="err">${esc(l)}</p>`;
-    const hit = l.filter(m => (!need || FITS[need](m)) && q.every(w => (m.name + ' ' + m.id).toLowerCase().includes(w)));
+    const ok = setup.works?.[p], there = m => forAll === 'add' && setup.models.some(x => sameModel(x, m)); // after a test, only the models that work
+    const hit = l.filter(m => (!ok || ok.includes(m.id)) && !(forAll === 'add' && !m.makes.includes('text')) && (!need || FITS[need](m)) && q.every(w => (m.name + ' ' + m.id).toLowerCase().includes(w)));
     if (!hit.length) return order.length > 1 && (q.length || need) ? '' : head + '<p class="none">No models match.</p>';
     const can = m => [m.note, m.extra, m.sees.includes('video') ? 'pictures and video' : m.sees.includes('image') && (p === 'openrouter' || p === 'cloudflare') ? 'pictures' : '', m.makes.includes('image') ? 'makes pictures' : ''].filter(Boolean).join(' · ');
-    return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${sameModel(m, main)}"`}>${esc(m.name)}${can(m) || m.id !== m.name ? `<small>${esc(can(m) || m.id)}</small>` : ''}</button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
+    return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${forAll === 'add' ? there(m) : sameModel(m, main)}"`}>${esc(m.name)}${can(m) || m.id !== m.name ? `<small>${esc(can(m) || m.id)}</small>` : ''}</button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
   }).join('') || auto || '<p class="none">No models match. Try a shorter search.</p>';
 }
 $('model').onclick = () => openModels(); $('find').oninput = drawModels;
@@ -1147,6 +1166,8 @@ function setModels([first, ...rest]) { change('model', first); change('team', re
 $('models').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const m = { p: b.dataset.p, id: b.dataset.id, name: b.dataset.name }, now = [S.model, ...S.team];
+  if (!LAB && !forAll) { const x = [AUTO, setup.main, ...setup.models].find(x => sameModel(x, m)); change('pick', { p: x.p, id: x.id, name: x.name }); $('modDlg').close(); drawSide(); check(); freshen(); return; }
+  if (forAll === 'add') { const x = Array.isArray(ready[m.p]) && ready[m.p].find(x => x.id === m.id); if (x) adm.addOne(x).then(ok => ok && drawModels()); return; }
   if (forAll) { const x = Array.isArray(ready[m.p]) && ready[m.p].find(x => x.id === m.id) || {}; adm.set({ [forAll === 'coder' ? 'coder' : 'main']: { ...m, ...(x.sees ? { sees: x.sees, makes: x.makes, tools: x.tools !== false, quick: !!x.quick } : {}) } }); return $('modDlg').close(); }
   if (!several) { setModels([m]); return $('modDlg').close(); }
   const rest = now.filter(x => !sameModel(x, m));
@@ -1164,7 +1185,7 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, fit, openSite, getPack, admin: t => adm.open(t), chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, fit, openSite, getPack, admin: t => adm.open(t), chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
   get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; addOwn(); for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx), codes = coding(ctx);

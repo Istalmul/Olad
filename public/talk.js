@@ -12,7 +12,7 @@ export const learn = apis => { for (const a of apis || []) NAMES[a.id] = a.name 
 // Cloudflare's own models: no key, and a free amount for each day that everyone on this Olad shares.
 const CLOUD = {
   403: 'Cloudflare keeps this model for its paid plan. Pick another model.', 404: 'Cloudflare no longer has this model. Pick another model.', 413: 'This chat is too long for this model. Start a new chat, or pick another model.',
-  429: 'Today’s free Cloudflare amount is used up. It starts again at midnight UTC. Until then, pick a model from another service.', 503: 'This model is busy right now. Try again, or pick another model.',
+  429: 'Today’s free Cloudflare amount is used up. It starts again at midnight UTC. Until then, pick a model from another service. The owner can add one with a key in Admin settings, under API keys.', 503: 'This model is busy right now. Try again, or pick another model.',
 };
 export function explain(p, status, msg) {
   if (p === 'cloudflare' && CLOUD[status]) return CLOUD[status];
@@ -55,7 +55,7 @@ export function caller(send, keysOf) {
     catch (e) { if (e?.name === 'AbortError' || e?.shown) throw e; throw { again: true, shown: `Could not reach ${NAMES[p]}. Check your internet connection and try again.` }; }
     if (r.ok) return r;
     let j = await r.json().catch(() => null); if (Array.isArray(j)) j = j[0];
-    throw { status: r.status, again: r.status === 408 || r.status >= 500, shown: explain(p, r.status, typeof j?.error === 'string' ? j.error : j?.error?.message || j?.message) };
+    throw { status: r.status, again: r.status === 408 || r.status >= 500, shown: explain(p, r.status, typeof j?.error === 'string' ? j.error : j?.error?.message || j?.message || (typeof j?.detail === 'string' ? j.detail : '')) };
   }
   async function call(p, what, { key, ...o } = {}) {
     const all = key !== undefined ? [key] : [...keysOf(p)], at = all.indexOf(works[p]);
