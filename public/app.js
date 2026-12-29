@@ -292,7 +292,8 @@ function asksHTML(m, open) {
   return (m.asks || []).map((q, n) => q.state ? `<p class="hint">${q.state === 'no' ? 'Not allowed: ' : 'Allowed: '}${esc(q.what)}</p>` : `<div class="ask"><b>${esc(q.what)}?</b>${q.detail ? `<details><summary>See exactly what</summary><pre>${esc(q.detail)}</pre></details>` : ''}${open ? `<div class="btns"><button class="solid" data-a="allow" data-n="${n}">Allow</button><button class="line" data-a="always" data-n="${n}">Always for ${esc(q.app)}</button><button class="line" data-a="deny" data-n="${n}">Don’t allow</button></div>` : '<p class="hint">Not done.</p>'}</div>`).join('')
     + (m.choice ? quiz.html(m, open) : '')
     + (m.dates || []).map((d, n) => `<div class="pack">${artHTML(`data-a="date" data-n="${n}"`, 'cal', d.title, links.dateText(d))}</div>`).join('')
-    + (m.connect || []).map((n, i) => { const has = S.links.some(l => l.name === n || n === 'GitHub' && l.k === 'github'); return `<div class="pack">${artHTML(`data-a="connect" data-n="${i}"`, has ? 'ok' : 'plug', has ? `${n} is connected` : `Connect ${n}`, has ? 'Tap to go on' : 'Sign in and allow Olad to use it')}</div>`; }).join('')
+    + (m.connect || []).map((n, i) => { const has = S.links.some(l => l.name === n || n === 'GitHub' && l.k === 'github'), set = n === 'GitHub' && !setup.github && setup.admin; return `<div class="pack">${artHTML(`data-a="connect" data-n="${i}"`, has ? 'ok' : 'plug', has ? `${n} is connected` : `${set ? 'Set up' : 'Connect'} ${n}`, has ? 'Tap to go on' : set ? 'Once, for everyone who uses Olad' : ['Calendar', 'Android phone', 'Blender'].includes(n) || n === 'GitHub' && !setup.github ? 'See the steps' : 'Sign in and allow Olad to use it')}</div>`; }).join('')
+    + (m.place?.gone && open ? `<div class="pack">${artHTML('data-a="allow-repo"', 'plug', 'Choose repositories', 'Allow Olad to use it on GitHub')}</div>` : '')
     + (m.found || []).map((f, n) => `<div class="pack">${artHTML(`data-a="found" data-n="${n}"`, 'mind', f.names.length === 1 ? f.names[0] : count(f.names.length, 'skill', 'skills'), 'Look at it and add it')}</div>`).join('')
     + (m.tasks || []).map((t, n) => `<div class="pack">${artHTML(`data-a="task" data-n="${n}"`, 'clock', t.name, plans.text(t))}</div>`).join('')
     + (m.spawned?.length ? m.spawned.map(s => `<div class="pack">${artHTML(`data-a="goto" data-id="${esc(s.id)}"`, 'chat', s.title, 'Works on its own in this project')}</div>`).join('') : '')
@@ -538,7 +539,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : []), ...(byHand ? dev.tools() : [])],
-      title: c.title, chat: c.id, skills: own.forJob(), offers,
+      title: c.title, chat: c.id, skills: own.forJob(), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, ask: !msg.run.pack && !!last?.content, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive: !msg.n && !fmt && !draws, folders: [...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
@@ -579,7 +580,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     nextRun(c, msg);
   }
 }
-const MADE = ['web', 'sent', 'steps', 'choice', 'notes', 'spawn', 'asks', 'used', 'dates', 'tasks', 'connect', 'found']; // what the server fills in beside the text
+const MADE = ['web', 'sent', 'steps', 'choice', 'notes', 'spawn', 'asks', 'used', 'dates', 'tasks', 'connect', 'found', 'place']; // what the server fills in beside the text
 const sentIn = msgs => msgs.flatMap(replies).flatMap(m => m.sent || []);
 async function begin(c, msg, r, job) {
   if (job.apps?.length) await links.freshen(job.apps);
@@ -700,6 +701,7 @@ async function finish(c, msgs, fresh) {
   if (c === chat) draw(); else drawSide();
   const msg = c.msgs.at(-1);
   if (!chats.includes(c)) return;
+  links.keep(c, msg.place);
   if (c !== chat && here && !ctl.signal.aborted) toast(`${msg.err ? 'The reply stopped' : 'The reply is ready'} in “${c.title.slice(0, 40)}”.`);
   if (msg.err) return;
   // Code that makes a web page opens full screen by itself.
@@ -841,16 +843,20 @@ async function convert({ fmt, files: list, md, from }) {
 
 async function submit() {
   const t = $('box').value.trim(); if ((!t && !tray.length) || runs.has(chat) || submit.busy) return;
-  const local = conv.plan(t, tray, chat.msgs);
-  if (!local) { submit.busy = true; try { if (!await check()) return; } finally { submit.busy = false; } }
+  const local = conv.plan(t, tray, chat.msgs), app = !local && !tray.length && !deep && links.hear(chat, t);
+  if (!local && !app) { submit.busy = true; try { if (!await check()) return; } finally { submit.busy = false; } }
   const list = tray; tray = [];
   if (!chat.title) chat.title = (t || list[0].name).replace(/\s+/g, ' ').slice(0, 60);
-  chat.msgs.push({ role: 'user', content: t, ...(list.length ? { files: list } : {}), ...(deep && !local ? { deep } : {}) });
+  chat.msgs.push({ role: 'user', content: t, ...(list.length ? { files: list } : {}), ...(deep && !local ? { deep } : {}), ...(app ? app.mark : {}) });
   deep = false;
   todo.push(...list.map(f => f.id).filter(id => !todo.includes(id)));
   $('box').value = ''; fit(); drawTray(); save(); draw();
-  local ? convert(local) : ask();
+  if (!app) return local ? convert(local) : ask();
+  const c = chat; submit.busy = true; let next; try { next = await app.run(); } finally { submit.busy = false; }
+  if (next && await check()) ask(c);
 }
+// Adds a message that Olad wrote without a model.
+function tell(c, m) { c.msgs.push({ role: 'assistant', content: '', ...m }); if (chats.includes(c)) save(c); if (c === chat) draw(); else drawSide(); }
 // Adds a message for the user, or one from the app about something they allowed ("auto"), and gets the reply.
 function say(c, m) { if (runs.has(c)) return; c.msgs.push({ role: 'user', ...m }); if (m.files) todo.push(...m.files.map(f => f.id)); save(c); if (c === chat) draw(); ask(c); }
 // The run_code tool: runs in the sandbox of this page, with the files it needs, and keeps what it made in the user's files.
@@ -913,6 +919,7 @@ $('log').onclick = e => {
   else if (a === 'dev') dev.decide(m, b.dataset.h);
   else if (a === 'choose' || a[0] === 'q') quiz.tap(m, a, n);
   else if (a === 'date') links.addDate(b, m.dates[n]);
+  else if (a === 'allow-repo') links.allow(chat);
   else if (a === 'connect') links.connect(chat, m.connect[n], b);
   else if (a === 'found') { openSettings('skill'); own.find(m.found[n].link); }
   else if (a === 'task') plans.open(m.tasks[n]);
@@ -1177,10 +1184,11 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, tell, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
   get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; addOwn(); for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx);
+ctx.links = links; ctx.adm = adm;
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
 let installer = null;

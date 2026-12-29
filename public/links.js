@@ -1,6 +1,7 @@
 // Settings, Connections: the other systems that Olad can use for the user, and the cards that ask before it changes
 // something there. The tokens are saved encrypted in the user's account, and src/connect.js uses them.
 import { save as saveFile } from './files.js';
+import { placeIn, question, signIn, missing, answerOf, wantedApp } from './places.js';
 const G = s => 'https://www.googleapis.com/auth/' + s;
 // Services with a login of their own. "key" ones want a token instead.
 const APPS = [
@@ -54,27 +55,45 @@ export function connections(x) {
       return;
     }
     el.innerHTML = `<p>Connect Olad to your other apps, so that it can work in them for you. It always asks before it changes something there.</p>`
-      + (S.links.length ? `<ul class="rows">${S.links.map(l => `<li><i>${icon(l)}</i><span><b>${esc(l.name)}</b><small>${esc(l.about || '')}${l.always ? ' · changes without asking' : ''}</small></span>${l.slug ? `<a class="line" href="${esc(repos(l))}">Repositories</a>` : ''}${l.always ? `<button class="line" data-ask="${l.id}">Ask me</button>` : ''}<button class="bad" data-gone="${l.id}" aria-label="Remove ${esc(l.name)}">Remove</button></li>`).join('')}</ul>` : '')
+      + (S.links.length ? `<ul class="rows">${S.links.map(l => `<li><i>${icon(l)}</i><span><b>${esc(l.name)}</b><small>${esc([l.about, l.use].filter(Boolean).join(' · '))}${l.always ? ' · changes without asking' : ''}</small></span>${l.slug ? `<a class="line" href="${esc(repos(l))}">Repositories</a>` : ''}${l.always ? `<button class="line" data-ask="${l.id}">Ask me</button>` : ''}<button class="bad" data-gone="${l.id}" aria-label="Remove ${esc(l.name)}">Remove</button></li>`).join('')}</ul>` : '')
       + `<h3>Add a connection</h3><div class="tiles">${tile('github', 'GitHub', 'Code and repositories', 'run')}${tile('calendar', 'Calendar', 'See what is planned', 'cal')}${tile('phone', 'Android phone', 'Use the apps on it', 'phone')}${tile('blender', 'Blender', '3D models', 'box')}`
       + (x.setup.google ? GOOGLE.map(a => tile('g:' + a.name, a.name, a.about, 'plug')).join('') : '') + APPS.map(a => tile('a:' + a.name, a.name, a.about, 'plug')).join('') + tile('mcp', 'Another app', 'With an MCP address', 'plus') + '</div>';
   }
   const forget = () => { given = ''; try { sessionStorage.removeItem(KEEP); } catch {} };
   const bad = t => { const e = $('lErr'); if (e) { e.textContent = t; e.hidden = false; } else toast(t); };
   async function save({ installed, ...l }, chat = after) {
-    const r = await ask('check', { link: l }), old = l.k === 'github' && S.links.find(o => o.k === 'github'); put({ id: old ? old.id : id(), ...l, ...r, about: r.about || '' }); form = ''; after = ''; draw(); toast(`${l.name} is connected.`);
-    if (installed === false) { try { localStorage.setItem(at(), JSON.stringify({ step: 'repos', chat, t: Date.now() })); } catch {} await x.sync(); location.href = repos(l); return; } // now the user picks the repositories
-    goOn(chat, l.name);
+    const r = await ask('check', { link: l }), old = l.k === 'github' && S.links.find(o => o.k === 'github'); put({ id: old ? old.id : id(), ...(old?.use ? { use: old.use, fresh: old.fresh } : {}), ...l, ...r, about: r.about || '' }); form = ''; after = ''; draw(); toast(`${l.name} is connected.`);
+    if (installed === false) { try { localStorage.setItem(at(), JSON.stringify({ step: 'repos', chat, lab: x.lab, t: Date.now() })); } catch {} await x.sync(); location.href = repos(l); return; } // now the user picks the repositories
+    await goOn(chat, l.name);
   }
   const repos = l => `https://github.com/apps/${encodeURIComponent(l.slug)}/installations/new`;
   // The connection was asked for in a chat, so Olad goes on there.
-  function goOn(id, name) {
+  async function goOn(id, name) {
     const c = id && x.chats.find(c => c.id === id); if (!c || !!c.lab !== x.lab || x.runs.has(c)) return; if ($('set').open) $('set').close(); if (c !== x.chat) x.go(c);
+    const p = c.msgs.findLast(m => m.place?.app === name && m.place.use)?.place; if (p && !await settle(c, p)) return; const l = linkOf(name), folder = lastFolder(c);
+    if (l?.use) return x.say(c, { content: `[From the app: ${name} is connected now, and you have its tools. The user chose the ${placeIn(name)} ${l.use}${l.fresh ? `. It does not exist yet, so make it${name === 'GitHub' ? ' with new_repository' : ''}` : ''}. Do not ask for it again.${name === 'GitHub' && folder ? ` If the user wanted what you made in this chat to be there, save the folder "${folder}" to it with github_push now.` : ''} Go on with what the user asked.]`, auto: `${name} is connected: ${l.use}` });
     x.say(c, { content: `[From the app: ${name} is connected now, and you have its tools.${name === 'GitHub' ? ' If the user did not say which repository, list them and let the user pick.' : ''} Go on with what the user asked.]`, auto: `${name} is connected` });
   }
+  const linkOf = name => S.links.find(l => l.name === name || name === 'GitHub' && l.k === 'github'), lastFolder = c => c.msgs.flatMap(m => m.sent || []).at(-1)?.folder || '';
+  // Keeps the place that the user named with the connection. On GitHub Olad looks first whether it is there, and says so in the chat if not.
+  async function settle(c, p) {
+    const l = linkOf(p.app); if (!l || l.use === p.use && !p.fresh) return !!l; let r = { use: p.use, fresh: p.fresh };
+    if (l.k === 'github') try { const list = [{ ...l }]; await freshen(list); r = await ask('repo', { link: list[0], use: p.use, fresh: p.fresh }); } catch (e) { x.tell(c, { err: `${e?.error || 'GitHub could not be reached.'} Write the name again to try once more.`, place: { app: p.app, ask: true, use: p.use } }); return false; }
+    if (r.missing) { x.tell(c, { content: missing(r.use), place: { app: p.app, ask: true, use: r.use, gone: true } }); return false; }
+    put({ ...linkOf(p.app), use: r.use, fresh: !!r.fresh }); return true;
+  }
+  // Logins that end soon are made new before a message is sent. Where that fails, the app says so when it is used.
+  async function freshen(list) {
+    await Promise.all(list.filter(l => l.refresh && l.until && l.until < Date.now() + 5 * 6e4).map(async l => {
+      try { const t = await ask('renew', { link: { ...l, tools: undefined } }); Object.assign(l, t); const mine = S.links.find(o => o.id === l.id); if (mine) put({ ...mine, ...t }); } catch (e) { console.error(e); }
+    }));
+  }
+  const names = () => ['GitHub', ...(x.setup.google ? GOOGLE : []).map(a => a.name), 'Calendar', 'Android phone', 'Blender', ...APPS.map(a => a.name)];
+  const how = () => x.setup.github ? '' : x.setup.admin ? 'setup' : 'token';
   // The service shows its own login page and sends the user back to Olad, where back() goes on.
   async function login(a, client, chat = '') {
     const r = await ask('login', { ...a, client }); if (r.open) return save({ k: 'mcp', name: a.name, url: a.url }, chat);
-    try { localStorage.setItem(at(), JSON.stringify({ ...r.pending, chat, t: Date.now() })); } catch { throw { error: 'This browser does not let Olad remember the login. Turn off private browsing and try again.' }; }
+    try { localStorage.setItem(at(), JSON.stringify({ ...r.pending, chat, lab: x.lab, t: Date.now() })); } catch { throw { error: 'This browser does not let Olad remember the login. Turn off private browsing and try again.' }; }
     location.href = r.go;
   }
   document.addEventListener('click', async e => {
@@ -119,24 +138,40 @@ export function connections(x) {
       ]);
     },
     // Which apps are connected, for the model.
-    about: (l = S.links) => l.length ? `Apps that the user connected to you: ${l.map(l => l.name).join(', ')}.` : 'The user has not connected other apps to you yet.',
+    about: (l = S.links) => l.length ? `Apps that the user connected to you: ${l.map(l => l.name + (l.use ? ` (use the ${placeIn(l.name) || 'place'} ${l.use}${l.fresh ? ', which does not exist yet, so make it' : ''}, unless the user names another)` : l.k === 'github' ? ' (no repository chosen yet: when you need one, ask the user which)' : '')).join(', ')}.` : 'The user has not connected other apps to you yet.',
     forJob: () => S.links.map(({ about, ...l }) => l),
-    // Logins that end soon are made new before a message is sent. Where that fails, the app says so when it is used.
-    async freshen(list) {
-      await Promise.all(list.filter(l => l.refresh && l.until && l.until < Date.now() + 5 * 6e4).map(async l => {
-        try { const t = await ask('renew', { link: { ...l, tools: undefined } }); Object.assign(l, t); const mine = S.links.find(o => o.id === l.id); if (mine) put({ ...mine, ...t }); } catch (e) { console.error(e); }
-      }));
-    },
+    freshen,
     // The apps that a chat can offer to connect, and what happens after a tap on such a card.
-    offers: () => [...(S.links.some(l => l.k === 'github') ? [] : ['GitHub']), ...(x.setup.google ? GOOGLE : []).map(a => a.name), 'Calendar', 'Android phone', 'Blender', ...APPS.map(a => a.name)].filter(n => !S.links.some(l => l.name === n)),
+    offers: () => names().filter(n => placeIn(n) || !linkOf(n)),
+    linked: () => Object.fromEntries(S.links.map(l => [l.k === 'github' ? 'GitHub' : l.name, l.use || ''])), how,
+    keep: (c, p) => { if (p?.use && !p.ask && linkOf(p.app)) settle(c, p); }, // the model was told another place
+    // "Connect it to my GitHub", or the answer to Olad's question which repository. Olad does this itself, so it is quick and works when no model has time.
+    // Gives nothing for other messages. "mark" goes with the user's message, and run() says what comes next. After "next" the model goes on.
+    hear(c, text) {
+      const q = c.msgs.at(-1)?.role === 'assistant' && c.msgs.at(-1).place, a = q?.ask && answerOf(q.app, text, x.slug(lastFolder(c))), w = a ? { app: q.app, ...a } : wantedApp(text, names()); if (!w) return null;
+      const l = linkOf(w.app), P = placeIn(w.app); if (l && !w.use && (l.use || !P)) return null; const mark = w.use ? { place: { app: w.app, use: w.use, ...(w.fresh ? { fresh: true } : {}) } } : {}; if (a) mark.picked = true;
+      return { mark, async run() {
+        if (P && !w.use) return x.tell(c, { content: question(w.app), place: { app: w.app, ask: true } });
+        if (!l) return x.tell(c, { content: signIn(w.app, w, how()), connect: [w.app] });
+        if (await settle(c, w)) { x.toast(`${w.app}: ${linkOf(w.app).use}`); return 'next'; }
+      } };
+    },
+    // To the page of GitHub where the user chooses what Olad may use. back() goes on in the chat.
+    async allow(c) {
+      const l = linkOf('GitHub'); if (!l?.slug) { window.open('https://github.com/settings/tokens?type=beta', '_blank', 'noopener'); return; }
+      const p = c.msgs.at(-1).place; if (p?.gone) { p.ask = false; x.save(c); } try { localStorage.setItem(at(), JSON.stringify({ step: 'repos', chat: c.id, lab: x.lab, t: Date.now() })); } catch {} await x.sync(); location.href = repos(l);
+    },
     async connect(c, name, b) {
       if (busy) return; const has = S.links.find(l => l.name === name || name === 'GitHub' && l.k === 'github'); if (has) return goOn(c.id, has.name);
+      if (name === 'GitHub' && how() === 'setup') { await x.sync(); return x.adm.github(c.id); }
       const key = name === 'Android phone' ? 'phone' : name.toLowerCase(); if (FORMS[key] && !(key === 'github' && x.setup.github)) { form = key; after = c.id; return x.settings('link'); }
-      busy = true; b.disabled = true; toast('Opening the login…'); try { await x.sync(); await login(key === 'github' ? HUB : [...APPS, ...GOOGLE].find(a => a.name === name), null, c.id); } catch (e) { toast(e?.error || 'This app could not be connected. Try again.'); } finally { busy = false; b.disabled = false; }
+      busy = true; if (b) b.disabled = true; toast('Opening the login…'); try { await x.sync(); await login(key === 'github' ? HUB : [...APPS, ...GOOGLE].find(a => a.name === name), null, c.id); } catch (e) { toast(e?.error || 'This app could not be connected. Try again.'); } finally { busy = false; if (b) b.disabled = false; }
     },
     // The user came back from the login page of a service.
     async back() {
       const p = new URLSearchParams(location.search), state = p.get('state');
+      // Asked for in a test chat of the owner, which is on the admin page.
+      if (!x.lab && ['code', 'error', 'installation_id', 'setup_action'].some(k => p.has(k))) try { const w = JSON.parse(localStorage.getItem(at())); if (w?.lab && (w.step === 'repos' || w.state === state)) return location.replace('/admin' + location.search); } catch {}
       if (p.has('installation_id') || p.has('setup_action')) { // from choosing repositories on GitHub
         let w; try { w = JSON.parse(localStorage.getItem(at())); if (w?.step === 'repos') localStorage.removeItem(at()); } catch {}
         history.replaceState(history.state, '', location.pathname); toast('Your repositories are saved.'); return w?.step === 'repos' ? goOn(w.chat, 'GitHub') : undefined;
@@ -156,9 +191,9 @@ export function connections(x) {
       else {
         if (how === 'always') put({ ...l, always: true }); a.busy = true; toast(a.name === 'blender_run' ? 'Working in Blender…' : 'Working on it…');
         try {
-          const list = [{ ...l }]; await this.freshen(list);
+          const list = [{ ...l }]; await freshen(list);
           const r = await fetch(`/api/link/call${q()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ link: list[0], name: a.name, args: a.args, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }).then(r => r.json());
-          a.state = 'yes'; a.result = r.text || r.error || 'No answer came back.'; if (r.shot) a.shot = r.shot; a.stranger = !!r.stranger;
+          a.state = 'yes'; a.result = r.text || r.error || 'No answer came back.'; if (r.shot) a.shot = r.shot; a.stranger = !!r.stranger; if (a.name === 'github_push' && /Saved \d+ files/.test(r.text || '')) put({ ...linkOf('GitHub'), use: a.args.repo, fresh: false }); // it exists now
         } catch { delete a.busy; return toast('Olad could not be reached. Try again.'); }
         delete a.busy;
       }
