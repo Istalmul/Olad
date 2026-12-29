@@ -316,3 +316,5 @@ body:not(.lab) #model,body:not(.lab) #teamBtn,.lab #projNav,.lab #tasksBtn{displ
 .working #work{grid-area:2/2/4/3;border-left:1px solid var(--line)}
 }
 @container(max-width:619px){.show [data-w=phone]{display:none}}
+a.line{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:14px;color:inherit;text-decoration:none}[data-notify]{margin:0 0 20px!important}
+.getSkill{margin:14px 0 20px}.getSkill .hint{margin-top:8px}.found .line{flex:none}.skillText{max-height:320px;overflow:auto;white-space:pre-wrap;font:13px/1.55 Jet,monospace;margin:0;flex:1}

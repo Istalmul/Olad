@@ -15,6 +15,8 @@ import { SERVICES, goodKey, send, can } from './services.js';
 import { seal, unseal } from './seal.js';
 import { Drive } from './drive.js';
 import { Tasks } from './tasks.js';
+import { getSkills } from './getskill.js';
+import * as phone from './push.js';
 
 const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
 const SCRYPT = { N: 16384, r: 8, p: 5, maxmem: 64 << 20 };
@@ -40,7 +42,8 @@ export class Accounts extends DurableObject {
       CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS tries(k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS items(user TEXT NOT NULL, id TEXT NOT NULL, t INTEGER NOT NULL, data BLOB, PRIMARY KEY(user, id));
-      CREATE TABLE IF NOT EXISTS files(id TEXT NOT NULL, part INTEGER NOT NULL, parts INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id, part));`);
+      CREATE TABLE IF NOT EXISTS files(id TEXT NOT NULL, part INTEGER NOT NULL, parts INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id, part));
+      CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, t INTEGER NOT NULL);`);
     // Accounts made before data was kept here get their data key at the next login.
     if (!this.sql.exec('PRAGMA table_info(users)').toArray().some(c => c.name === 'dek')) {
       this.sql.exec('ALTER TABLE users ADD COLUMN dek BLOB; ALTER TABLE sessions ADD COLUMN dek BLOB; DELETE FROM sessions;');
@@ -204,7 +207,24 @@ export class Accounts extends DurableObject {
   async schedule(op, x, me) { return this.plan.ask(op, x, me); }
   // The user's files and folders (src/drive.js): which object holds them, and the key that opens them.
   driveKey(token, claimed, what) { const s = this.session(token, claimed); return !s ? s : what && !this.allow(what + ' ' + s.user, 400, 60 * MIN) ? { error: 'many' } : boxOf(s); }
-  google() { return this.shared.get('google'); }
+  google() { return { ...this.shared.get('google'), github: this.shared.get('github') }; }
+  // GitHub gave this Olad an app of its own (public/admin.js), so users connect by signing in.
+  hub(token, app) { const u = this.me(token); if (!u || !this.admin(u.id)) return { error: 'owner' }; this.shared.put('github', app); return { ...this.shared.show(), setup: this.shared.setup(true) }; }
+  // The devices of a user that want notifications (src/push.js).
+  async device(token, op, x) {
+    const u = this.me(token); if (!u) return { error: 'session' }; const s = x?.device;
+    if (op === 'on') {
+      if (!phone.good(s)) return { error: 'request' };
+      this.sql.exec('INSERT INTO push VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user=excluded.user, p256dh=excluded.p256dh, auth=excluded.auth, t=excluded.t', s.endpoint, u.id, s.p256dh, s.auth, Date.now());
+      this.sql.exec('DELETE FROM push WHERE user=? AND endpoint NOT IN (SELECT endpoint FROM push WHERE user=? ORDER BY t DESC LIMIT 8)', u.id, u.id);
+    }
+    if (op === 'off') this.sql.exec('DELETE FROM push WHERE user=? AND endpoint=?', u.id, String(s?.endpoint));
+    return { key: (await this.shared.vapid()).pub, on: !!s && !!this.one('SELECT 1 FROM push WHERE user=? AND endpoint=?', u.id, String(s.endpoint)) };
+  }
+  async tellUser(user, x, site) {
+    const l = this.sql.exec('SELECT * FROM push WHERE user=?', user).toArray(); if (!l.length) return; const keys = await this.shared.vapid();
+    await Promise.all(l.map(async s => { try { if (!await phone.push(keys, site, s, x)) this.sql.exec('DELETE FROM push WHERE endpoint=?', s.endpoint); } catch (e) { console.error(e); } }));
+  }
   get box() { return this.drive ??= new Drive(this.ctx.storage, this.site); }
   async files(op, key, x, site) { this.site ||= site; this.box.self ||= site; return this.box.ask(op, key, x); }
   get run() {
@@ -226,6 +246,7 @@ export class Accounts extends DurableObject {
       const accounts = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')), cfg = await accounts.config(this.ctx.id.name.split(' ')[1]);
       this.run.locked = req.headers.get('X-Lock') || '';
       this.run.shared = { cfg, picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
+      const whose = this.ctx.id.name.split(' ')[1]; this.run.told = x => accounts.tellUser(whose, x, this.site); this.run.skill = getSkills;
       this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
       if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
         const r = await this.run.files('see', { folder, probe: true }); if (r.error) return r;
@@ -345,6 +366,7 @@ async function link(op, x, env, url, s, db) {
     if (op === 'check') return json(await apps.check(x.link, c));
     if (op === 'login') return json(await apps.login(x, url.origin + '/', google, self));
     if (op === 'finish') return json({ link: await apps.finish(x.pending, x.code, google, self) });
+    if (op === 'skill') return json({ skills: await getSkills(x.link) });
     if (op === 'renew') return json(await apps.renew(x.link, google, self));
     // The user tapped "Allow" for exactly this.
     const a = apps.connect([x.link], c), r = a.has(x.name) ? await a.run(x.name, x.args) : 'This connection is no longer there.';
@@ -402,12 +424,18 @@ export default {
       const x = await req.json().catch(() => null); if (!x) return fail('request');
       const r = token ? await db.manage(token, manage, x) : { error: 'session' }; return r.error ? fail(r.error) : json(r);
     }
-    const linked = path.match(/^\/api\/link\/(check|login|finish|renew|call)$/)?.[1];
+    const linked = path.match(/^\/api\/link\/(check|login|finish|renew|call|skill)$/)?.[1];
     if (linked) {
       if (+(req.headers.get('Content-Length') || 0) > 3e6) return fail('request');
       const s = token && await db.driveKey(token, url.searchParams.get('user'), 'link'); if (!s) return fail('session'); if (s.error) return fail(s.error);
       const x = await req.json().catch(() => null); return x && typeof x === 'object' ? link(linked, x, env, url, s, db) : fail('request');
     }
+    if (path === '/api/admin/github') { // the code that GitHub gives after the owner made the app
+      const x = await req.json().catch(() => null), me = token && await db.me(token); if (!me) return fail('session'); if (!(await db.config(me.id)).admin) return fail('owner'); if (!/^[\w-]{10,200}$/.test(x?.code || '')) return fail('request');
+      const app = await apps.newApp(x.code).catch(() => null); return app ? json(await db.hub(token, app)) : json({ error: 'GitHub did not give the app. Try again.' }, 502);
+    }
+    const device = path.match(/^\/api\/push\/(state|on|off)$/)?.[1];
+    if (device) { const x = await req.json().catch(() => null), r = token ? await db.device(token, device, x) : { error: 'session' }; return r.error ? fail(r.error) : json(r); }
     const planned = path.match(/^\/api\/tasks\/(list|put|drop|now)$/)?.[1];
     if (planned) {
       if (+(req.headers.get('Content-Length') || 0) > 1e6) return fail('long');

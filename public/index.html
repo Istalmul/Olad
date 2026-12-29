@@ -9,7 +9,7 @@
 <meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0e101b">
 <!-- The page may only talk to its own server, which passes calls on to the AI services, and to OpenRouter for keys that a user added.
      jsdelivr.net gives the Python that draws pictures, and the big languages of the coding agent; draw.js and shell.js check every file from it. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; manifest-src 'self'; connect-src 'self' https://openrouter.ai https://cdn.jsdelivr.net/pyodide/ https://cdn.jsdelivr.net/npm/@yowasp/ https://cdn.jsdelivr.net/npm/@ruby/ https://cdn.jsdelivr.net/npm/php-wasm@0.2.0/ blob: data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; manifest-src 'self'; connect-src 'self' https://openrouter.ai https://cdn.jsdelivr.net/pyodide/ https://cdn.jsdelivr.net/npm/@yowasp/ https://cdn.jsdelivr.net/npm/@ruby/ https://cdn.jsdelivr.net/npm/php-wasm@0.2.0/ blob: data:; base-uri 'none'; form-action https://github.com/settings/apps/new">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%232a3fe0'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-180.png">
@@ -18,6 +18,7 @@
 <link rel="modulepreload" href="/md.js">
 <link rel="modulepreload" href="/files.js">
 <link rel="modulepreload" href="/docs.js">
+<link rel="modulepreload" href="/design.js">
 <link rel="modulepreload" href="/web.js">
 <link rel="modulepreload" href="/draw.js">
 <link rel="modulepreload" href="/video.js">
@@ -112,6 +113,7 @@
     <div class="seg" id="viewSeg" role="group" aria-label="Show"><button data-v="run">Preview</button><button data-v="code">Code</button></div>
     <button id="viewSize" class="icon" aria-pressed="false" aria-label="Phone size"></button>
     <button id="viewAgain" class="icon" aria-label="Start again"></button>
+    <button id="viewLook" class="icon" aria-label="Change the look" title="Change the look"></button>
     <button id="viewCopy" class="icon" aria-label="Copy"></button>
     <button id="viewSave" class="solid" aria-label="Download"></button>
   </header>
@@ -135,6 +137,7 @@
   <div class="tabs" role="tablist">
     <button role="tab" data-t="act" id="t-act" aria-controls="p-act">Instructions</button>
     <button role="tab" data-t="mem" id="t-mem" aria-controls="p-mem">Memory</button>
+    <button role="tab" data-t="skill" id="t-skill" aria-controls="p-skill">Skills</button>
     <button role="tab" data-t="link" id="t-link" aria-controls="p-link">Connections</button>
     <button role="tab" data-t="acc" id="t-acc" aria-controls="p-acc">Account</button>
   </div>
@@ -151,9 +154,11 @@
     <ul id="mList" class="rows"></ul>
     <button id="mClear" class="bad">Forget everything</button>
   </section>
+  <section role="tabpanel" id="p-skill" aria-labelledby="t-skill"></section>
   <section role="tabpanel" id="p-link" aria-labelledby="t-link"></section>
   <section role="tabpanel" id="p-acc" aria-labelledby="t-acc">
     <p>You are logged in as <b id="who"></b>.</p>
+    <div data-notify></div>
     <div id="ownKeys">
       <h3>Your own API keys</h3>
       <p class="hint">You added these earlier, and your messages still use them first. Once removed, they can’t be added again here.</p>

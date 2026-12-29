@@ -2,10 +2,12 @@
 // skills and limits. Users never get to see any of it. It sits in the accounts object, apart from the users' own data.
 import { SKILLS } from './skills.js';
 import { plain } from '../public/pick.js';
+import { okFiles } from './getskill.js';
+import { newKeys } from './push.js';
 
 // The page sends this word in place of a key when the owner's key should be used.
 export const SHARE = 'olad-shared';
-const START = { instructions: '', coder: null, codeText: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' } };
+const START = { instructions: '', coder: null, codeText: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' }, github: null, vapid: null };
 const FREE = /^[^:]+:free$|^openrouter\/free$/, CHEAP = /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/;
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 
@@ -28,14 +30,15 @@ export class Shared {
   setup(admin) {
     const keys = this.get('keys'), main = this.get('main'), coder = this.get('coder'), paid = this.get('paid'), paint = this.get('paint');
     const has = Object.keys(keys).filter(p => keys[p].length && (admin || p === 'openrouter' || p === main.p || p === coder?.p || (p === 'pollinations' ? paint : paid)));
-    return { admin, has, main, coder, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, ...(admin ? { fresh: !this.has('instructions') } : {}) };
+    return { admin, has, main, coder, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, github: this.get('github')?.slug || '', ...(admin ? { fresh: !this.has('instructions') } : {}) };
   }
   // What the server needs to write a reply.
-  forRun(admin) { return { admin, instructions: this.get('instructions'), codeText: this.get('codeText'), keys: this.get('keys'), main: this.get('main'), coder: this.get('coder'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text }) => ({ id, name, when, text })) }; }
+  forRun(admin) { return { admin, instructions: this.get('instructions'), codeText: this.get('codeText'), keys: this.get('keys'), main: this.get('main'), coder: this.get('coder'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text, files }) => ({ id, name, when, text, files })) }; }
+  async vapid() { let k = this.get('vapid'); if (!k) { k = await newKeys(); const was = this.get('vapid'); if (was) return was; this.put('vapid', k); } return k; }
   // The same for the admin page, where keys show only their last letters.
   show() {
     const g = this.get('google');
-    return { instructions: this.get('instructions'), codeText: this.get('codeText'), coder: this.get('coder'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), google: { id: g.id, secret: !!g.secret } };
+    return { instructions: this.get('instructions'), codeText: this.get('codeText'), coder: this.get('coder'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills().map(({ files, ...s }) => ({ ...s, files: files?.length || 0 })), github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret } };
   }
   set(x) {
     if (str(x.instructions, 40000) && !(x.first && this.has('instructions'))) this.put('instructions', x.instructions);
@@ -46,11 +49,12 @@ export class Shared {
     if (x.coder === null) this.put('coder', null);
     for (const k of ['main', 'coder']) if (x[k] && str(x[k].p, 20) && str(x[k].id, 200) && str(x[k].name, 200)) { const { p, id, name, sees, makes, tools, quick } = x[k]; this.put(k, { p, id, name, ...(sees ? { sees, makes, tools, quick } : {}) }); }
     if (x.google && str(x.google.id, 300)) this.put('google', { id: x.google.id.trim(), secret: str(x.google.secret, 300) && x.google.secret ? x.google.secret.trim() : x.google.id ? this.get('google').secret : '' });
+    if (x.github === null) this.put('github', null);
     if (x.skill && str(x.skill.id, 40) && /^[\w-]+$/.test(x.skill.id)) {
-      const { id, name, when, text, on, gone } = x.skill, own = this.get('skills').filter(s => s.id !== id), off = this.get('off').filter(i => i !== id);
+      const { id, name, when, text, on, gone, from } = x.skill, files = okFiles(x.skill.files) && x.skill.files || this.get('skills').find(s => s.id === id)?.files, own = this.get('skills').filter(s => s.id !== id), off = this.get('off').filter(i => i !== id);
       if (gone) { this.put('skills', own); this.put('off', off); }
       else {
-        if (str(name, 80) && name.trim() && str(when, 400) && str(text, 20000)) { if (own.length >= 60) return { error: 'skills' }; this.put('skills', [...own, { id, name: name.trim(), when: when.trim(), text }]); }
+        if (str(name, 80) && name.trim() && str(when, 400) && str(text, 60000)) { const l = [...own, { id, name: name.trim(), when: when.trim(), text, ...(files?.length ? { files } : {}), ...(str(from, 300) ? { from } : {}) }]; if (l.length > 60 || JSON.stringify(l).length > 1.2e6) return { error: 'skills' }; this.put('skills', l); }
         if (typeof on === 'boolean') this.put('off', on ? off : [...off, id]);
       }
     }

@@ -3,7 +3,7 @@ export const AUTO = { p: 'auto', id: 'auto', name: 'Automatic' };
 const MAKE = /\b(make|build|create|design|write|code|develop|generate|clone|copy|like|same|want|need|give|exactly|fix|change|add|improve|redesign)\b/i;
 const SITE = /\b(web ?sites?|web ?pages?|landing page|home ?page|web ?apps?|html|portfolio|online (store|shop)|dashboard|games?|calculator|apps?)\b/i;
 const CODE = /```|\b(code|coding|program(ming)?|python|javascript|typescript|java|php|sql|css|react|node|api|function|bug|debug|script|regex|algorithm|compile[rs]?|c\+\+)\b/i;
-const HARD = /\b(prove|solve|calculate|equation|integral|derivative|physics|chemistry|analy[sz]e|compare|strategy|business plan|essay|thesis|step by step|research|report)\b/i;
+const HARD = /\b(prove|solve|calculate|equation|integral|derivative|physics|chemistry|analy[sz]e|compare|strategy|business plan|essay|thesis|step by step|research|report|presentation|slides|power ?point|pitch deck|proposal)\b/i;
 const PHOTO = /\b(photos?|photograph|realistic|pictures?|images?|pics?|paintings?|wallpapers?|art|artwork|portrait)\b/i, EXACT = /\b(charts?|graphs?|diagrams?|logos?|icons?|svg|python|code|text|flyers?|banners?)\b/i;
 
 // page: the last reply had a web page in it. picture: the user asks for a picture.

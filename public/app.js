@@ -14,6 +14,8 @@ import { adminPage } from './admin.js';
 import { projects } from './projects.js';
 import { schedule } from './tasks.js';
 import { coding, extOf } from './code.js';
+import { notify } from './notify.js';
+import { ownSkills } from './skills.js';
 
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -23,16 +25,16 @@ const ICON = {
   chat: P('<path d="M12 20H5l1.6-3A8 8 0 1 1 12 20zM12 9v6M9 12h6"/>'), lib: P('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
   set: P('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>'), down: P('<path d="M7 10l5 5 5-5"/>'),
   copy: P('<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/>'), ok: P('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-  edit: P('<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>'), again: P('<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>'), save: P('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
+  edit: P('<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>'), deck: P('<rect x="3.5" y="4.5" width="17" height="11.500" rx="2"/><path d="M12 16v4M8.500 20h7M8 12v-1.500M12 12V8M16 12v-2.500"/>'), look: P('<path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.100-.5-1.400.3-2.600 1.900-2.600h1.800c2 0 3.200-1.400 3.200-3.400C20.500 7 16.700 3.500 12 3.500z"/><path d="M7.500 12h.01M9.500 8h.01M14 7.500h.01M17 11h.01"/>'), again: P('<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>'), save: P('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
   pic: P('<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M5 17l5-4 3 2 3-3 4 4"/>'), vid: P('<rect x="3.5" y="6" width="12" height="12" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3"/>'),
   box: P('<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h4l2 2.5h7A1.5 1.5 0 0 1 20 10v7.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/>'),
   doc: P('<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V4.5a1 1 0 0 1 1-1zM14 3.5V8h4M9 12h6M9 16h4"/>'), web: P('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17M6.5 7.300h.01M9 7.300h.01"/>'),
   globe: P('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>'), dig: P('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5M11 8.5v5"/>'),
   phone: P('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'), mind: P('<path d="M12 4v16M12 6a3 3 0 0 0-5.5 1.5A3.5 3.5 0 0 0 5 14a3.5 3.5 0 0 0 7 3M12 6a3 3 0 0 1 5.5 1.5A3.5 3.5 0 0 1 19 14a3.5 3.5 0 0 1-7 3"/>'), go: P('<path d="M9 6l6 6-6 6"/>'),
-  clock: P('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>'), plug: P('<path d="M9 3v5M15 3v5M6.5 8h11v3.500a5.500 5.500 0 0 1-11 0zM12 17v4"/>'), key: P('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>'), proj: P('<rect x="4" y="8" width="16" height="12" rx="2.500"/><path d="M6.500 5h11M9 13h6"/>'), cal: P('<rect x="4" y="5.500" width="16" height="14.500" rx="2.500"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/>'), run: P('<path d="M8 6l-5 6 5 6M16 6l5 6-5 6"/>'), eye: P('<path d="M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.500"/>'), star: P('<path d="M12 4l2.200 5.300 5.800.5-4.400 3.800 1.300 5.600L12 16.200 7.100 19.200l1.300-5.600L4 9.800l5.800-.5z"/>'),
+  clock: P('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>'), plug: P('<path d="M9 3v5M15 3v5M6.5 8h11v3.500a5.500 5.500 0 0 1-11 0zM12 17v4"/>'), key: P('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>'), proj: P('<rect x="4" y="8" width="16" height="12" rx="2.500"/><path d="M6.500 5h11M9 13h6"/>'), cal: P('<rect x="4" y="5.500" width="16" height="14.5" rx="2.500"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/>'), run: P('<path d="M8 6l-5 6 5 6M16 6l5 6-5 6"/>'), eye: P('<path d="M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.500"/>'), star: P('<path d="M12 4l2.200 5.300 5.800.5-4.400 3.800 1.300 5.600L12 16.200 7.100 19.200l1.300-5.600L4 9.800l5.800-.5z"/>'),
 };
 const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z"/><circle cx="16" cy="16" r="5"/></svg>';
-for (const [id, i] of Object.entries({ menu: 'menu', new2: 'chat', plus: 'plus', viewX: 'x', viewSize: 'phone', viewAgain: 'again', viewCopy: 'copy' })) $(id).innerHTML = ICON[i];
+for (const [id, i] of Object.entries({ menu: 'menu', new2: 'chat', plus: 'plus', viewX: 'x', viewSize: 'phone', viewAgain: 'again', viewCopy: 'copy', viewLook: 'look' })) $(id).innerHTML = ICON[i];
 $('new').innerHTML = ICON.chat + 'New chat'; $('libBtn').innerHTML = ICON.lib + 'Library'; $('viewSave').innerHTML = ICON.save + '<span>Download</span>';
 document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = ICON.x; b.onclick = () => b.closest('dialog').close(); });
 
@@ -49,7 +51,7 @@ const store = {
 const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
 // Settings that follow the account. "key" and "keys" hold the first key of each service, "more" the rest.
 // "model" answers every message, and the models in "team" answer beside it. "paid" lets the automatic choice cost credit.
-const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [] };
+const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [], skills: [] };
 let S = structuredClone(DEFAULTS), chats = [], chat = null, tray = [], times = {}, gone = {};
 let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
@@ -230,8 +232,10 @@ function pageHtml(m, b) {
 const WATCH = `<script>addEventListener('error',e=>{if(e.message)parent.postMessage({oladError:String(e.message)+(e.lineno?' (line '+e.lineno+')':'')},'*')});addEventListener('unhandledrejection',e=>parent.postMessage({oladError:String(e.reason&&e.reason.message||e.reason)},'*'))</script>`;
 const watched = h => { let hit = false; const put = r => { h = h.replace(r, m => { hit = true; return m + WATCH; }); }; put(/<head(\s[^>]*)?>/i); if (!hit) put(/<html(\s[^>]*)?>/i); if (!hit) put(/<!doctype[^>]*>/i); return hit ? h : '<!doctype html>' + WATCH + h; };
 
-const FMT = { pdf: ['PDF', 'pdf'], word: ['Word document', 'docx'] };
-const docOf = m => ({ kind: 'doc', fmt: m.doc.fmt, title: m.doc.title, md: m.doc.md ?? m.content });
+const FMT = { pdf: ['PDF', 'pdf'], word: ['Word document', 'docx'], slides: ['PowerPoint', 'pptx'], deck: ['PDF', 'pdf'] };
+const docOf = m => ({ kind: 'doc', fmt: m.doc.fmt, title: m.doc.title, md: m.doc.md ?? m.content, m });
+// How a file is drawn: the look that was picked for it, and the pictures from the chat that its text names.
+const looksOf = d => ({ look: d.look, pic: async n => d.pics?.[n - 1] && files.get(d.pics[n - 1]) });
 
 /* ---- Drawing the chat ---- */
 const artHTML = (a, icon, title, sub, busy, thumb) => `<button class="art${busy ? ' busy' : ''}" ${a}><i ${thumb || ''}>${ICON[icon]}</i><span><b>${esc(title)}</b><small>${esc(sub)}</small></span>${busy ? '' : ICON.go}</button>`;
@@ -258,9 +262,9 @@ function msgHTML(m, i) {
   const tabs = all.length > 1 ? `<div class="alts" role="group" aria-label="Answers from ${all.length} models">${all.map(x => `<button data-a="alt" data-n="${x.n}" aria-pressed="${x === m}" class="${run?.live.has(x) ? 'live' : x.err ? 'bad' : ''}">${esc(LAB ? x.by : 'Answer ' + (x.n + 1))}</button>`).join('')}</div>` : '';
   return tabs + stepsHTML(m, busy) + webHTML(m, busy) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
     + (card ? busy ? '' : `<div class="txt"><p>Here is your ${FMT[m.doc.fmt][0]}.</p></div>` : m.content ? `<div class="txt">${html(blocks, code)}</div>` : '')
-    + (card && busy && m.content ? artHTML('aria-disabled="true"', 'doc', docs.titleOf(m.content, `Your ${FMT[m.doc.fmt][0]}`), `Writing… ${count(m.content.split(/\s+/).length, 'word', 'words')}`, true) : '')
+    + (card && busy && m.content ? artHTML('aria-disabled="true"', conv.isDeck(m.doc.fmt) ? 'deck' : 'doc', docs.titleOf(m.content, `Your ${FMT[m.doc.fmt][0]}`), `Writing… ${count(m.content.split(/\s+/).length, 'word', 'words')}`, true) : '')
     + (media && m.content ? media.replace('"media"', '"media after"') : media)
-    + (m.doc && !busy ? artHTML('data-a="doc"', 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
+    + (m.doc && !busy ? artHTML('data-a="doc"', conv.isDeck(m.doc.fmt) ? 'deck' : 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
     + (busy ? '' : (m.sent || []).map((s, n) => `<div class="pack">${artHTML(`data-a="site" data-n="${n}"`, s.one ? 'doc' : s.site ? 'web' : 'box', s.one ? s.one.split('/').pop() : s.folder, s.one ? `File · ${size(s.bytes)}` : `${s.site ? 'Website' : 'Folder'} · ${count(s.files, 'file', 'files')} · ${s.fmt.toUpperCase()}`)}<button class="solid" data-a="pack" data-n="${n}" aria-label="Download ${esc(s.one || s.folder)}">${ICON.save}<span>Download</span></button></div>`).join(''))
     + (busy && m.drawing ? `<div class="wait" role="status">${MARK}${esc(m.drawing)}</div>` : '')
     + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length && !m.steps ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
@@ -275,6 +279,8 @@ function asksHTML(m, open) {
   return (m.asks || []).map((q, n) => q.state ? `<p class="hint">${q.state === 'no' ? 'Not allowed: ' : 'Allowed: '}${esc(q.what)}</p>` : `<div class="ask"><b>${esc(q.what)}?</b>${q.detail ? `<details><summary>See exactly what</summary><pre>${esc(q.detail)}</pre></details>` : ''}${open ? `<div class="btns"><button class="solid" data-a="allow" data-n="${n}">Allow</button><button class="line" data-a="always" data-n="${n}">Always for ${esc(q.app)}</button><button class="line" data-a="deny" data-n="${n}">Don’t allow</button></div>` : '<p class="hint">Not done.</p>'}</div>`).join('')
     + (m.choice ? `<div class="ask"><b>${esc(m.choice.q)}</b><div class="opts">${m.choice.l.map((o, n) => `<button data-a="choose" data-n="${n}" ${open ? '' : 'disabled'} aria-pressed="${m.choice.picked === n}"><b>${esc(o.t)}</b>${o.a ? `<small>${esc(o.a)}</small>` : ''}</button>`).join('')}</div>${open ? '<p class="hint">Or write your own answer.</p>' : ''}</div>` : '')
     + (m.dates || []).map((d, n) => `<div class="pack">${artHTML(`data-a="date" data-n="${n}"`, 'cal', d.title, links.dateText(d))}</div>`).join('')
+    + (m.connect || []).map((n, i) => { const has = S.links.some(l => l.name === n || n === 'GitHub' && l.k === 'github'); return `<div class="pack">${artHTML(`data-a="connect" data-n="${i}"`, has ? 'ok' : 'plug', has ? `${n} is connected` : `Connect ${n}`, has ? 'Tap to go on' : 'Sign in and allow Olad to use it')}</div>`; }).join('')
+    + (m.found || []).map((f, n) => `<div class="pack">${artHTML(`data-a="found" data-n="${n}"`, 'mind', f.names.length === 1 ? f.names[0] : count(f.names.length, 'skill', 'skills'), 'Look at it and add it')}</div>`).join('')
     + (m.tasks || []).map((t, n) => `<div class="pack">${artHTML(`data-a="task" data-n="${n}"`, 'clock', t.name, plans.text(t))}</div>`).join('')
     + (m.spawned?.length ? m.spawned.map(s => `<div class="pack">${artHTML(`data-a="goto" data-id="${esc(s.id)}"`, 'chat', s.title, 'Works on its own in this project')}</div>`).join('') : '')
     + (m.notes?.length ? `<button class="learned" data-a="notes">${ICON.mind}<span>Saved to the project: ${esc(m.notes.join(' '))}</span></button>` : '');
@@ -305,7 +311,7 @@ function hydrate(root) {
 function hello() {
   const h = new Date().getHours(), n = S.persona.name.trim();
   return `<div class="hello"><h2><em>Good ${h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}${n ? ',' : '.'}</em>${n ? ' ' + esc(n) + '.' : ''}<br>What are we making?</h2><div class="starts">
-    <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button>${canSearch() ? `<button data-s="?">${ICON.dig}Deep research</button>` : ''}<button data-s="Draw a picture of ">${ICON.edit}Draw a picture</button><button data-s="+">${ICON.pic}Picture or video</button></div>${LAB ? '<p class="hint">This is your test page. Users see the same chat without the model names, and follow what you set in Admin settings.</p>' : ''}</div>`;
+    <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button><button data-s="Make a presentation about ">${ICON.deck}Presentation</button>${canSearch() ? `<button data-s="?">${ICON.dig}Deep research</button>` : ''}<button data-s="Draw a picture of ">${ICON.edit}Draw a picture</button><button data-s="+">${ICON.pic}Picture or video</button></div>${LAB ? '<p class="hint">This is your test page. Users see the same chat without the model names, and follow what you set in Admin settings.</p>' : ''}</div>`;
 }
 function draw() {
   const log = $('log'), run = runs.get(chat);
@@ -479,7 +485,7 @@ const said = history => history.findLast(m => m.role === 'user' && !m.auto && m.
 // Goes on under a new name, and remembers in the chat how far this reply got.
 function nextRun(c, msg, more) { ended.push(msg.run.id); msg.run = { ...msg.run, ...more, id: runId() }; if (chats.includes(c)) save(c); }
 async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, draws }, fresh) {
-  const code = c.code, project = proj.of(c), kind = kindOf(said(history), { deep: last?.deep, page: false }), work = !!code || kind !== 'chat' || !!project || history.some(m => m.steps || m.sent), loose = filesIn(history).filter(f => !/^(image|video|frames)$/.test(f.kind));
+  const code = c.code, project = proj.of(c), kind = kindOf(said(history), { deep: last?.deep, page: false }), work = !!code || kind !== 'chat' || !!project || history.some(m => m.steps || m.sent || m.connect), loose = filesIn(history).filter(f => !/^(image|video|frames)$/.test(f.kind));
   const pics = filesIn(history).filter(f => f.kind === 'image').slice(-4), sketch = !draws && !fmt && !code && art.wanted(last?.content || '');
   const research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), able = !draws && a.tools !== false;
   if (msg.run.sees) a = { ...a, sees: msg.run.sees };
@@ -509,14 +515,15 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       const refs = a.sees.includes('image') ? await Promise.all(from.slice(0, 4).map(async f => p === 'pollinations' ? small(f) : files.dataUrl(await files.get(f)))) : [];
       return { p, model: id, image: { model: id, prompt: last?.content || 'Improve this picture', refs } };
     }
-    if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(FMT[fmt][0]) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
+    if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(fmt, conv.isDeck(fmt) ? 'presentation' : FMT[fmt][0], pics.length) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
     const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
     if (by && able) looks ??= !by.edit ? [] : (await Promise.all(pics.map(async f => ({ name: f.name, url: await small(f).catch(() => '') })))).filter(x => x.url);
     const both = tools => [false, true].map(guarded => system(research && tools, guarded, sketch && !tools, past, project ? proj.about(project) : ''));
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
-      texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), code, pageTools: code ? [codes.TOOL] : [art.tool(pics), ...(fmt ? [] : [conv.TOOL]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])],
+      texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), code, pageTools: code ? [codes.TOOL] : [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])],
+      title: c.title, chat: c.id, skills: own.forJob(), offers: !msg.n && !draws && !msg.run.pack && /\b(connect\w*|link|log ?in|sign ?in|github|git|repo\w*|push|calendar|blender|gmail|e-?mails?|drive|notion|todoist|linear|airtable|gamma|netlify|cloudflare|supabase|neon|sentry|stripe|calendly|hugging ?face)\b/i.test(said(history)) ? links.offers() : [],
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive: !msg.n && !fmt && !draws, folders: [...(code ? [code.folder] : []), ...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
@@ -557,7 +564,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     nextRun(c, msg);
   }
 }
-const MADE = ['web', 'sent', 'steps', 'choice', 'notes', 'spawn', 'asks', 'used', 'dates', 'tasks']; // what the server fills in beside the text
+const MADE = ['web', 'sent', 'steps', 'choice', 'notes', 'spawn', 'asks', 'used', 'dates', 'tasks', 'connect', 'found']; // what the server fills in beside the text
 const sentIn = msgs => msgs.flatMap(replies).flatMap(m => m.sent || []);
 async function begin(c, msg, r, job) {
   if (job.apps.length) await links.freshen(job.apps);
@@ -695,7 +702,7 @@ async function answer(c, msg, history, last, r, fresh) {
   const model = { p: msg.run.p, id: msg.run.m };
   let done = false; r.pics = [];
   try {
-    const a = await abilities(model), draws = a.makes.includes('image'), fmt = draws || c.code ? '' : conv.wantsDoc(last?.content || '');
+    const a = await abilities(model), draws = a.makes.includes('image'), fmt = draws || c.code ? '' : conv.wantsDoc(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc);
     const reply = (o, fresh) => getReply({ c, model, a, msg, r, history, last, fmt, draws, ...o }, fresh);
     const second = fresh => { // the same request without the file type, for a model that refused because of it
       const h = history.slice(0, -1).concat({ ...last, content: conv.without(last.content) + '\n\nReply with only the text itself.' });
@@ -716,12 +723,13 @@ async function answer(c, msg, history, last, r, fresh) {
     if (!done) msg.err = 'The connection dropped before the reply finished.';
     else if (!msg.content && (msg.doc?.own || msg.doc?.copy)) msg.content = `Here is your ${FMT[msg.doc.fmt][0]}.`;
     else if (!msg.content && msg.sent?.length && !msg.err) msg.content = msg.sent.some(s => s.site) ? 'Your website is ready.' : 'Your files are ready.';
-    else if (!msg.content && !msg.files && !msg.err && !msg.asks && !msg.choice && !msg.dates && !msg.spawn) msg.err = 'The model sent back an empty reply.';
+    else if (!msg.content && !msg.files && !msg.err && !msg.asks && !msg.choice && !msg.dates && !msg.spawn && !msg.connect && !msg.found) msg.err = 'The model sent back an empty reply.';
     if (done && !msg.err && !draws) await fileCard(c, msg, fmt, history, last, async () => {
       if (again) return;
       msg.content = ''; nextRun(c, msg, { again: true }); done = await second(true);
     });
     if (msg.err && msg.doc?.card) delete msg.doc;
+    if (msg.doc?.md && /\]\(\s*<?picture/i.test(msg.doc.md)) msg.doc.pics ||= [...filesIn(history).filter(f => f.kind === 'image').slice(-4), ...(msg.files || []).filter(f => f.kind === 'image')].map(({ id, name, type, size, kind }) => ({ id, name, type, size, kind }));
   } catch (e) {
     if (msg.doc?.card) delete msg.doc; // what was written so far shows as text
     if (r.ctl.signal.aborted) msg.err = msg.content ? '' : 'Stopped.';
@@ -742,16 +750,19 @@ async function fileCard(c, msg, fmt, history, last, again) {
   }
   if (!fmt) return;
   if (!msg.content || conv.asksBack(msg.content) || conv.onlyRefuses(msg.content)) return void delete msg.doc; // a question, not a document
-  const md = conv.clean(msg.content); msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true };
+  const md = conv.clean(msg.content), old = conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) && history.findLast(m => m.role === 'assistant').doc.look;
+  msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true, ...(old && !docs.front(md).meta.look ? { look: old } : {}) };
 }
-const copyOf = (from, fmt, c) => ({ fmt, title: from.m?.doc?.title || docs.titleOf(from.text, c.title), md: from.text, copy: true });
+const copyOf = ({ m, ...from }, fmt, c) => ({ ...(m?.doc?.look ? { look: m.doc.look } : {}), ...(m?.doc?.pics ? { pics: m.doc.pics } : {}), fmt: fmt === 'pdf' && conv.isDeck(m?.doc?.fmt) ? 'deck' : fmt, title: m?.doc?.title || docs.titleOf(from.text, c.title), md: from.text, copy: true });
 // The make_file tool. Gives the text that the model gets back.
-function makeFile({ format, title, content } = {}, msg, c) {
-  const fmt = format === 'word' ? 'word' : 'pdf', own = typeof content === 'string' && content.trim();
+async function makeFile({ format, title, content, look } = {}, msg, c) {
+  const fmt = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }[format] || 'pdf', own = typeof content === 'string' && content.trim();
   const from = own ? null : conv.source(c.msgs.filter(m => m !== msg && !replies(m).includes(msg)));
   if (!own && !from) return 'There is no text in this chat yet. Call the tool again with the complete text in "content".';
   msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true } : copyOf(from, fmt, c);
-  drawLive(); return `The ${FMT[fmt][0]} is ready, and the user can see it in the chat, open it and download it.`;
+  if (Object.hasOwn(docs.LOOKS, look)) msg.doc.look = look;
+  drawLive(); const more = own ? await docs.check(fmt, own, msg.doc.title, looksOf(msg.doc)).catch(e => (console.error(e), '')) : '';
+  return `The ${FMT[fmt][0]} is ready, and the user can see it in the chat, open it and download it.${more ? ' ' + more : ''}`;
 }
 
 // Reads what the user typed for lasting facts about them. Files and replies are never read for this.
@@ -797,7 +808,7 @@ async function convertFiles(list, fmt) {
       texts.push(list.length > 1 ? `# ${bare(f.name)}\n\n${t}` : t);
     }
   }
-  return docs.make(fmt, texts.join('\n\n'), bare(list[0].name), pics);
+  return docs.make(fmt, texts.join('\n\n'), bare(list[0].name), { pictures: pics });
 }
 async function convert({ fmt, files: list, md, from }) {
   const c = chat, msg = { role: 'assistant', content: '' };
@@ -879,6 +890,8 @@ $('log').onclick = e => {
   else if (a === 'allow' || a === 'always' || a === 'deny') links.decide(chat, m, n, a);
   else if (a === 'choose') { m.choice.picked = n; say(chat, { content: m.choice.l[n].t }); }
   else if (a === 'date') links.addDate(b, m.dates[n]);
+  else if (a === 'connect') links.connect(chat, m.connect[n], b);
+  else if (a === 'found') { openSettings('skill'); own.find(m.found[n].link); }
   else if (a === 'task') plans.open(m.tasks[n]);
   else if (a === 'goto') { const c = chats.find(c => c.id === b.dataset.id); c ? go(c) : toast('This chat was deleted.'); }
   else if (a === 'notes') proj.edit(proj.of(chat));
@@ -888,7 +901,7 @@ $('log').onclick = e => {
   else if (a === 'file') openView({ kind: 'file', file: findFile(b.dataset.f) });
   else if (a === 'learned') openSettings('mem');
   else if (a === 'alt') { const next = replies(m).find(x => x.n === n); if (next && next !== m) { open(chat, i, next); if (!runs.has(chat) && chats.includes(chat)) save(); drawMsg(next); $('log').querySelector(`[data-i="${i}"] [data-a=alt][data-n="${n}"]`)?.focus(); } }
-  else if (a === 'export') menu(b, ['pdf', 'word'].map(fmt => ['doc', 'Save as ' + (fmt === 'pdf' ? 'PDF' : 'Word'), () => { m.doc = { ...m.doc, fmt, title: m.doc?.title || docs.titleOf(m.content, chat.title) }; if (chats.includes(chat)) save(); drawMsg(m); openView(docOf(m)); }]));
+  else if (a === 'export') menu(b, ['pdf', 'word', 'slides'].map(fmt => [fmt === 'slides' ? 'deck' : 'doc', 'Save as ' + { pdf: 'PDF', word: 'Word', slides: 'PowerPoint' }[fmt], () => { m.doc = { ...m.doc, fmt: fmt === 'pdf' && conv.isDeck(m.doc?.fmt) ? 'deck' : fmt, title: m.doc?.title || docs.titleOf(m.content, chat.title) }; if (chats.includes(chat)) save(); drawMsg(m); openView(docOf(m)); }]));
   else if (runs.has(chat)) return;
   else if (a === 'sketch') sketchNow(m, blocksOf(m)[n]);
   else if (a === 'retry') {
@@ -912,7 +925,7 @@ function openView(v) {
   const site = v.kind === 'site';
   $('viewTitle').textContent = v.file?.name || v.title;
   $('viewSub').textContent = v.file ? `${kindName(v.file)} · ${size(v.file.size)}` : page ? 'Preview' : site ? `${v.sent.site ? 'Website' : 'Folder'} · ${count(v.sent.files, 'file', 'files')} · ${size(v.sent.bytes)}` : v.kind === 'code' ? count(v.code.split('\n').length, 'line', 'lines') : FMT[v.fmt][0];
-  $('viewSize').hidden = $('viewAgain').hidden = !page && !(site && v.sent.site); $('viewSeg').hidden = !page && !v.file?.code && !(site && v.sent.site); $('viewSeg').lastElementChild.textContent = site ? 'Files' : 'Code'; if (site && !v.sent.site) v.tab = 'code'; $('viewSave').hidden = v.file?.kind === 'frames';
+  $('viewSize').hidden = $('viewAgain').hidden = !page && !(site && v.sent.site); $('viewSeg').hidden = !page && !v.file?.code && !(site && v.sent.site); $('viewSeg').lastElementChild.textContent = site ? 'Files' : 'Code'; if (site && !v.sent.site) v.tab = 'code'; $('viewSave').hidden = v.file?.kind === 'frames'; $('viewLook').hidden = v.kind !== 'doc';
   $('viewCopy').hidden = !(page || v.kind === 'doc' || v.kind === 'code' || ['text', 'word', 'pdf'].includes(v.file?.kind));
   show($('view')); drawView();
 }
@@ -932,7 +945,10 @@ async function drawView() {
   try {
     const f = v.file, paper = md => { const d = el('div', 'paper'); d.innerHTML = html(parse(md)); stage.replaceChildren(d); };
     const pdf = async blob => { const box = el('div', 'sheets'); if (view !== v) return; stage.replaceChildren(box); const end = await docs.showPdf(blob, box); if (view === v) endView = end; else end(); };
-    if (v.kind === 'doc') { if (v.fmt === 'word') paper(v.md); else { if (!docs.pdfCanWrite(v.md)) toast('This has letters the PDF font does not include. Download it as Word instead.'); v.blob ??= await docs.makePdf(v.md, v.title); if (view === v) await pdf(v.blob); } }
+    if (v.kind === 'doc') { // Word and PowerPoint files are shown as the PDF with the same design
+      const fits = docs.pdfCanWrite(v.md); if (!fits && v.fmt === 'word') return paper(docs.front(v.md).md);
+      if (!fits) toast(`This has letters the PDF font does not include. Download it as ${conv.isDeck(v.fmt) ? 'PowerPoint' : 'Word'} instead.`); const b = await pdfOf(v); if (view === v) await pdf(b);
+    }
     else if (f.kind === 'image') { const i = el('img'); i.src = await files.url(f); i.alt = f.name; if (view === v) stage.replaceChildren(i); }
     else if (f.kind === 'video') { const i = el('video'); i.src = await files.url(f); i.controls = i.playsInline = true; if (view === v) { stage.replaceChildren(i); i.play().catch(() => {}); } }
     else if (f.kind === 'frames') { const x = JSON.parse(await (await files.get(f)).text()), d = el('div', 'sheets'); d.append(...x.sheets.map((s, n) => { const i = el('img'); i.src = s; i.alt = `Still frames, part ${n + 1}`; return i; })); if (view === v) stage.replaceChildren(d); }
@@ -940,6 +956,12 @@ async function drawView() {
     else { const t = await docs.textOf(await files.get(f), f.kind); if (view !== v) return; if (f.kind === 'word' || /\.(md|markdown)$/i.test(f.name)) paper(t); else { const p = el('pre'); p.textContent = t; stage.replaceChildren(p); } }
   } catch (e) { console.error(e); fail(e?.error || 'This could not be opened here. You can still try to download it.'); }
 }
+// The PDF of a document. It is kept until the look changes.
+const pdfOf = v => v.blob ??= docs.make(conv.isDeck(v.fmt) ? 'deck' : 'pdf', v.md, v.title, looksOf(v.m.doc)).catch(e => { v.blob = null; throw e; });
+$('viewLook').onclick = () => {
+  const v = view, d = v.m.doc, now = docs.lookOf(v.md, d.look), c = chat;
+  menu($('viewLook'), Object.entries(docs.LOOKS).map(([key, l]) => [key === now ? 'ok' : 'look', l.name, () => { d.look = key; v.blob = null; if (chats.includes(c)) save(c); if (view === v) drawView(); }, l.about]));
+};
 $('view').addEventListener('close', () => { view = null; clearView(); });
 $('viewX').onclick = () => $('view').close();
 $('viewSeg').onclick = e => { const b = e.target.closest('button'); if (b) { view.tab = b.dataset.v; drawView(); } };
@@ -961,9 +983,9 @@ $('viewSave').onclick = () => {
   if (v.kind === 'page') return files.save(new Blob([v.code], { type: v.ext === 'js' ? 'text/javascript' : 'text/html' }), name + '.' + v.ext);
   const orig = f && ['save', `Download ${kindName(f).replace(/^(?!PDF|Word)./, c => c.toLowerCase())}`, go(async () => files.save(await files.get(f), f.name))];
   if (f?.kind === 'video') return orig[2]();
-  const conv = fmt => ['doc', f ? `Convert to ${fmt === 'pdf' ? 'PDF' : 'Word'}` : `Download ${fmt === 'pdf' ? 'PDF' : 'Word'}`, go(async () => files.save(f ? await convertFiles([f], fmt) : fmt === 'pdf' ? v.blob ??= await docs.makePdf(v.md, v.title) : await docs.makeWord(v.md, v.title), `${name}.${FMT[fmt][1]}`))];
-  if (f) return menu($('viewSave'), [orig, ...['pdf', 'word'].filter(x => x !== f.kind).map(conv)]);
-  menu($('viewSave'), [conv(v.fmt), conv(v.fmt === 'pdf' ? 'word' : 'pdf'), ['doc', 'Download Markdown', () => files.save(new Blob([v.md], { type: 'text/markdown' }), name + '.md')]]);
+  const to = fmt => ['doc', `${f ? 'Convert to' : 'Download'} ${{ word: 'Word', slides: 'PowerPoint' }[fmt] || 'PDF'}`, go(async () => { if (!f) toast('Making your file…'); files.save(f ? await convertFiles([f], fmt) : /^(pdf|deck)$/.test(fmt) ? await pdfOf(v) : await docs.make(fmt, v.md, v.title, looksOf(v.m.doc)), `${name}.${FMT[fmt][1]}`); })];
+  if (f) return menu($('viewSave'), [orig, ...['pdf', 'word'].filter(x => x !== f.kind).map(to)]);
+  menu($('viewSave'), [to(v.fmt), to({ pdf: 'word', word: 'pdf', slides: 'deck', deck: 'slides' }[v.fmt]), ['doc', 'Download Markdown', () => files.save(new Blob([v.md], { type: 'text/markdown' }), name + '.md')]]);
 };
 
 /* ---- Folders in the user's files: websites and what the AI made. src/drive.js keeps them. ---- */
@@ -1047,7 +1069,7 @@ function drawSet(tab) {
   $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length;
   $('mList').innerHTML = S.memory.list.map(x => `<li><span>${esc(x.text)}</span><button class="bad" data-id="${esc(x.id)}" aria-label="Forget: ${esc(x.text)}">Forget</button></li>`).toReversed().join('') || '<li><span class="hint">Nothing saved yet. Tell Olad about yourself in any chat, or add something above.</span></li>';
   $('kList').innerHTML = KEYED.flatMap(p => ownKeys(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
-  $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); $('who').textContent = user.email;
+  $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); if (tab) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
 }
 $('setBtn').onclick = () => openSettings();
 $('set').querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) drawSet(b.dataset.t); };
@@ -1121,10 +1143,10 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id],
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id],
   fit, openSite, getPack, live: drawLive, get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
-const links = connections(ctx), proj = projects(ctx), adm = adminPage(ctx), plans = schedule(ctx), codes = coding(ctx);
+const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), codes = coding(ctx);
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
 let installer = null;
@@ -1206,7 +1228,7 @@ $('authForm').onsubmit = async e => {
 $('outBtn').onclick = async () => {
   const b = $('outBtn'); b.disabled = true; b.textContent = 'Saving your chats and logging out…';
   // Once everything is safely in the account, this browser forgets it.
-  try { const safe = await sync().catch(() => false); await api('logout', {}); if (safe) await forget(); signal(); location.reload(); }
+  try { const safe = await sync().catch(() => false); await bell.leave(); await api('logout', {}); if (safe) await forget(); signal(); location.reload(); }
   catch (x) { b.disabled = false; b.textContent = 'Log out'; toast('You are still logged in. ' + (x.error || 'Try again.')); }
 };
 // Other open tabs follow a login or a logout.
@@ -1282,7 +1304,7 @@ async function start({ user: u, setup: x }) {
   if (S.key) times.key ??= 1; if (store.get('model', null) && S.model.id !== FREE.id) times.model ??= 1;
   for (const c of chats) c.t ??= 1;
   // Work that only the page could do ends with the page.
-  for (const m of chats.flatMap(c => replies(c.msgs.at(-1) || {}))) if (m.role === 'assistant' && !m.run && !m.content && !m.files && !m.err) { m.err = 'This stopped because Olad was closed. Try again.'; delete m.drawing; if (m.doc?.card) delete m.doc; }
+  for (const m of chats.flatMap(c => replies(c.msgs.at(-1) || {}))) if (m.role === 'assistant' && !m.run && !m.content && !m.files && !m.err && !['asks', 'choice', 'dates', 'tasks', 'spawn', 'connect', 'found'].some(k => m[k])) { m.err = 'This stopped because Olad was closed. Try again.'; delete m.drawing; if (m.doc?.card) delete m.doc; }
   // Without a key here, wait for the account's own keys, so that the first message uses them.
   const ready = KEYED.some(p => ownKeys(p).length) || setup.has.length > 0 || chats.length > 0, first = ready ? trySync() : sync();
   if (!ready) await first;
@@ -1290,11 +1312,18 @@ async function start({ user: u, setup: x }) {
   chat = blank(); draw(); freshen(); first.finally(() => {
     // "Free models (automatic)" was the first choice before Olad could pick by itself. This changes it once.
     if (!times.paid) { change('paid', false); if (S.model.id === FREE.id) { change('model', AUTO); drawSide(); } freshen(); }
-    resume(); adm.first(); links.back();
+    resume(); adm.first(); adm.made(); links.back(); bell.check(); fromBell(new URLSearchParams(location.search).get('chat'));
   }).catch(() => {});
   // Files left behind by an unfinished message.
   first.then(async () => { const used = inUse(), left = (await files.localIds()).filter(id => !used.has(id) && !todo.includes(id)); if (left.length) files.drop(left); });
 }
+// A tap on a notification opens its chat. The chat of a scheduled task is made when the server is asked for it.
+async function fromBell(id) {
+  if (!id || LAB) return; if (location.search) history.replaceState(history.state, '', location.pathname); let c;
+  for (let i = 0; i < 4 && !(c = chats.find(c => c.id === id)); i++) { await (i % 2 ? sync().catch(() => {}) : plans.news(true)); }
+  if (c && c !== chat) { while (layers.length && layers.at(-1).open) { layers.at(-1).close(); await new Promise(ok => setTimeout(ok, 50)); } go(c); }
+}
+navigator.serviceWorker?.addEventListener('message', e => { if (user && e.data?.chat) fromBell(e.data.chat); });
 async function boot() {
   authBusy(true);
   try { const me = await api('me'); if (me.user) await start(me); else showAuth('email'); }

@@ -9,7 +9,7 @@ const CORE = {
   'pyodide-lock.json': 'XcL8EZEIvBSMdFfchudnW1yH4cr9QgucNMHq73s2wBA=',
 };
 const FONTS = ['NotoSans_400Regular.ttf', 'NotoSans_700Bold.ttf'];
-const OURS = ['openpyxl', 'et_xmlfile', 'pptx', 'docx', 'xlsxwriter'].map(n => n + '.whl'); // public/vendor/py
+const OURS = ['openpyxl', 'et_xmlfile', 'pptx', 'docx', 'xlsxwriter', 'pypdf'].map(n => n + '.whl'); // public/vendor/py
 const STORE = 'olad-python-', LIMIT = { python: 90000, javascript: 20000 };
 export const LANGS = { svg: 'svg', python: 'python', py: 'python', python3: 'python', javascript: 'javascript', js: 'javascript', canvas: 'javascript' };
 
@@ -28,7 +28,7 @@ export const tool = pictures => ({ type: 'function', function: {
 // Runs code to work something out, to test code, or to make files such as Excel and PowerPoint.
 export const codeTool = names => ({ type: 'function', function: {
   name: 'run_code',
-  description: 'Run Python or JavaScript and get back what it prints. Use it for calculations, to test code, to work with data and files, and to make files such as .xlsx, .pptx, .docx, .csv or .ics. Python has NumPy, pandas, Matplotlib, SciPy, openpyxl, python-pptx, python-docx and more. There is no internet and no installing. Files that the code saves in the working folder are given to the user as a card. For a picture alone, use draw_picture.'
+  description: 'Run Python or JavaScript and get back what it prints. Use it for calculations, to test code, to work with data and files, and to make files such as .xlsx, .csv or .ics, or to change files the user has. For a new PDF, Word file or presentation use make_file, which designs it. Python has NumPy, pandas, Matplotlib, SciPy, openpyxl, python-pptx, python-docx, pypdf and more. There is no internet and no installing. Files that the code saves in the working folder are given to the user as a card. For a picture alone, use draw_picture.'
     + (names.length ? ` Files from this chat, in the working folder: ${names.join(', ')}.` : ''),
   parameters: { type: 'object', required: ['language', 'code'], properties: {
     language: { type: 'string', enum: ['python', 'javascript'], description: 'javascript: "files" holds the text of the files by name, and save(name, text) makes one.' }, code: { type: 'string', description: 'The complete code. Print what you need to know.' },
