@@ -23,13 +23,13 @@ function find(hex) {
 }
 async function press(hex, ms = 15000) { for (const end = Date.now() + ms; Date.now() < end; await wait(400)) { const p = find(hex); if (p) { await wait(900); sh(`input tap ${p[0]} ${p[1]}`); return true; } } return false; }
 const ALLOW = '4a5cff', DENY = '343a5a', STOP = 'b3143a';
-let chat = 'one', words = 'Look at my phone'; const link = () => connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j) }), chat, words, sees: true });
+let chat = 'one', words = 'Look at my phone'; const link = () => connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j), look: async () => at(c).state() }), chat, words, sees: true });
 const run = async (name, x) => { const r = await link().run(name, { goal: 'Testing', ...x }); return typeof r === 'string' ? { text: r } : r; };
 // Does a step, and answers the cards that come up on the phone.
 async function step(name, x, cards = []) { const p = run(name, x); for (const c of cards) if (!await press(c)) ok(`card for ${JSON.stringify(x)}`, false, 'did not show'); return p; }
 const item = (t, re) => +t.split('\n').find(l => /^\[\d+\]/.test(l) && re.test(l))?.match(/\d+/)[0] || 0;
 async function own(label) { // a button of the app's own screen, found by its words
-  for (let i = 0; i < 8; i++) { const m = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml 2>/dev/null; true').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`)); if (m) { await wait(5000); /* uiautomator pauses the app's service for a moment */ sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
+  for (let i = 0; i < 8; i++) { const m = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml 2>/dev/null; true').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i')); if (m) { await wait(5000); /* uiautomator pauses the app's service for a moment */ sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
 }
 async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = await own('Turn on'); for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); const good = yes && !!code && at(code).state().on; if (!good) pic('0-not-on'); return good; }
 
@@ -45,7 +45,7 @@ try {
   let r = await step('phone_screen', {}, [DENY]); ok('“Don’t allow” stops the task', /did not allow/.test(r.text), r.text);
   let p = run('phone_screen', {}); await wait(2500); pic('3-task'); await press(ALLOW); r = await p; ok('does not look into its own app', /Olad does not look/.test(r.text), r.text);
   r = await step('phone_apps', {}); ok('lists the apps', /Settings/.test(r.text), r.text);
-  r = await step('phone_do', { action: 'home' }); ok('goes home, without a new card', /App: /.test(r.text) && /Screen: \d+ by \d+/.test(r.text), r.text); ok('sends a picture', /^data:image\/jpeg;base64,/.test(r.shot || '')); if (r.shot) writeFileSync(`${dir}/4-what-olad-sees.jpg`, Buffer.from(r.shot.split(',')[1], 'base64'));
+  r = await step('phone_do', { action: 'home' }); ok('goes home, without a new card', /App: /.test(r.text) && /Screen: \d+ by \d+/.test(r.text), r.text); r = await step('phone_screen', {}); ok('sends a picture', /^data:image\/jpeg;base64,/.test(r.shot || '')); if (r.shot) writeFileSync(`${dir}/4-what-olad-sees.jpg`, Buffer.from(r.shot.split(',')[1], 'base64'));
   r = await step('phone_do', { action: 'open_app', app: 'Settings' }); ok('opens an app', /App: Settings/.test(r.text) && item(r.text, /button/), r.text);
   const top = r.text; r = await step('phone_do', { action: 'swipe', direction: 'down' }); ok('scrolls', /Moved down/.test(r.text) && r.text.split('Screen:')[1] !== top.split('Screen:')[1], r.text);
   r = await step('phone_screen', {}); let n = item(r.text, /button “(Display|Battery|Storage|Sound|Notifications|Apps|System|Location)/i); p = run('phone_do', { action: 'tap', item: n, goal: 'Open this page' }); await wait(2500); pic('5-ask'); ok('asks before a tap in the settings', !!find(ALLOW)); await press(ALLOW); const next = await p; ok('taps', n > 0 && /Tapped/.test(next.text) && next.text.split('Screen:')[1] !== r.text.split('Screen:')[1], n + ' ' + next.text + r.text);
@@ -66,6 +66,14 @@ try {
   words = 'Something else'; r = await step('phone_screen', {}, [ALLOW]); ok('a new message is asked again', /App: /.test(r.text), r.text);
   p = run('phone_do', { action: 'wait' }); await wait(500); await press(STOP); r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !find(STOP)); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
   ok('turns on again', await turnOn()); sh('input keyevent 223'); await wait(4000); ok('locking the screen turns it off', !at(code).state().on); sh('input keyevent 224'); sh('input keyevent 82');
+
+  // Without questions: several steps in one go.
+  sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 500 300'); await wait(1000); ok('chooses Never', await own('Never. Just do what I ask')); await wait(1200); pic('7-never'); ok('says what that means', await own('Work without asking')); await wait(1000); pic('8-chosen');
+  sh('input swipe 540 500 540 1900 300'); await wait(800); ok('turns on without questions', await turnOn()); words = 'A task without questions'; let t = Date.now(), carded = false; const watch = setInterval(() => { carded ||= !!find(ALLOW); }, 1200);
+  r = await run('phone_do', { goal: 'Look at the network settings', steps: [{ action: 'open_app', app: 'Settings' }, { action: 'tap', find: 'Network' }, { action: 'back' }, { action: 'swipe', direction: 'down' }] }); clearInterval(watch); t = Date.now() - t;
+  ok('does four steps in one go', /Step 4: Moved down/.test(r.text), r.text); ok('asks nothing', !carded); ok('is quick', t < 25000, t + ' ms'); console.log(`four steps: ${t} ms`); pic('9-steps');
+  r = await run('phone_do', { goal: 'x', steps: [{ action: 'home' }, { action: 'tap', find: 'Zebra crossing' }, { action: 'back' }] }); ok('says which step did not work', /Step 2 was not done, and nor were/.test(r.text) && /App: /.test(r.text), r.text);
+  t = Date.now(); r = await run('phone_do', { goal: 'x', steps: [{ action: 'open_link', url: 'https://www.youtube.com/results?search_query=cleaning+service' }] }); console.log(`link: ${Date.now() - t} ms\n${r.text.slice(0, 1500)}`); pic('10-link'); ok('opens an address', /Opened www.youtube.com|Olad does not/.test(r.text), r.text);
 } catch (e) { ok('the test ran to its end', false, e.stack); }
 const crash = sh('logcat -d -b crash').split('\n').filter(l => /olad/.test(l)); ok('no crash', !crash.length, sh('logcat -d -b crash | tail -40'));
 if (process.env.GITHUB_ACTIONS) for (const l of lines) console.log(`::${l.startsWith('PASS') ? 'notice' : 'error'} title=Phone test::${l.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}`);

@@ -11,6 +11,8 @@ public class RulesTest {
     for (String s : new String[] { "com.whatsapp", "com.google.android.youtube", "com.android.settings", "com.android.chrome", "com.facebook.katana", "com.android.contacts" }) is(!Rules.never(s, "ng.olad.phone"), "works in " + s);
     is(Rules.everyTap("com.android.settings") && Rules.everyTap("com.android.systemui") && Rules.everyTap("com.samsung.android.settings.x") && !Rules.everyTap("com.whatsapp"), "asks for every tap in the settings");
     is(Rules.search("Search settings") && Rules.search("Search or type URL") && !Rules.search("Message"), "knows a search field");
+    is(Rules.big("Pay now") && Rules.big("btn_delete") && Rules.big("Place order") && !Rules.big("Send") && !Rules.big("Continue") && !Rules.big(""), "knows what costs money or takes away");
+    is(Rules.find("https://www.youtube.com/results?search_query=x") && Rules.find("https://www.google.com/maps/search/x") && Rules.find("https://www.google.com/search?q=x") && !Rules.find("https://a.example/confirm?x=/search") && !Rules.find("https://a.example/?u=search"), "knows an address that only looks something up");
     System.out.println(bad == 0 ? "Rules: all good" : bad + " wrong"); if (bad > 0) System.exit(1);
   }
 }
