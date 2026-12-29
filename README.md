@@ -29,7 +29,7 @@ The admin is the oldest account of this Olad. To choose another one, add a secre
 
 On the first visit, the instructions that the admin had in their own account are moved to the overall ones. Keys in the admin's own account are moved only when the admin taps the button.
 
-Users see no model names, keys or overall instructions. They have their own instructions, memory, projects and connections. A key that a user added before the admin page came keeps working for them.
+Users see no keys or overall instructions, and only the names of the models that the owner lets them choose. They have their own instructions, memory, projects and connections. A key that a user added before the admin page came keeps working for them.
 
 The Overview tab lists the limits that were reached lately: which service, for chat or pictures, and when it starts again. Users only read that the free amount is used up and at what time it starts again.
 
@@ -86,7 +86,8 @@ The Overview tab lists the limits that were reached lately: which service, for c
 - **App:** "Download the app" installs Olad on a phone or computer, with its own icon and no browser bar. It is the same site, so every deploy updates the app, and it needs the internet. `public/manifest.webmanifest` holds its name and icons.
 - **Cloudflare's free models:** Olad works without any key through Workers AI (`src/workersai.js`), which uses the Cloudflare account that Olad runs on. Its free 10,000 neurons a day are shared by all users. Olad counts them in the accounts object and stops at 9,500, so an account on the paid plan is not charged for more; other Workers on the same account are not counted. Automatic turns to them when OpenRouter's free models fail (GLM 4.7 Flash first for a website without pictures, then Gemma 4), and pictures use FLUX.1 Schnell there when there is no Pollinations key or it has no credit.
 - **Other AI services:** keys for OpenAI, Anthropic, Google Gemini, Groq, Mistral, DeepSeek and xAI add their models to the list, and a key for Pollinations adds picture models. For lists of models, key checks and memory, OpenRouter is called straight from the browser, and the others go through `/api/relay/`, which passes the call on and keeps nothing.
-- **Several keys and models:** a user can keep up to 10 keys for each service. If one is refused, out of credit or over its limit, the next one is tried. Up to 3 models can answer the same message at the same time, each with its own key and its own charge. The chat continues from the answer that is open.
+- **Models that work:** when the owner adds a key, the admin page sends each model of that service one tiny message (for OpenRouter only the 10 best free ones) and keeps those that answer (`works` in `src/shared.js`). They are listed under Models, where the owner turns them on for users. Models that may cost credit start turned off. Users pick from the list, and Automatic sorts it for each task with `best()` in `public/pick.js`. A model that the service takes away disappears from it.
+- **Several keys and models:** a user can keep up to 10 keys for each service. If one is refused, out of credit or over its limit, the next one is tried. Up to 10 models can answer the same message at the same time, each with its own key and its own charge. The chat continues from the answer that is open.
 
 Websites in the user's files run at `/see/`, with a secret in the address that works for 12 hours and opens only that folder. Web pages that the AI writes in the chat run at `/preview`, and its drawing code at `/draw`. `src/index.js` puts the first and `public/_headers` the other two in a sandbox, so their code cannot reach the account, keys, chats or cookies. Keep that file.
 

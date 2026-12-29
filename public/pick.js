@@ -29,6 +29,14 @@ export const blind = (p, id) => SPARE[p]?.models.some(m => m.id === id && !m.see
 // The same model often has a slightly different name at another service.
 export const plain = id => id.toLowerCase().replace(/^.*\//, '').replace(/:.*$/, '').replace(/[._]/g, '-').replace(/-(\d{8}|\d{4}-\d\d-\d\d|latest|versatile|instant|instruct|preview|it)(?=-|$)/g, '');
 
+// Sorts the models that the owner tested, best first for this kind of message. A model without scores comes after the
+// others: the ones made for code first when code is asked, then the bigger ones, as far as the names tell.
+export function best(models, picks, kind, need = '') {
+  const l = picks?.order?.[kind] || [], big = id => Math.max(0, ...[...id.matchAll(/(\d+(?:\.\d+)?)b\b/gi)].map(m => +m[1]));
+  const at = m => { const i = l.indexOf(plain(m.id)); return i >= 0 ? i : 1e4 - Math.min(big(m.id), 2000) - (/^(code|site)$/.test(kind) && /cod(e|er|ing)\b/i.test(m.id) ? 3000 : 0); };
+  return models.filter(m => !need || m.sees.includes(need)).map(m => [at(m), m]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
+
 /* picks: from /api/picks. need: 'image' or 'video' when the chat has them. paid: may cost credit.
    router: has an OpenRouter key. others: { service: its models } for the user's other keys, used only when paid is on. */
 export function choose(picks, kind, { need = '', paid, router, others = {} }) {

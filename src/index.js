@@ -55,11 +55,12 @@ export class Accounts extends DurableObject {
   admin(id) { return !!id && this.shared.owner(this.env.ADMIN_EMAIL) === id; }
   who(token) { const u = this.me(token), admin = !!u && this.admin(u.id); return u ? { user: { ...u, admin }, setup: this.shared.setup(admin) } : { user: null }; }
   limit(k, x) { this.shared.limit(k, x); }
+  broke(p, id) { this.shared.broke(p, id); }
   config(id) { return this.shared.forRun(this.admin(id)); }
   // For calls that the page makes itself. A limit an hour keeps one user from using up everything.
   relayed(token, chat) {
     const u = this.me(token); if (!u) return { error: 'session' };
-    return chat && !this.allow('relay ' + u.id, 150, 60 * MIN) ? { error: 'many' } : { cfg: this.config(u.id) };
+    return chat && !this.allow('relay ' + u.id, this.admin(u.id) ? 1000 : 150, 60 * MIN) ? { error: 'many' } : { cfg: this.config(u.id) };
   }
   manage(token, op, x) {
     const u = this.me(token); if (!u) return { error: 'session' }; if (!this.admin(u.id)) return { error: 'owner' };
@@ -249,7 +250,7 @@ export class Accounts extends DurableObject {
       const accounts = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')), cfg = await accounts.config(this.ctx.id.name.split(' ')[1]);
       this.run.locked = req.headers.get('X-Lock') || '';
       this.run.shared = { cfg, picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
-      const whose = this.ctx.id.name.split(' ')[1]; this.run.told = x => accounts.tellUser(whose, x, this.site); this.run.skill = getSkills; this.run.limit = (k, x) => accounts.limit(k, x);
+      const whose = this.ctx.id.name.split(' ')[1]; this.run.told = x => accounts.tellUser(whose, x, this.site); this.run.skill = getSkills; this.run.limit = (k, x) => accounts.limit(k, x); this.run.broke = (p, id) => accounts.broke(p, id);
       this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
       if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
         const r = await this.run.files('see', { folder, probe: true }); if (r.error) return r;

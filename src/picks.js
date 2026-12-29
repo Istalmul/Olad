@@ -1,6 +1,7 @@
 // Which models suit which kind of message, for Olad's automatic choice. OpenRouter publishes test scores, prices and
 // how fast each model answers right now. This sorts them once, so that no page has to load the long lists.
 import { SERVICES } from './services.js';
+import { plain } from '../public/pick.js';
 
 export const KINDS = ['chat', 'code', 'site', 'hard', 'draw'];
 const FRESH = 6 * 3600e3;
@@ -34,7 +35,9 @@ export function rank(all, fast, now = Date.now()) {
   };
   // Names with "~" stand for another model in the list, and ":batch" models answer hours later. Other endings repeat the same model.
   const usable = all.filter(m => !/^(openrouter\/|~)/.test(m.id) && /^[^:]+(:free)?$/.test(m.id) && !NOT_CHAT.test(m.id) && !tiny(m.id) && !(m.expiration_date && Date.parse(m.expiration_date) < now + 864e5) && (m.architecture?.output_modalities || ['text']).includes('text'));
-  const out = { free: {}, paid: {} };
+  // order: short names of all models, best first, to sort the ones that other services have too.
+  const out = { free: {}, paid: {}, order: {} };
+  for (const kind of KINDS) if (kind !== 'draw') out.order[kind] = [...new Set(usable.filter(m => !(m.architecture?.output_modalities || []).includes('image')).map(m => ({ s: RULES[kind].good * quality(m, kind) + (1 - RULES[kind].good) * (speed.get(m.id) ?? .3), m })).sort((x, y) => y.s - x.s).map(({ m }) => plain(m.id)))].slice(0, 250);
   for (const kind of KINDS) for (const pay of ['free', 'paid']) {
     const { good, cap } = RULES[kind], draw = kind === 'draw';
     out[pay][kind] = usable.filter(m => {
@@ -52,11 +55,11 @@ export function rank(all, fast, now = Date.now()) {
 }
 // Keeps the answer for some hours. An old answer is better than none.
 export async function picks(storage) {
-  const had = await storage.get('picks2');
+  const had = await storage.get('picks3');
   if (had && Date.now() - had.at < FRESH) return had.picks;
   try {
     const list = async q => { const r = await fetch(SERVICES.openrouter + '/models?limit=1000&' + q, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('models ' + r.status); return (await r.json()).data; };
     const [all, fast] = await Promise.all([list('output_modalities=all'), list('sort=latency-low-to-high').then(l => l.map(m => m.id), () => [])]);
-    const now = { at: Date.now(), picks: rank(all, fast) }; await storage.put('picks2', now); return now.picks;
+    const now = { at: Date.now(), picks: rank(all, fast) }; await storage.put('picks3', now); return now.picks;
   } catch (e) { console.error(e); return had?.picks || null; }
 }
