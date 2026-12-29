@@ -54,6 +54,7 @@
   <button id="new" class="row"></button>
   <button id="libBtn" class="row"></button>
   <button id="diskBtn" class="row"></button>
+  <button id="tasksBtn" class="row"></button>
   <nav id="projNav" aria-label="Projects"><button id="newProj" class="row"></button><div id="projs"></div></nav>
   <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats">
   <ul id="chats"></ul>
@@ -181,6 +182,11 @@
     <form id="prAdd" class="inline"><input id="prNote" type="text" maxlength="500" placeholder="Add a note" aria-label="Add a note"><button class="solid">Add</button></form>
     <button id="prGone" class="bad">Delete project</button>
   </section>
+</dialog>
+
+<dialog id="tasks" class="page" aria-labelledby="tasksTitle">
+  <header><h2 id="tasksTitle">Scheduled</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <section id="tasksBody"></section>
 </dialog>
 
 <dialog id="adm" class="page wide" aria-labelledby="admTitle">

@@ -14,6 +14,7 @@ import { picks } from './picks.js';
 import { SERVICES, goodKey, send, can } from './services.js';
 import { seal, unseal } from './seal.js';
 import { Drive } from './drive.js';
+import { Tasks } from './tasks.js';
 
 const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
 const SCRYPT = { N: 16384, r: 8, p: 5, maxmem: 64 << 20 };
@@ -33,7 +34,7 @@ export class Accounts extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     // Objects that only write a reply or read websites keep no tables.
-    if (/^(run|web|drive|bridge) /.test(ctx.id.name || '')) return;
+    if (/^(run|web|drive|bridge|tasks) /.test(ctx.id.name || '')) return;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, created TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -188,6 +189,19 @@ export class Accounts extends DurableObject {
     }
     return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) };
   }
+  // A scheduled task counts like a message.
+  taskKey(token, claimed) { const s = this.session(token, claimed); return !s ? { error: 'session' } : !this.allow('tasks ' + s.user, 300, 60 * MIN) ? { error: 'many' } : { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) }; }
+  taskRun(user) {
+    if (!this.one('SELECT 1 FROM users WHERE id=?', user)) return 'gone'; const left = (Math.floor(Date.now() / DAY) + 1) * DAY - Date.now();
+    return this.allow('day ' + user, this.shared.get('daily'), left) || this.admin(user) ? 'ok' : 'daily';
+  }
+  get plan() {
+    return this.tasks ??= new Tasks(this.ctx.storage, u => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')).taskRun(u), async ({ user, id, key, locked, job, reach, site }) => {
+      const r = await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName(`run ${user} ${id}`)).fetch('https://run/start', { method: 'POST', body: JSON.stringify(job), headers: { 'X-Key': key.toString('base64'), 'X-Lock': locked, 'X-Site': site, 'X-Drive': reach } });
+      await r.body?.cancel(); if (!r.ok) throw new Error('The task did not start: ' + r.status);
+    });
+  }
+  async schedule(op, x, me) { return this.plan.ask(op, x, me); }
   // The user's files and folders (src/drive.js): which object holds them, and the key that opens them.
   driveKey(token, claimed, what) { const s = this.session(token, claimed); return !s ? s : what && !this.allow(what + ' ' + s.user, 400, 60 * MIN) ? { error: 'many' } : boxOf(s); }
   google() { return this.shared.get('google'); }
@@ -210,6 +224,7 @@ export class Accounts extends DurableObject {
       this.site = req.headers.get('X-Site');
       const [name, open] = (req.headers.get('X-Drive') || '').split(' ');
       const accounts = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')), cfg = await accounts.config(this.ctx.id.name.split(' ')[1]);
+      this.run.locked = req.headers.get('X-Lock') || '';
       this.run.shared = { cfg, picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
       this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
       if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
@@ -223,7 +238,7 @@ export class Accounts extends DurableObject {
     } else r = await this.run.watch(key);
     return r || fail('lost');
   }
-  alarm() { return Drive.in(this.sql) ? this.box.alarm() : this.run.alarm(); }
+  alarm() { return Tasks.in(this.sql) ? this.plan.alarm() : Drive.in(this.sql) ? this.box.alarm() : this.run.alarm(); }
   picks() { return this.sorting ??= picks(this.ctx.storage).finally(() => { this.sorting = null; }); }
   // Reads one website for a reply. This is an object of its own, so that big pages do not slow the reply down.
   async readSite(url, options, site) {
@@ -271,6 +286,10 @@ const ERRORS = {
   daily: [429, 'You have reached today’s limit of messages. It starts again at midnight UTC.'],
   owner: [403, 'Only the owner of this Olad can do this.'],
   skills: [400, 'There is no room for more skills. Delete one first.'],
+  tasks: [400, 'You can have 10 scheduled tasks. Delete one first.'],
+  past: [400, 'That time has already passed. Pick a later one.'],
+  long: [413, 'This task is too long.'],
+  failed: [502, 'The task did not start. Try again.'],
   service: [502, 'Olad could not reach this AI service. Try again.'],
   request: [400, 'That request was not understood.'],
 };
@@ -388,6 +407,13 @@ export default {
       if (+(req.headers.get('Content-Length') || 0) > 3e6) return fail('request');
       const s = token && await db.driveKey(token, url.searchParams.get('user'), 'link'); if (!s) return fail('session'); if (s.error) return fail(s.error);
       const x = await req.json().catch(() => null); return x && typeof x === 'object' ? link(linked, x, env, url, s, db) : fail('request');
+    }
+    const planned = path.match(/^\/api\/tasks\/(list|put|drop|now)$/)?.[1];
+    if (planned) {
+      if (+(req.headers.get('Content-Length') || 0) > 1e6) return fail('long');
+      const s = token ? await db.taskKey(token, url.searchParams.get('user')) : { error: 'session' }; if (s.error) return fail(s.error);
+      const x = await req.json().catch(() => null); if (!x || typeof x !== 'object') return fail('request');
+      const r = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('tasks ' + s.user)).schedule(planned, x, { ...s, site: url.hostname }); return r.error ? fail(r.error) : json(r);
     }
     const op = path.match(/^\/api\/drive\/(tops|list|info|read|write|put|move|delete|crawl|wait|stop|see|unpack)$/)?.[1];
     if (op) {

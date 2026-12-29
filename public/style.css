@@ -238,7 +238,7 @@ aside{position:fixed;inset:0 auto 0 0;width:min(320px,86vw);visibility:hidden;tr
 @media(max-width:640px){.pack>.solid{width:48px;height:48px;padding:0;justify-content:center}.pack>.solid span{display:none}}
 
 /* The user page shows no models. The admin page (body.lab) does. */
-body:not(.lab) #model,body:not(.lab) #teamBtn,.lab #projNav{display:none}
+body:not(.lab) #model,body:not(.lab) #teamBtn,.lab #projNav,.lab #tasksBtn{display:none}
 .lab>aside .brand::after{content:"Admin";font-size:13px;font-weight:650;letter-spacing:0;background:var(--me);color:var(--brand);border-radius:8px;padding:2px 8px}
 #where{display:flex;align-items:center;gap:8px;font-weight:600;max-width:min(420px,70vw)}#where span,#projs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#where svg{color:var(--brand)}
 #projNav{flex:none}#projs{max-height:30vh;overflow-y:auto}#projs .row{padding-left:12px}#projs [aria-current]{background:light-dark(#e8eaf5,#191d2e)}#newProj{color:inherit}
@@ -267,3 +267,5 @@ body:not(.lab) #model,body:not(.lab) #teamBtn,.lab #projNav{display:none}
 .learned span{overflow-wrap:anywhere}
 @media(max-width:640px){.wide{width:100vw}.tiles{grid-template-columns:1fr}}
 #kAdd+.hint,#kAdd~.hint{margin-top:14px}
+#chats .new .open{font-weight:650}#chats .new .open::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--brand);margin-right:8px;vertical-align:2px}
+#tasksBody>.solid{margin:4px 0 12px}#tasksBody .rows .line{flex:none}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.field label{display:block;font-weight:600;margin:0 0 6px}#tForm .switch{margin:0 0 18px}#tForm .btns{margin-bottom:12px}#tForm #tGone{margin-left:-14px}
