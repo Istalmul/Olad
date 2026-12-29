@@ -11,7 +11,8 @@ import * as apps from './connect.js';
 import { read } from '../public/web.js';
 import { Run } from './run.js';
 import { picks } from './picks.js';
-import { SERVICES, goodKey, send, can } from './services.js';
+import { SERVICES, goodKey, known, send, can } from './services.js';
+import { baseOf, namesIn, newId, probe } from './apis.js';
 import { seal, unseal } from './seal.js';
 import { Drive } from './drive.js';
 import { Tasks } from './tasks.js';
@@ -65,6 +66,7 @@ export class Accounts extends DurableObject {
     let r = {};
     if (op === 'set') r = this.shared.set(x);
     else if (op === 'key') r = Object.hasOwn(SERVICES, x.p) && x.p !== 'cloudflare' && x.p !== 'classic' && goodKey(x.key) && x.key !== SHARE ? this.shared.addKey(x.p, x.key) : { error: 'request' };
+    else if (op === 'api') r = x.url ? this.shared.putApi(x) : this.shared.addKey(x.id, x.key);
     else if (op === 'unkey') r = this.shared.dropKey(String(x.p), x.i);
     if (r.error) return r;
     const n = q => this.one(q, Date.now());
@@ -307,6 +309,15 @@ const ERRORS = {
   lost: [404, 'This reply is no longer on the server. Try again.'],
   daily: [429, 'You have reached today’s limit of messages. It starts again at midnight UTC.'],
   owner: [403, 'Only the owner of this Olad can do this.'],
+  url: [400, 'This is not a base URL that Olad can use. It looks like https://api.example.com/v1 and is in the API documents of the service.'],
+  http: [400, 'The base URL has to start with https://, so that your key is sent safely.'],
+  name: [400, 'Give this API a name of up to 40 letters.'],
+  badkey: [400, 'This service did not accept the key. Check that you copied all of it, and that the base URL belongs to the same service.'],
+  reach: [400, 'Nothing answered at this base URL. Check it for typing mistakes.'],
+  list: [400, 'This service gave no list of its models. If the base URL is right, type the names of the models below.'],
+  chat: [400, 'The service did not answer a test message. Check the base URL and the names of the models.'],
+  same: [400, 'You already added this key.'],
+  apis: [400, 'You can add 30 APIs. Remove one first.'],
   skills: [400, 'There is no room for more skills. Delete one first.'],
   tasks: [400, 'You can have 10 scheduled tasks. Delete one first.'],
   past: [400, 'That time has already passed. Pick a later one.'],
@@ -332,10 +343,10 @@ const address = req => {
 // With the word SHARE in place of a key, the owner's keys are used, for what the owner allows.
 async function relay(req, env, service, what, cfg) {
   let key = req.headers.get('X-Service-Key') || ''; const shared = key === SHARE;
-  if ((service === 'openrouter' && !shared) || !Object.hasOwn(SERVICES, service) || !can(service, what) || !goodKey(key)) return fail('request');
+  if ((service === 'openrouter' && !shared) || !known(service, cfg.apis) || !can(service, what) || !goodKey(key)) return fail('request');
   let r;
   try {
-    if (what === 'models' || what === 'key') { const k = shared ? cfg.keys[service]?.[0] : key; if (k) r = await send(env, service, what, k); }
+    if (what === 'models' || what === 'key') { const k = shared ? cfg.keys[service]?.[0] : key; if (k) r = await send(env, service, what, k, { apis: cfg.apis }); }
     else {
       if (+(req.headers.get('Content-Length') || 0) > MAX_RELAY) return fail('heavy');
       const body = await req.arrayBuffer();
@@ -344,7 +355,7 @@ async function relay(req, env, service, what, cfg) {
         let x; try { x = JSON.parse(new TextDecoder().decode(body)); } catch { return fail('request'); }
         if (!may(cfg, cfg.paid ? await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() : null, service, what, x)) return fail('owner');
       }
-      for (const k of shared ? cfg.keys[service] || [] : [key]) { await r?.body?.cancel(); r = await send(env, service, what, k, { body, signal: req.signal }); if (![401, 402, 403, 429].includes(r.status)) break; }
+      for (const k of shared ? cfg.keys[service] || [] : [key]) { await r?.body?.cancel(); r = await send(env, service, what, k, { body, signal: req.signal, apis: cfg.apis }); if (![401, 402, 403, 429].includes(r.status)) break; }
     }
     if (!r) return fail('service');
   } catch { return fail('service'); }
@@ -424,6 +435,18 @@ export default {
       if (+(req.headers.get('Content-Length') || 0) > 2e5) return fail('request');
       const x = await req.json().catch(() => null); if (!x) return fail('request');
       const r = token ? await db.manage(token, manage, x) : { error: 'session' }; return r.error ? fail(r.error) : json(r);
+    }
+    if (path === '/api/admin/api') { // a service with a base URL: { name, url, key, models }, a change to one: { id, name, url, models }, or one more key: { id, key }
+      const x = await req.json().catch(() => null), me = token && await db.me(token); if (!me) return fail('session'); if (!x || typeof x !== 'object') return fail('request');
+      const cfg = await db.config(me.id); if (!cfg.admin) return fail('owner');
+      const old = x.id ? cfg.apis.find(a => a.id === x.id) : null, key = old && x.url ? cfg.keys[old.id]?.[0] : x.key; if (x.id && !old || !goodKey(key) || key === SHARE) return fail('request');
+      if (old && !x.url) { if (cfg.keys[old.id]?.includes(key)) return fail('same'); const p = await probe(old.url, key, old.models || []); if (p.error) return fail(p.error); }
+      let api = { id: old?.id, key };
+      if (!old || x.url) {
+        const name = String(x.name || '').trim(), at = baseOf(String(x.url || '').trim(), url.hostname), models = namesIn(x.models); if (!name || name.length > 40) return fail('name'); if (at.error) return fail(at.error);
+        const p = await probe(at.url, key, models); if (p.error) return fail(p.error); api = { id: old?.id || newId(), name, url: p.url, models, key };
+      }
+      const r = await db.manage(token, 'api', api); return r.error ? fail(r.error) : json({ ...r, added: api.id });
     }
     const linked = path.match(/^\/api\/link\/(check|login|finish|renew|call|skill)$/)?.[1];
     if (linked) {

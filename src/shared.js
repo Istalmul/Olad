@@ -4,10 +4,12 @@ import { SKILLS } from './skills.js';
 import { plain, SPARE, isSpare } from '../public/pick.js';
 import { okFiles } from './getskill.js';
 import { newKeys } from './push.js';
+import { SERVICES } from './services.js';
+import { OWN } from './apis.js';
 
 // The page sends this word in place of a key when the owner's key should be used.
 export const SHARE = 'olad-shared';
-const START = { instructions: '', coder: null, codeText: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' }, github: null, vapid: null, limits: {}, spare: [] };
+const START = { instructions: '', coder: null, codeText: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' }, github: null, vapid: null, limits: {}, spare: [], apis: [] };
 const FREE = /^[^:]+:free$|^openrouter\/free$/, CHEAP = /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/;
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 
@@ -32,17 +34,18 @@ export class Shared {
   setup(admin) {
     const keys = this.get('keys'), main = this.get('main'), coder = this.get('coder'), paid = this.get('paid'), paint = this.get('paint');
     const spare = this.spare(), has = Object.keys(keys).filter(p => keys[p].length && (admin || spare.includes(p) || p === 'openrouter' || p === main.p || p === coder?.p || (p === 'pollinations' ? paint : paid)));
-    return { admin, has, spare, main, coder, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, github: this.get('github')?.slug || '', ...(admin ? { fresh: !this.has('instructions') } : {}) };
+    const apis = this.get('apis').filter(a => has.includes(a.id)).map(a => admin ? { id: a.id, name: a.name } : { id: a.id });
+    return { admin, has, apis, spare, main, coder, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, github: this.get('github')?.slug || '', ...(admin ? { fresh: !this.has('instructions') } : {}) };
   }
   // The last time a service refused the owner's key or had no more to give: { "openrouter chat": { status, day, why, t } }.
   limit(k, x) { const { [k]: old, ...rest } = this.get('limits'); if (x || old) this.put('limits', x ? { ...rest, [k]: x } : rest); }
   // What the server needs to write a reply.
-  forRun(admin) { return { admin, spare: this.spare(), limits: Object.keys(this.get('limits')), instructions: this.get('instructions'), codeText: this.get('codeText'), keys: this.get('keys'), main: this.get('main'), coder: this.get('coder'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text, files }) => ({ id, name, when, text, files })) }; }
+  forRun(admin) { return { admin, spare: this.spare(), limits: Object.keys(this.get('limits')), instructions: this.get('instructions'), codeText: this.get('codeText'), keys: this.get('keys'), apis: this.get('apis'), main: this.get('main'), coder: this.get('coder'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text, files }) => ({ id, name, when, text, files })) }; }
   async vapid() { let k = this.get('vapid'); if (!k) { k = await newKeys(); const was = this.get('vapid'); if (was) return was; this.put('vapid', k); } return k; }
   // The same for the admin page, where keys show only their last letters.
   show() {
     const g = this.get('google');
-    return { spare: this.spare(), limits: this.get('limits'), instructions: this.get('instructions'), codeText: this.get('codeText'), coder: this.get('coder'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills().map(({ files, ...s }) => ({ ...s, files: files?.length || 0 })), github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret } };
+    return { apis: this.get('apis'), bases: SERVICES, spare: this.spare(), limits: this.get('limits'), instructions: this.get('instructions'), codeText: this.get('codeText'), coder: this.get('coder'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills().map(({ files, ...s }) => ({ ...s, files: files?.length || 0 })), github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret } };
   }
   set(x) {
     if (str(x.instructions, 40000) && !(x.first && this.has('instructions'))) this.put('instructions', x.instructions);
@@ -66,7 +69,20 @@ export class Shared {
     return {};
   }
   addKey(p, key) { const keys = this.get('keys'), l = keys[p] || []; if (l.includes(key) || l.length > 9) return { error: 'request' }; this.put('keys', { ...keys, [p]: [...l, key] }); return {}; }
-  dropKey(p, i) { const keys = this.get('keys'), l = (keys[p] || []).filter((k, n) => n !== i); const rest = { ...keys, [p]: l }; if (!l.length) delete rest[p]; this.put('keys', rest); return {}; }
+  dropKey(p, i) { const keys = this.get('keys'), l = (keys[p] || []).filter((k, n) => n !== i); const rest = { ...keys, [p]: l }; if (!l.length) delete rest[p]; this.put('keys', rest);
+    if (!l.length && OWN.test(p)) { // without a key, a service that the owner added is gone
+      this.put('apis', this.get('apis').filter(a => a.id !== p)); this.limit(p + ' chat');
+      if (this.get('main').p === p) this.put('main', START.main);
+      if (this.get('coder')?.p === p) this.put('coder', null);
+    }
+    return {};
+  }
+  // A service with a base URL: a new one with its first key, or a change to one that is there.
+  putApi({ id, name, url, models, key }) {
+    const all = this.get('apis'), old = all.some(a => a.id === id), a = { id, name, url, ...(models.length ? { models } : {}) };
+    if (!old && all.length >= 30) return { error: 'apis' };
+    this.put('apis', old ? all.map(x => x.id === id ? a : x) : [...all, a]); return old ? {} : this.addKey(id, key);
+  }
 }
 
 // May this call use the owner's key? Users could change what their page sends, so the server decides it for every call.
