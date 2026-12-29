@@ -34,12 +34,16 @@ async function classic({ prompt, size }, signal) {
   }
 }
 
+// The address of a service: a built-in one, or one that the owner added (src/apis.js), which is in "apis".
+export const known = (p, apis) => Object.hasOwn(SERVICES, p) || !!apis?.some(a => a.id === p);
+
 // "body" is JSON text or bytes. env: the bindings of the Worker.
-export function send(env, p, what, key, { body, signal } = {}) {
+export function send(env, p, what, key, { body, signal, apis } = {}) {
   if (p === 'cloudflare') return run(env, what, { body, signal });
   if (p === 'classic') return classic(JSON.parse(typeof body === 'string' ? body : new TextDecoder().decode(body)), signal);
-  const own = p === 'anthropic' && what === 'models';
-  return fetch(SERVICES[p] + (OWN[p] || PATHS)[what] + (own ? '?limit=1000' : p === 'openrouter' && what === 'models' ? '?output_modalities=all&limit=1000' : ''), {
+  const added = apis?.find(a => a.id === p), own = p === 'anthropic' && what === 'models';
+  if (added?.models?.length && what === 'models') return Response.json({ data: added.models.map(id => ({ id })) });
+  return fetch((added?.url || SERVICES[p]) + (OWN[p] || PATHS)[what] + (own ? '?limit=1000' : p === 'openrouter' && what === 'models' ? '?output_modalities=all&limit=1000' : ''), {
     method: body ? 'POST' : 'GET', body, signal, redirect: 'manual',
     headers: { ...(own ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + key }), ...(body ? { 'Content-Type': 'application/json' } : {}) },
   });

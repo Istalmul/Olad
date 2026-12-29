@@ -2,11 +2,12 @@
 // The user's own keys and connections come with the request and stay in memory only. The owner's keys and instructions
 // come from the accounts object, and the page is never told about them. The finished reply waits here for the page,
 // encrypted with a key that only the user's login can open, and is deleted once the page has saved it to the chat.
-import { talk, caller, plainly } from '../public/talk.js';
+import { talk, caller, plainly, learn } from '../public/talk.js';
 import { SHARE, may } from './shared.js';
 import { connect } from './connect.js';
-import { SERVICES, goodKey, send } from './services.js';
+import { goodKey, known, send } from './services.js';
 import { seal, unseal } from './seal.js';
+import { OWN } from './apis.js';
 import { open } from './tasks.js';
 import { okSkill } from './getskill.js';
 
@@ -24,11 +25,15 @@ export class Run {
   // Asking twice for the same reply gives the one that is already there, so a page that lost its connection can simply ask again.
   async start(key, job) {
     if (this.live || this.over || await this.storage.get('end') || await this.storage.get('live')) return this.watch(key);
-    const p = job?.p, keys = job?.keys;
-    if (!Object.hasOwn(SERVICES, p) || !keys || !Object.values(keys).every(l => Array.isArray(l) && l.length < 20 && l.every(goodKey)) || typeof job.model !== 'string' || ![...(job.next || []), ...(job.state?.next || []), job.state?.use || job].every(m => Object.hasOwn(SERVICES, m?.p)) || JSON.stringify(job.sys || '').length > 2e5) return null;
+    // A scheduled task can still name a service that the owner has removed since. The next model takes its place.
+    const has = m => known(m?.p, this.shared.cfg.apis);
+    if (OWN.test(job?.p) && !has(job)) { const m = (job.next || []).find(has); if (m) { job.p = m.p; job.model = m.model; } }
+    if (Array.isArray(job?.next)) job.next = job.next.filter(m => has(m) || !OWN.test(m?.p));
+    const keys = job?.keys;
+    if (!has(job) || !keys || !Object.values(keys).every(l => Array.isArray(l) && l.length < 20 && l.every(goodKey)) || typeof job.model !== 'string' || ![...(job.next || []), ...(job.state?.next || []), job.state?.use || job].every(has) || JSON.stringify(job.sys || '').length > 2e5) return null;
     if (this.live) return this.watch(key); // the same request came twice at the same moment
     this.live = true; this.key = key; this.ctl = new AbortController; this.text = ''; this.hit = false; this.pics = []; this.was = { c: '', t: '', m: '' };
-    const { cfg } = this.shared; this.lab = !!(cfg.admin && job.lab); this.secret = this.lab ? [] : cfg.instructions.split('\n').map(l => l.trim()).filter(l => l.length > 24);
+    const { cfg } = this.shared; learn(cfg.apis); this.lab = !!(cfg.admin && job.lab); this.secret = this.lab ? [] : cfg.instructions.split('\n').map(l => l.trim()).filter(l => l.length > 24);
     this.msg = { ...job.msg, content: job.msg?.content || '' };
     if (this.locked) this.storage.put('lock', this.locked, { allowUnconfirmed: true }); // a scheduled task: its key opens with the user's login
     // The alarm keeps this object awake while the reply is written, and tells afterwards if it was cut off.
@@ -42,7 +47,7 @@ export class Run {
     // The owner's keys are used only for what the owner allows. A refused model is skipped, and the next one is asked.
     const call = caller(async (p, what, key, o) => {
       if (p !== 'cloudflare' && p !== 'classic' && !own(p).includes(key) && !may(cfg, picks, p, what, o.body)) throw { status: 403, shown: 'This model is not turned on for users.' };
-      const r = await send(this.env, p, what, key, { ...o, body: o.body && JSON.stringify(o.body) });
+      const r = await send(this.env, p, what, key, { ...o, apis: cfg.apis, body: o.body && JSON.stringify(o.body) });
       if (p === 'cloudflare' || p === 'classic' || cfg.admin || !own(p).includes(key)) await this.watchLimit(p, what, r, cfg); return r;
     }, p => (keys[p] || []).flatMap(k => k === SHARE ? cfg.keys[p] || [] : [k]));
     ask.quiet = !this.lab;
