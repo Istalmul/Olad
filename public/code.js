@@ -26,6 +26,7 @@ export function coding(x) {
   const START = [['web', 'Premium website', 'Build a premium website for '], ['star', 'Game', 'Build a browser game: '], ['run', 'Program', 'Write and test a program in Python that '], ['chat', 'App', 'Build a web app that ']];
   function home() {
     return `<div class="hello"><h2><em>Coding agent.</em><br>What should we build?</h2><div class="starts">${START.map(([i, t, s]) => `<button data-s="${esc(s)}">${ICON[i]}${t}</button>`).join('')}<button data-w="open">${ICON.box}Open a folder</button></div>
+      <div class="btns">${x.setup.admin ? '<button class="line" data-w="key">Add API key</button>' : ''}<button class="line" data-w="skill">Add a skill</button></div>
       <p class="hint">Olad writes the files, runs them, looks at the result and repairs it. It runs JavaScript, TypeScript, Python, PHP, Ruby, Go, C, C++, Lua, SQL and Bash here. It can write other languages too, but can’t run them here.</p></div>`;
   }
   // The folder of a session gets its name from the first message.
@@ -159,7 +160,7 @@ export function coding(x) {
 
   return {
     TOOL, home, begin, command, draw, open,
-    tap(e) { const b = e.target.closest('[data-w=open]'); if (!b || !on()) return false; pick(b); return true; },
+    tap(e) { const b = e.target.closest('[data-w=open],[data-w=key],[data-w=skill]'), w = b?.dataset.w; if (!b || !on()) return false; if (w === 'open') pick(b); else if (w === 'key') x.admin('keys'); else x.setup.admin ? x.admin('skills') : x.settings('skill'); return true; },
     entered() { tab = 'chat'; at = ''; },
     // While a reply is written: shows new files as they come.
     live(m) { if (!live()) return; const n = (m.web?.steps || []).filter(s => s.k === 'file').length + ' ' + m.run?.id; if (n !== seen) { seen = n; if (tab === 'files') load(); else list &&= null; } },

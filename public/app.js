@@ -14,6 +14,7 @@ import { adminPage } from './admin.js';
 import { projects } from './projects.js';
 import { schedule } from './tasks.js';
 import { coding, extOf } from './code.js';
+import { device } from './device.js';
 import { notify } from './notify.js';
 import { ownSkills } from './skills.js';
 
@@ -51,13 +52,15 @@ const store = {
 const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
 // Settings that follow the account. "key" and "keys" hold the first key of each service, "more" the rest.
 // "model" answers every message, and the models in "team" answer beside it. "paid" lets the automatic choice cost credit.
-const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [], skills: [] };
+const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [], who: '' }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [], skills: [] };
 let S = structuredClone(DEFAULTS), chats = [], chat = null, tray = [], times = {}, gone = {};
 let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
 let ended = []; // replies that are in the chat now, so the server can forget them
 // Chats that are being answered: { ctl, live: the replies being written and what to say about each, here: true when this page does the work }.
 const runs = new Map;
+// Names this browser, so that only the device that gave full access answers for it (device.js).
+const HERE = (() => { try { let v = localStorage.getItem('olad.device'); if (!v) localStorage.setItem('olad.device', v = Math.random().toString(36).slice(2)); return v; } catch { return 'here'; } })();
 const stamp = t => Math.max(Date.now(), (t || 0) + 1); // a change is always newer than what it replaces, even if this clock is behind
 function change(k, v) { S[k] = v; times[k] = stamp(times[k]); keep(); queueSync(); }
 function drop(c) { chats = chats.filter(x => x !== c); gone[c.id] = stamp(c.t); sweep(c.msgs); keep(); queueSync(); }
@@ -260,14 +263,15 @@ function msgHTML(m, i) {
   };
   const all = replies(m).sort((a, b) => a.n - b.n);
   const tabs = all.length > 1 ? `<div class="alts" role="group" aria-label="Answers from ${all.length} models">${all.map(x => `<button data-a="alt" data-n="${x.n}" aria-pressed="${x === m}" class="${run?.live.has(x) ? 'live' : x.err ? 'bad' : ''}">${esc(LAB ? x.by : 'Answer ' + (x.n + 1))}</button>`).join('')}</div>` : '';
-  return tabs + stepsHTML(m, busy) + webHTML(m, busy) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
+  return tabs + stepsHTML(m, busy) + webHTML(m, busy) + dev.did(m) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
     + (card ? busy ? '' : `<div class="txt"><p>Here is your ${FMT[m.doc.fmt][0]}.</p></div>` : m.content ? `<div class="txt">${html(blocks, code)}</div>` : '')
     + (card && busy && m.content ? artHTML('aria-disabled="true"', conv.isDeck(m.doc.fmt) ? 'deck' : 'doc', docs.titleOf(m.content, `Your ${FMT[m.doc.fmt][0]}`), `Writing… ${count(m.content.split(/\s+/).length, 'word', 'words')}`, true) : '')
     + (media && m.content ? media.replace('"media"', '"media after"') : media)
     + (m.doc && !busy ? artHTML('data-a="doc"', conv.isDeck(m.doc.fmt) ? 'deck' : 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
     + (busy ? '' : (m.sent || []).map((s, n) => `<div class="pack">${artHTML(`data-a="site" data-n="${n}"`, s.one ? 'doc' : s.site ? 'web' : 'box', s.one ? s.one.split('/').pop() : s.folder, s.one ? `File · ${size(s.bytes)}` : `${s.site ? 'Website' : 'Folder'} · ${count(s.files, 'file', 'files')} · ${s.fmt.toUpperCase()}`)}<button class="solid" data-a="pack" data-n="${n}" aria-label="Download ${esc(s.one || s.folder)}">${ICON.save}<span>Download</span></button></div>`).join(''))
+    + (busy ? dev.card(m) : m.run?.dev && m.run.dev !== HERE ? '<p class="hint">Olad is answering this on your other device.</p>' : '')
     + (busy && m.drawing ? `<div class="wait" role="status">${MARK}${esc(m.drawing)}</div>` : '')
-    + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length && !m.steps ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
+    + (busy && !m.drawing && !dev.card(m) && !m.content && !m.think && !m.web?.steps.length && !m.steps ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
     + (busy ? '' : asksHTML(m, last && !run))
     + (m.err ? `<p class="err" role="alert">${esc(m.err)}</p>` : '')
     + (m.learned?.length ? `<button class="learned" data-a="learned">${ICON.mind}<span>Remembered: ${esc(m.learned.join(' '))}</span></button>` : '')
@@ -413,6 +417,7 @@ function system(research, guarded, sketch, past = '', project = '') {
   if (project) out.push(project);
   if (name.trim()) out.push(`The user's name is ${name.trim()}.`);
   if (mem.length) out.push('What you know about the user from earlier chats:\n' + mem.map(x => '- ' + x.text).join('\n'));
+  if (S.memory.who && S.memory.on && !guarded) out.push('What kind of person the user is, so that your replies fit them: ' + S.memory.who);
   if (past && S.memory.on && !guarded) out.push(past);
   if (research) out.push(web.DEEP);
   if (sketch) out.push(art.HINT);
@@ -485,7 +490,7 @@ const said = history => history.findLast(m => m.role === 'user' && !m.auto && m.
 // Goes on under a new name, and remembers in the chat how far this reply got.
 function nextRun(c, msg, more) { ended.push(msg.run.id); msg.run = { ...msg.run, ...more, id: runId() }; if (chats.includes(c)) save(c); }
 async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, draws }, fresh) {
-  const code = c.code, project = proj.of(c), kind = kindOf(said(history), { deep: last?.deep, page: false }), work = !!code || kind !== 'chat' || !!project || history.some(m => m.steps || m.sent || m.connect), loose = filesIn(history).filter(f => !/^(image|video|frames)$/.test(f.kind));
+  const code = c.code, project = proj.of(c), kind = kindOf(said(history), { deep: last?.deep, page: false }), byHand = dev.on && !draws && !fmt && !msg.n && !msg.run.pack && !c.helper, work = !!code || byHand || kind !== 'chat' || !!project || history.some(m => m.steps || m.sent || m.connect), loose = filesIn(history).filter(f => !/^(image|video|frames)$/.test(f.kind));
   const pics = filesIn(history).filter(f => f.kind === 'image').slice(-4), sketch = !draws && !fmt && !code && art.wanted(last?.content || '');
   const research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), able = !draws && a.tools !== false;
   if (msg.run.sees) a = { ...a, sees: msg.run.sees };
@@ -522,7 +527,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
-      texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), code, pageTools: code ? [codes.TOOL] : [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])],
+      texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), code, pageTools: [...(code ? [codes.TOOL] : [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])]), ...(byHand ? dev.tools() : [])],
       title: c.title, chat: c.id, skills: own.forJob(), offers: !msg.n && !draws && !msg.run.pack && /\b(connect\w*|link|log ?in|sign ?in|github|git|repo\w*|push|calendar|blender|gmail|e-?mails?|drive|notion|todoist|linear|airtable|gamma|netlify|cloudflare|supabase|neon|sentry|stripe|calendly|hugging ?face)\b/i.test(said(history)) ? links.offers() : [],
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive: !msg.n && !fmt && !draws, folders: [...(code ? [code.folder] : []), ...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
@@ -533,6 +538,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   async function tool(call) {
     let x; try { x = JSON.parse(call.function.arguments || '{}') || {}; } catch { return 'The request was not valid JSON.'; }
     if (call.function.name === 'run_command') return codes.command(x, msg, c, r);
+    if (dev.is(call.function.name)) return dev.run(call.function.name, x, { m: msg, r, sees: a.sees.includes('image'), stranger: () => !!last?.stranger || !!msg.web?.steps.some(s => s.k !== 'file' && s.k !== 'look') });
     if (call.function.name === 'make_file') return makeFile(x, msg, c);
     if (call.function.name === 'run_code') return compute(x, msg, r, loose, project);
     if (drawn++ >= 5) return SPENT;
@@ -560,7 +566,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     base ??= await build(history, a); more = end.messages; state = end.state;
     const results = await Promise.all(end.calls.map(tool)), made = results.filter(x => x.drawn);
     more.push(...end.calls.map((call, i) => ({ role: 'tool', tool_call_id: call.id, content: results[i].text || results[i] })), ...end.after);
-    if (made.length) more.push({ role: 'user', content: made.flatMap(x => [{ type: 'text', text: 'The picture made by the draw_picture tool:' }, { type: 'image_url', image_url: { url: x.drawn } }]) });
+    if (made.length) more.push({ role: 'user', content: made.flatMap(x => [{ type: 'text', text: x.about || 'The picture made by the draw_picture tool:' }, { type: 'image_url', image_url: { url: x.drawn } }]) });
     nextRun(c, msg);
   }
 }
@@ -655,14 +661,14 @@ async function ask(chat = now()) {
   const models = chosen(chat), p = svc() === 'auto' ? 'openrouter' : svc();
   if (!models.length) return adm.open('keys', p);
   freshen();
-  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', run: { id: runId(), ...pickFor(m, chat) }, ...(models.length > 1 ? { n, by: shortName(m.name).replace(' (automatic)', '') } : {}) }));
+  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', run: { id: runId(), ...pickFor(m, chat), ...(dev.on ? { dev: HERE } : {}) }, ...(models.length > 1 ? { n, by: shortName(m.name).replace(' (automatic)', '') } : {}) }));
   if (msgs.length > 1) msgs[0].others = msgs.slice(1);
   chat.msgs.push(msgs[0]);
   await finish(chat, msgs, true);
 }
 // Replies that were being written when the page was closed, or that another device started. The server has them.
 function resume() {
-  for (const c of chats) { const m = c.msgs.at(-1), msgs = m && !runs.has(c) ? replies(m).filter(x => x.run) : []; if (msgs.length) finish(c, msgs, false); }
+  for (const c of chats) { const m = c.msgs.at(-1), msgs = m && !runs.has(c) ? replies(m).filter(x => x.run && (!x.run.dev || x.run.dev === HERE)) : []; if (msgs.length) finish(c, msgs, false); }
 }
 // Waits for the replies at the end of a chat, and shows and saves them.
 async function finish(c, msgs, fresh) {
@@ -771,10 +777,10 @@ const ABOUT = /\b(remember|forget|call me|from now on|always|never|na me|my name
 async function learn(c, msg, chosenModel) {
   if (!S.memory.on) return;
   const fresh = c.msgs.slice(c.read || 0).filter(m => m.role === 'user' && m.content).map(m => m.content.slice(0, 2000));
-  if (!fresh.length || !(ABOUT.test(fresh.at(-1)) || fresh.length > 7)) return;
-  const p = svcOf(chosenModel), model = chosenModel.id, known = S.memory.list, a = await abilities(chosenModel);
+  if (!fresh.length || !(ABOUT.test(fresh.at(-1)) || fresh.length > (S.memory.who ? 7 : 2))) return;
+  const p = svcOf(chosenModel), model = chosenModel.id, known = S.memory.list, whoWas = S.memory.who || '', a = await abilities(chosenModel);
   if (!a.makes.includes('text')) return;
-  const prompt = `Update the saved notes about a user.\n\nSaved notes (JSON):\n${JSON.stringify(known.map(({ id, text }) => ({ id, text })))}\n\nWhat the user just wrote (JSON):\n${JSON.stringify(fresh)}\n\nAdd only lasting facts the user states about themselves: name, work, place, language, people, goals, projects, likes, and how they want replies. Leave out one-time requests, guesses, passwords, keys and card numbers. Do not repeat a saved note. If a saved note is now wrong, or the user asks to forget it, list its id under "remove". Write each note as one short sentence in English that starts with "The user". Usually there is nothing to add.\n\nReply with JSON only: {"add": ["..."], "remove": ["id"]}`;
+  const prompt = `Update the saved notes about a user.\n\nSaved notes (JSON):\n${JSON.stringify(known.map(({ id, text }) => ({ id, text })))}\n\nWhat the user just wrote (JSON):\n${JSON.stringify(fresh)}\n\nThe portrait of the user now, which they can read and change:\n${JSON.stringify(S.memory.who || '')}\n\nAdd only lasting facts the user states about themselves: name, work, place, language, people, goals, projects, likes, and how they want replies. Leave out one-time requests, guesses, passwords, keys and card numbers. Do not repeat a saved note. If a saved note is now wrong, or the user asks to forget it, list its id under "remove". Write each note as one short sentence in English that starts with "The user". Usually there is nothing to add.\n\nUnder "portrait", describe in at most 4 short sentences what kind of person this is to talk to: how they write, the language and tone they use, how much they seem to know, and what replies suit them. Build on the portrait above, keep what the user wrote in it, and use only what their words show. Say nothing about health, religion, politics, origin, sex life or money troubles. Leave it empty if their words show too little.\n\nReply with JSON only: {"add": ["..."], "remove": ["id"], "portrait": "..."}`;
   let r; // a busy model must not make Olad forget, so the ones that take over are asked too
   for (const m of [{ p, m: model }, ...(chosenModel.next || [])].slice(0, 3)) try {
     const j = await (await call(m.p, 'chat', { body: { model: m.m, messages: [{ role: 'user', content: prompt }], stream: false }, signal: AbortSignal.timeout(60000) })).json();
@@ -784,11 +790,12 @@ async function learn(c, msg, chosenModel) {
   if (!chats.includes(c) || !S.memory.on || !c.msgs.some(m => replies(m).includes(msg))) return;
   c.read = c.msgs.indexOf(msg) + 1;
   const same = s => s.toLowerCase().replace(/\W+/g, ' ').trim(), now = S.memory.list, have = new Set(now.map(x => same(x.text)));
+  const who = typeof r.portrait === 'string' && r.portrait.trim() && !/sk-|password/i.test(r.portrait) && whoWas === (S.memory.who || '') ? r.portrait.trim().slice(0, 700) : S.memory.who || '';
   const add = (Array.isArray(r.add) ? r.add : []).filter(t => typeof t === 'string' && t.trim() && !have.has(same(t)) && !/sk-|password/i.test(t)).slice(0, 5).map(t => t.trim().slice(0, 300));
   const remove = new Set((Array.isArray(r.remove) ? r.remove : []).map(String));
   const list = now.filter(x => !remove.has(x.id)).concat(add.map(note)).slice(-80);
-  if (add.length || list.length !== now.length) {
-    change('memory', { ...S.memory, list });
+  if (add.length || list.length !== now.length || who !== (S.memory.who || '')) {
+    change('memory', { ...S.memory, list, who });
     if (add.length) { msg.learned = add; if (c === chat && !runs.has(c)) drawMsg(msg); }
   }
   save(c);
@@ -888,6 +895,7 @@ $('log').onclick = e => {
   else if (a === 'src') { const b = blocksOf(m)[n], name = codeName(blocksOf(m), b); openView(isJs(b) ? { kind: 'page', title: name, code: b.text, html: pageHtml(m, b), ext: 'js', tab: 'code' } : { kind: 'code', title: name, code: b.text }); }
   else if (a === 'doc') openView(docOf(m));
   else if (a === 'allow' || a === 'always' || a === 'deny') links.decide(chat, m, n, a);
+  else if (a === 'dev') dev.decide(m, b.dataset.h);
   else if (a === 'choose') { m.choice.picked = n; say(chat, { content: m.choice.l[n].t }); }
   else if (a === 'date') links.addDate(b, m.dates[n]);
   else if (a === 'connect') links.connect(chat, m.connect[n], b);
@@ -1066,7 +1074,7 @@ function openSettings(tab = 'act') {
 }
 function drawSet(tab) {
   if (tab) for (const b of $('set').querySelectorAll('[role=tab]')) { const on = b.dataset.t === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('p-' + b.dataset.t).hidden = !on; }
-  $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length;
+  $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length && !S.memory.who; if (document.activeElement !== $('mWho')) $('mWho').value = S.memory.who || '';
   $('mList').innerHTML = S.memory.list.map(x => `<li><span>${esc(x.text)}</span><button class="bad" data-id="${esc(x.id)}" aria-label="Forget: ${esc(x.text)}">Forget</button></li>`).toReversed().join('') || '<li><span class="hint">Nothing saved yet. Tell Olad about yourself in any chat, or add something above.</span></li>';
   $('kList').innerHTML = KEYED.flatMap(p => ownKeys(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
   $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); if (tab) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
@@ -1079,9 +1087,10 @@ const savePersona = () => { clearTimeout(personaTimer); personaTimer = 0; const 
 $('pName').oninput = $('pText').oninput = () => { $('pSaved').textContent = ''; clearTimeout(personaTimer); personaTimer = setTimeout(savePersona, 700); };
 $('set').addEventListener('close', () => { if (personaTimer) savePersona(); if (!chat.msgs.length) draw(); });
 $('mOn').onchange = () => change('memory', { ...S.memory, on: $('mOn').checked });
+$('mWho').onchange = () => { change('memory', { ...S.memory, who: $('mWho').value.trim() }); drawSet(); toast('Saved.'); };
 $('mAdd').onsubmit = e => { e.preventDefault(); const t = $('mText').value.trim(); if (!t) return; change('memory', { ...S.memory, list: [...S.memory.list, note(t)] }); $('mText').value = ''; drawSet(); };
 $('mList').onclick = e => { const b = e.target.closest('button'); if (b) { change('memory', { ...S.memory, list: S.memory.list.filter(x => x.id !== b.dataset.id) }); drawSet(); } };
-$('mClear').onclick = () => { const b = $('mClear'); if (b.dataset.sure) { change('memory', { ...S.memory, list: [] }); drawSet(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to forget everything'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Forget everything'; }, 3000); } };
+$('mClear').onclick = () => { const b = $('mClear'); if (b.dataset.sure) { change('memory', { ...S.memory, list: [], who: '' }); drawSet(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to forget everything'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Forget everything'; }, 3000); } };
 function setKeys(p, list) {
   const [first = '', ...rest] = list;
   if (first !== (ownKeys(p)[0] || '')) { if (p === 'openrouter') change('key', first); else { const keys = { ...S.keys }; if (first) keys[p] = first; else delete keys[p]; change('keys', keys); } }
@@ -1143,10 +1152,10 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id],
-  fit, openSite, getPack, live: drawLive, get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; for (const p in lists) delete lists[p]; freshen(); drawSide(); },
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, fit, openSite, getPack, admin: t => adm.open(t), chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
+  get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
-const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), codes = coding(ctx);
+const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx), codes = coding(ctx);
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
 let installer = null;
@@ -1228,7 +1237,7 @@ $('authForm').onsubmit = async e => {
 $('outBtn').onclick = async () => {
   const b = $('outBtn'); b.disabled = true; b.textContent = 'Saving your chats and logging out…';
   // Once everything is safely in the account, this browser forgets it.
-  try { const safe = await sync().catch(() => false); await bell.leave(); await api('logout', {}); if (safe) await forget(); signal(); location.reload(); }
+  try { const safe = await sync().catch(() => false); await bell.leave(); await api('logout', {}); dev.off(true); if (safe) { await forget(); await dev.forget(); } signal(); location.reload(); }
   catch (x) { b.disabled = false; b.textContent = 'Log out'; toast('You are still logged in. ' + (x.error || 'Try again.')); }
 };
 // Other open tabs follow a login or a logout.
