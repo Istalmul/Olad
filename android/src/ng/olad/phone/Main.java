@@ -21,7 +21,8 @@ import android.widget.Toast;
 
 /** The only screen: connect this phone to an Olad account, give the right, and turn it on or off. */
 public class Main extends Activity {
-  private TextView state; private Button go, link, right; private final Button[] asks = new Button[3]; private final Handler clock = new Handler(Looper.getMainLooper());
+  private TextView state; private Button go, link, right; private final Button[] asks = new Button[3];
+  private static final String[] ASKS = { "Before each task, and before Send, Pay or Delete", "Only before paying, deleting or changing settings", "Never. Just do what I ask" }; private final Handler clock = new Handler(Looper.getMainLooper());
   private final Runnable tick = new Runnable() { public void run() { show(); clock.postDelayed(this, 1000); } };
 
   private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -52,8 +53,7 @@ public class Main extends Activity {
     box.addView(right = button("Open Accessibility", v -> rights()));
     box.addView(button("App info", v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
     box.addView(text("3. When should it ask you?", 19, true));
-    String[] names = { "Before each task, and before Send, Pay or Delete", "Only before paying, deleting or changing settings", "Never. Just do what I ask" };
-    for (int i = 0; i < 3; i++) { int n = i; box.addView(asks[i] = button(names[i], v -> choose(n))); }
+    for (int i = 0; i < 3; i++) { int n = i; box.addView(asks[i] = button(ASKS[i], v -> choose(n))); }
     box.addView(text("What it does", 19, true));
     box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou choose above when it asks you first.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nIt turns off when you tap Stop, when the screen locks, and after 20 minutes without work.", 16, false));
     box.addView(button("Disconnect: make a new code", v -> { if (Hands.me != null) Hands.me.off("Disconnected"); Code.forget(this); Toast.makeText(this, "The old code no longer works.", Toast.LENGTH_LONG).show(); show(); }));
@@ -73,7 +73,7 @@ public class Main extends Activity {
   private void show() {
     boolean ready = Hands.me != null, linked = Code.kept(this), on = ready && Hands.me.on();
     put(state, on ? "On. " + Hands.me.note() : !linked ? "Off. Connect your Olad account first." : !ready ? "Off. Give the right in step 2." : "Off. Olad can’t see or do anything on this phone.");
-    for (int i = 0; i < 3; i++) { boolean me = i == Code.level(this); if (!Boolean.valueOf(me).equals(asks[i].getTag())) { asks[i].setTag(me); asks[i].setSelected(me); paint(asks[i], me); asks[i].setCompoundDrawablesWithIntrinsicBounds(0, 0, me ? android.R.drawable.checkbox_on_background : 0, 0); } }
+    for (int i = 0; i < 3; i++) { boolean me = i == Code.level(this); if (!Boolean.valueOf(me).equals(asks[i].getTag())) { asks[i].setTag(me); asks[i].setSelected(me); paint(asks[i], me); asks[i].setText((me ? "✓  " : "") + ASKS[i]); } }
     put(go, on ? "Turn off" : "Turn on"); go.setEnabled(on || (ready && linked)); go.setAlpha(go.isEnabled() ? 1 : .45f); put(link, linked ? "Connect again" : "Connect"); put(right, ready ? "Right given. Open Accessibility" : "Open Accessibility");
   }
   @Override protected void onResume() { super.onResume(); tick.run(); }
