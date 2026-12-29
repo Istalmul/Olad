@@ -15,6 +15,17 @@ export function kindOf(text, { deep, page, picture } = {}) {
   if (page && MAKE.test(text)) return 'site';
   return HARD.test(text) || text.length > 1500 ? 'hard' : 'chat';
 }
+// Services with models that are free with a key, checked 2026-12-29, best first. sees: understands pictures.
+// always: these models cost nothing in any account. The others are free only while the account has no billing, so the owner turns them on.
+export const SPARE = {
+  google: { about: 'Free while billing is off in your Google project. Google may use what is written there to improve its products.', models: [{ id: 'gemini-3.8-flash', sees: true }, { id: 'gemini-3.6-flash', sees: true }, { id: 'gemini-3.5-flash-lite', sees: true }] },
+  zai: { always: true, about: 'Its Flash models are free.', models: [{ id: 'glm-4.7-flash' }, { id: 'glm-4.6v-flash', sees: true }, { id: 'glm-4.5-flash' }] },
+  groq: { about: 'Free while there is no card in your Groq account. About 100 messages a day for each model, and only short chats.', models: [{ id: 'openai/gpt-oss-120b' }, { id: 'qwen/qwen3.8-27b' }, { id: 'openai/gpt-oss-20b' }] },
+};
+// on: the services that may be used this way. need: the chat has pictures. Gives the models in the order to try them.
+export const spares = (on, need) => Object.entries(SPARE).filter(([p]) => on.includes(p)).flatMap(([p, s]) => s.models.filter(m => !need || m.sees).map(m => ({ p, m: m.id })));
+export const isSpare = (p, id) => !!SPARE[p]?.models.some(m => m.id === id);
+export const blind = (p, id) => SPARE[p]?.models.some(m => m.id === id && !m.sees) || false;
 // The same model often has a slightly different name at another service.
 export const plain = id => id.toLowerCase().replace(/^.*\//, '').replace(/:.*$/, '').replace(/[._]/g, '-').replace(/-(\d{8}|\d{4}-\d\d-\d\d|latest|versatile|instant|instruct|preview|it)(?=-|$)/g, '');
 

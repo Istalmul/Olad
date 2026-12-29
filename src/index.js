@@ -64,7 +64,7 @@ export class Accounts extends DurableObject {
     const u = this.me(token); if (!u) return { error: 'session' }; if (!this.admin(u.id)) return { error: 'owner' };
     let r = {};
     if (op === 'set') r = this.shared.set(x);
-    else if (op === 'key') r = Object.hasOwn(SERVICES, x.p) && x.p !== 'cloudflare' && goodKey(x.key) && x.key !== SHARE ? this.shared.addKey(x.p, x.key) : { error: 'request' };
+    else if (op === 'key') r = Object.hasOwn(SERVICES, x.p) && x.p !== 'cloudflare' && x.p !== 'classic' && goodKey(x.key) && x.key !== SHARE ? this.shared.addKey(x.p, x.key) : { error: 'request' };
     else if (op === 'unkey') r = this.shared.dropKey(String(x.p), x.i);
     if (r.error) return r;
     const n = q => this.one(q, Date.now());

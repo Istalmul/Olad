@@ -1,5 +1,6 @@
 // The page of the owner: API keys, the model for everyone, the overall instructions, skills and limits. The server checks
 // for every request that it comes from the owner (src/shared.js), so hiding this from others is only for a clean page.
+import { SPARE } from './pick.js';
 export function adminPage(x) {
   const { $, S, ICON, SERVICES, KEYED, esc, api, toast, show, nav, count, ownKeys, setKeys } = x;
   let A = null, tab = 'over', skill = null, timer = 0;
@@ -17,14 +18,18 @@ export function adminPage(x) {
   const sw = (k, on, name, about) => `<label class="switch"><input type="checkbox" role="switch" data-k="${k}" ${on ? 'checked' : ''}><span><b>${name}</b><small>${about}</small></span></label>`;
   // Which limits were reached lately, and when they end.
   function limits() {
-    const now = Date.now(), day = 864e5, clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), end = Math.ceil(now / day) * day;
+    const now = Date.now(), day = 864e5, west = () => { const [h, m] = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles' }).split(':'); return now + day - (h * 60 + +m) * 6e4; }, clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), end = Math.ceil(now / day) * day;
     const all = Object.entries(A.limits || {}); if (A.stats.spent >= 1 && !all.some(([k, x]) => k.startsWith('cloudflare') && x.t > end - day)) all.push(['cloudflare chat', { status: 429, day: true, t: now }]);
-    const rows = all.filter(([k, x], i) => !(x.day && k.startsWith('cloudflare') && all.findIndex(([o, y]) => y.day && o.startsWith('cloudflare')) < i) && (x.day ? x.t > end - day : x.status === 429 ? x.t > now - 36e5 : x.t > now - 7 * day)).sort((a, b) => b[1].t - a[1].t).map(([k, x]) => {
-      const [p, what] = k.split(' '), n = SERVICES[p]?.name.replace(', free', '') || p;
-      const text = x.day ? `Today’s ${p === 'openrouter' ? 'free messages are' : 'free amount is'} used up. It starts again at ${clock(end)}.` : x.status === 429 ? 'Too many requests at once. This is usually over in a minute.' : x.status === 402 ? `There was not enough credit on your ${n} account. Add credit there to use it again.` : `${n} refused the key. Check it under API keys.`;
+    const rows = all.filter(([k, x], i) => !(x.day && k.startsWith('cloudflare') && all.findIndex(([o, y]) => y.day && o.startsWith('cloudflare')) < i) && (x.day ? x.t > (/^(cloudflare|openrouter) /.test(k) ? end - day : now - day) : x.status === 429 ? x.t > now - 36e5 : x.t > now - 7 * day)).sort((a, b) => b[1].t - a[1].t).map(([k, x]) => {
+      const [p, what] = k.split(' '), n = SERVICES[p]?.name.replace(', free', '') || 'Free pictures without a key';
+      const text = x.day ? `Today’s ${p === 'openrouter' ? 'free messages are' : 'free amount is'} used up. ${p === 'google' ? `It starts again at ${clock(west())}` : /^(cloudflare|openrouter)$/.test(p) ? `It starts again at ${clock(end)}` : 'It comes back within a day'}.` : x.status === 429 ? 'Too many requests at once. This is usually over in a minute.' : x.status === 402 ? `There was not enough credit on your ${n} account. Add credit there to use it again.` : `${n} refused the key. Check it under API keys.`;
       return `<li><span><b>${n}, ${p === 'cloudflare' && x.day ? 'chat and pictures' : what === 'images' ? 'pictures' : 'chat'}</b><small>${text}</small><small>Last time: ${new Date(x.t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small></span></li>`; });
     return rows.length ? `<h3>Limits reached</h3><ul class="rows">${rows.join('')}</ul>` : '';
   }
+  // The services whose free models can help out when the others have none left.
+  const helpers = () => `<h3>Free backups</h3><p>When a model has reached its limit, Olad goes on with these by itself. Each one needs its own free key.</p>${Object.entries(SPARE).map(([p, s]) => {
+    const has = !!A.keys[p]?.length, on = A.spare.includes(p), n = SERVICES[p].name, get = `<a href="${SERVICES[p].link}" target="_blank" rel="noopener">Get a free key</a>, then add it above.`;
+    return has && !s.always ? `<label class="switch"><input type="checkbox" role="switch" data-spare="${p}" ${on ? 'checked' : ''}><span><b>${n}</b><small>${s.about} Turn this on only if that is so.</small></span></label>` : `<p><b>${n}</b>${has ? ' is on' : ''}<br><small>${s.about} ${has ? '' : get}</small></p>`; }).join('')}`;
   const VIEW = {
     over() {
       const s = A.stats, n = Object.values(A.keys).flat().length;
@@ -38,6 +43,7 @@ export function adminPage(x) {
         ${move ? `<div class="ask"><b>${move === 1 ? 'A key is' : `${move} keys are`} still only in your own account</b><p>${own.map(p => SERVICES[p].name).join(', ')}. Move ${move === 1 ? 'it' : 'them'} here to let ${move === 1 ? 'it' : 'them'} answer all users.</p><button class="solid" id="kMove">Move ${move === 1 ? 'the key' : 'the keys'} here</button></div>` : ''}
         <form id="kAdd"><label for="kSvc">Service</label><select id="kSvc">${KEYED.map(p => `<option value="${p}">${SERVICES[p].name}</option>`).join('')}</select><label for="kText">API key</label><input id="kText" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="kErr"><p class="hint"><a id="kLink" target="_blank" rel="noopener"></a></p><p class="err" id="kErr" role="alert" hidden></p><button class="solid" id="kOk">Add key</button></form>
         ${list.length ? `<h3>Keys for all users</h3><ul class="rows">${list.flatMap(([p, l]) => l.map((k, i) => `<li><span><b>${SERVICES[p].name}</b><small>Ends in ${esc(k)}${i ? ' · used when the one above can’t be' : ''}</small></span><button class="line" data-see="${p}">Models</button><button class="bad" data-drop="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k)}">Remove</button></li>`)).join('')}</ul>` : ''}
+        ${helpers()}
         <p class="hint">The keys are stored on this Olad’s server, where only this Cloudflare account can reach them. They are never sent to a user, and here you see only the last letters.</p>`;
     },
     models() {
@@ -70,7 +76,7 @@ export function adminPage(x) {
     if (e.target.id === 'kText') { const p = KEYED.find(p => SERVICES[p].like?.test(e.target.value.trim())); if (p) { $('kSvc').value = p; link(); } }
   });
   $('admBody').addEventListener('change', e => {
-    const t = e.target; if (t.id === 'kSvc') link(); else if (t.dataset.k) set({ [t.dataset.k]: t.checked }); else if (t.dataset.on) set({ skill: { id: t.dataset.on, on: t.checked } }, '');
+    const t = e.target; if (t.id === 'kSvc') link(); else if (t.dataset.spare) set({ spare: { p: t.dataset.spare, on: t.checked } }); else if (t.dataset.k) set({ [t.dataset.k]: t.checked }); else if (t.dataset.on) set({ skill: { id: t.dataset.on, on: t.checked } }, '');
     else if (t.id === 'aDaily') { const n = Math.round(+t.value); n > 0 && n <= 10000 ? set({ daily: n }) : (t.value = A.daily); }
   });
   $('admBody').addEventListener('click', async e => {
@@ -102,7 +108,10 @@ export function adminPage(x) {
     const k = $('kText').value.trim(), p = $('kSvc').value, n = SERVICES[p].name, bad = t => { $('kErr').textContent = t; $('kErr').hidden = false; }; $('kErr').hidden = true;
     if (!/^[\x21-\x7e]{8,400}$/.test(k)) return bad('Paste your whole key first.'); if ((A.keys[p] || []).length > 9) return bad(`You can keep up to 10 keys for ${n}.`);
     $('kOk').disabled = true;
-    try { await x.call(p, p === 'openrouter' || p === 'pollinations' ? 'key' : 'models', { key: k }); got(await api('admin/key', { p, key: k })); toast(p === 'pollinations' ? 'Pollinations is added. Turn on its pictures for users under Models.' : `${n} is added.`); }
+    try {
+      // Z.ai is asked with a tiny message, because its list of models is not in its documents.
+      if (p === 'zai') await x.call(p, 'chat', { key: k, body: { model: SPARE.zai.models[0].id, max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] } }).catch(e => { if (e?.status !== 429) throw e; });
+      else await x.call(p, p === 'openrouter' || p === 'pollinations' ? 'key' : 'models', { key: k }); got(await api('admin/key', { p, key: k })); toast(p === 'pollinations' ? 'Pollinations is added. Turn on its pictures for users under Models.' : `${n} is added.`); }
     catch (x) { bad([400, 401, 403].includes(x.status) ? `${n} did not accept this key. Check the service, and that you copied all of the key.` : x.code === 'request' ? 'You already added this key.' : x.shown || x.error || 'Could not check this key. Try again.'); }
     finally { if ($('kOk')) $('kOk').disabled = false; }
   });
