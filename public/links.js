@@ -25,15 +25,16 @@ const GOOGLE = [
 ];
 const TOKEN = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Olad', description: 'Lets Olad work with my repositories', contents: 'write', pull_requests: 'write', issues: 'write', administration: 'write' });
 
+const HUB = { name: 'GitHub', url: 'github' };
 export function connections(x) {
   const { $, S, ICON, esc, api, toast, change, copy, count } = x, q = () => '?' + new URLSearchParams({ user: x.user.id });
   const ask = (what, body) => api(`link/${what}${q()}`, body), id = () => Math.random().toString(36).slice(2, 10);
   const put = l => change('links', [...S.links.filter(o => o.id !== l.id), l]), at = () => `olad.${x.user.id}.login`;
-  let form = '', busy = false, wait = 0, code = '';
+  let form = '', after = '', busy = false, wait = 0, code = '';
   const icon = l => ICON[{ github: 'run', calendar: 'cal', blender: 'box' }[l.k] || 'plug'];
   const field = (id, label, more = '') => `<label for="${id}">${label}</label><input id="${id}" autocomplete="off" autocapitalize="off" spellcheck="false" ${more}>`;
   const FORMS = {
-    github: () => `<p>Olad can read your repositories, change code, open pull requests and make new repositories.</p><ol><li><a href="${esc(TOKEN)}" target="_blank" rel="noopener">Open GitHub and make a token</a>. The rights are already filled in.</li><li>Under Repository access, choose the repositories Olad may use.</li><li>Tap Generate token, copy it, and paste it here.</li></ol>${field('lToken', 'GitHub token', 'type="password"')}`,
+    github: () => `<p>Olad can read your repositories, change code, open pull requests and make new repositories.${x.setup.admin && !x.setup.github ? ' To connect by signing in instead, open Admin, Connections, and set up GitHub once.' : ''}</p><ol><li><a href="${esc(TOKEN)}" target="_blank" rel="noopener">Open GitHub and make a token</a>. The rights are already filled in.</li><li>Under Repository access, choose the repositories Olad may use.</li><li>Tap Generate token, copy it, and paste it here.</li></ol>${field('lToken', 'GitHub token', 'type="password"')}`,
     calendar: () => `<p>Olad can read your calendar and tell you what is planned. It cannot change it this way, but it gives you cards to add events with one tap.</p><ol><li>On a computer, open <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener">Google Calendar settings</a> and pick your calendar on the left.</li><li>Under Integrate calendar, copy the <b>Secret address in iCal format</b>.</li><li>Paste it here. Apple and Outlook calendars have such an address too.</li></ol>${field('lUrl', 'Calendar address', 'type="password" placeholder="https://…/basic.ics"')}`,
     blender: () => `<p>Olad can build and change 3D models in Blender on your computer.</p><ol><li>On the computer with Blender 4.2 or newer, <a href="/olad-blender.py" download>download the add-on</a>.</li><li>In Blender: Edit, Preferences, Add-ons, the arrow at the top right, Install from Disk. Choose the file.</li><li>In the 3D view press N, open the Olad tab, paste this code and press Connect. Blender asks you before each script, until you untick that there.</li></ol><p class="code1"><code>${code ||= [...crypto.getRandomValues(new Uint8Array(32))].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('')}</code><button type="button" class="line" data-copy>Copy code</button></p><p class="hint">Whoever has this code can run scripts in your Blender while it is connected, so keep it to yourself.</p>`,
     mcp: () => `<p>Any app with an MCP server can be connected. Its help pages say the address.</p>${field('lUrl', 'MCP address', 'type="url" placeholder="https://…/mcp"')}${field('lName', 'Name', 'maxlength="30"')}${field('lToken', 'Token or key, if it gave you one', 'type="password"')}`,
@@ -46,18 +47,26 @@ export function connections(x) {
       return;
     }
     el.innerHTML = `<p>Connect Olad to your other apps, so that it can work in them for you. It always asks before it changes something there.</p>`
-      + (S.links.length ? `<ul class="rows">${S.links.map(l => `<li><i>${icon(l)}</i><span><b>${esc(l.name)}</b><small>${esc(l.about || '')}${l.always ? ' · changes without asking' : ''}</small></span>${l.always ? `<button class="line" data-ask="${l.id}">Ask me</button>` : ''}<button class="bad" data-gone="${l.id}" aria-label="Remove ${esc(l.name)}">Remove</button></li>`).join('')}</ul>` : '')
+      + (S.links.length ? `<ul class="rows">${S.links.map(l => `<li><i>${icon(l)}</i><span><b>${esc(l.name)}</b><small>${esc(l.about || '')}${l.always ? ' · changes without asking' : ''}</small></span>${l.slug ? `<a class="line" href="${esc(repos(l))}">Repositories</a>` : ''}${l.always ? `<button class="line" data-ask="${l.id}">Ask me</button>` : ''}<button class="bad" data-gone="${l.id}" aria-label="Remove ${esc(l.name)}">Remove</button></li>`).join('')}</ul>` : '')
       + `<h3>Add a connection</h3><div class="tiles">${tile('github', 'GitHub', 'Code and repositories', 'run')}${tile('calendar', 'Calendar', 'See what is planned', 'cal')}${tile('blender', 'Blender', '3D models', 'box')}`
       + (x.setup.google ? GOOGLE.map(a => tile('g:' + a.name, a.name, a.about, 'plug')).join('') : '') + APPS.map(a => tile('a:' + a.name, a.name, a.about, 'plug')).join('') + tile('mcp', 'Another app', 'With an MCP address', 'plus') + '</div>';
   }
   const bad = t => { const e = $('lErr'); if (e) { e.textContent = t; e.hidden = false; } else toast(t); };
-  async function save(l) {
-    const r = await ask('check', { link: l }); put({ id: id(), ...l, ...r, about: r.about || '' }); form = ''; draw(); toast(`${l.name} is connected.`);
+  async function save({ installed, ...l }, chat = after) {
+    const r = await ask('check', { link: l }), old = l.k === 'github' && S.links.find(o => o.k === 'github'); put({ id: old ? old.id : id(), ...l, ...r, about: r.about || '' }); form = ''; after = ''; draw(); toast(`${l.name} is connected.`);
+    if (installed === false) { try { localStorage.setItem(at(), JSON.stringify({ step: 'repos', chat, t: Date.now() })); } catch {} await x.sync(); location.href = repos(l); return; } // now the user picks the repositories
+    goOn(chat, l.name);
+  }
+  const repos = l => `https://github.com/apps/${encodeURIComponent(l.slug)}/installations/new`;
+  // The connection was asked for in a chat, so Olad goes on there.
+  function goOn(id, name) {
+    const c = id && x.chats.find(c => c.id === id); if (!c || !!c.lab !== x.lab || x.runs.has(c)) return; if ($('set').open) $('set').close(); if (c !== x.chat) x.go(c);
+    x.say(c, { content: `[From the app: ${name} is connected now, and you have its tools.${name === 'GitHub' ? ' If the user did not say which repository, list them and let the user pick.' : ''} Go on with what the user asked.]`, auto: `${name} is connected` });
   }
   // The service shows its own login page and sends the user back to Olad, where back() goes on.
-  async function login(a, client) {
-    const r = await ask('login', { ...a, client }); if (r.open) return save({ k: 'mcp', name: a.name, url: a.url });
-    try { localStorage.setItem(at(), JSON.stringify({ ...r.pending, t: Date.now() })); } catch { throw { error: 'This browser does not let Olad remember the login. Turn off private browsing and try again.' }; }
+  async function login(a, client, chat = '') {
+    const r = await ask('login', { ...a, client }); if (r.open) return save({ k: 'mcp', name: a.name, url: a.url }, chat);
+    try { localStorage.setItem(at(), JSON.stringify({ ...r.pending, chat, t: Date.now() })); } catch { throw { error: 'This browser does not let Olad remember the login. Turn off private browsing and try again.' }; }
     location.href = r.go;
   }
   document.addEventListener('click', async e => {
@@ -68,8 +77,8 @@ export function connections(x) {
     if ('copy' in d) return copy(code, b); if ('back' in d) { form = ''; return draw(); }
     if (d.gone) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; return setTimeout(() => { if (b.isConnected) draw(); }, 3000); } change('links', S.links.filter(l => l.id !== d.gone)); return draw(); }
     if (d.ask) { const l = S.links.find(l => l.id === d.ask); put({ ...l, always: false }); return draw(); }
-    if (!d.add) return; if (FORMS[d.add]) { form = d.add; draw(); return $('p-link').querySelector('input')?.focus(); }
-    const a = [...APPS, ...GOOGLE].find(a => a.name === d.add.slice(2)); busy = true; b.disabled = true; b.querySelector('small').textContent = 'Opening the login…';
+    if (!d.add) return; if (FORMS[d.add] && !(d.add === 'github' && x.setup.github)) { form = d.add; draw(); return $('p-link').querySelector('input')?.focus(); }
+    const a = [...APPS, ...GOOGLE].find(a => a.name === d.add.slice(2)) || HUB; busy = true; b.disabled = true; b.querySelector('small').textContent = 'Opening the login…';
     try { await login(a); } catch (x) { draw(); toast(x.error || 'This app could not be connected. Try again.'); } finally { busy = false; }
   });
   document.addEventListener('submit', async e => {
@@ -90,7 +99,7 @@ export function connections(x) {
   function until(d) { const day = d.start.length < 11, t = local(d.end && (d.end.length > 10) !== day ? d.end : d.start); if (day) t.setDate(t.getDate() + 1); else if (!d.end || d.end.length < 11) t.setHours(t.getHours() + 1); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}${day ? '' : `T${pad(t.getHours())}:${pad(t.getMinutes())}`}`; }
   return {
     draw,
-    open() { form = ''; },
+    open() { if (!after) form = ''; },
     dateText: d => local(d.start).toLocaleString([], d.start.length > 10 ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short' }) + (d.place ? ' · ' + d.place : ''),
     addDate(b, d) {
       const range = `${flat(d.start)}/${flat(until(d))}`, line = s => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
@@ -106,14 +115,26 @@ export function connections(x) {
         try { const t = await ask('renew', { link: { ...l, tools: undefined } }); Object.assign(l, t); const mine = S.links.find(o => o.id === l.id); if (mine) put({ ...mine, ...t }); } catch (e) { console.error(e); }
       }));
     },
+    // The apps that a chat can offer to connect, and what happens after a tap on such a card.
+    offers: () => [...(S.links.some(l => l.k === 'github') ? [] : ['GitHub']), ...(x.setup.google ? GOOGLE : []).map(a => a.name), 'Calendar', 'Blender', ...APPS.map(a => a.name)].filter(n => !S.links.some(l => l.name === n)),
+    async connect(c, name, b) {
+      if (busy) return; const has = S.links.find(l => l.name === name || name === 'GitHub' && l.k === 'github'); if (has) return goOn(c.id, has.name);
+      const key = name.toLowerCase(); if (FORMS[key] && !(key === 'github' && x.setup.github)) { form = key; after = c.id; return x.settings('link'); }
+      busy = true; b.disabled = true; toast('Opening the login…'); try { await x.sync(); await login(key === 'github' ? HUB : [...APPS, ...GOOGLE].find(a => a.name === name), null, c.id); } catch (e) { toast(e?.error || 'This app could not be connected. Try again.'); } finally { busy = false; b.disabled = false; }
+    },
     // The user came back from the login page of a service.
     async back() {
-      const p = new URLSearchParams(location.search), state = p.get('state'); if (!state || !(p.has('code') || p.has('error'))) return;
+      const p = new URLSearchParams(location.search), state = p.get('state');
+      if (p.has('installation_id') || p.has('setup_action')) { // from choosing repositories on GitHub
+        let w; try { w = JSON.parse(localStorage.getItem(at())); if (w?.step === 'repos') localStorage.removeItem(at()); } catch {}
+        history.replaceState(history.state, '', location.pathname); toast('Your repositories are saved.'); return w?.step === 'repos' ? goOn(w.chat, 'GitHub') : undefined;
+      }
+      if (!state || !(p.has('code') || p.has('error'))) return;
       let was; try { was = JSON.parse(localStorage.getItem(at())); localStorage.removeItem(at()); } catch {}
       history.replaceState(history.state, '', location.pathname); if (was?.state !== state) return;
       if (p.has('error')) return toast(`${was.name} was not connected.`);
       toast(`Connecting ${was.name}…`);
-      try { await save((await ask('finish', { pending: was, code: p.get('code') })).link); } catch (e) { toast(e?.error || `${was.name} could not be connected. Try again.`); }
+      try { await save((await ask('finish', { pending: was, code: p.get('code') })).link, was.chat); } catch (e) { toast(e?.error || `${was.name} could not be connected. Try again.`); }
     },
     // A tap on Allow, Always or Don't allow. When everything on the card is decided, Olad goes on with the results.
     async decide(c, m, n, how) {

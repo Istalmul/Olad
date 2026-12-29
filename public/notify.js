@@ -1,0 +1,28 @@
+// Turns notifications on this device on and off. src/push.js sends them, and sw.js shows them.
+const able = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pack = s => { const j = s.toJSON(); return { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }; }, bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+export function notify(x) {
+  const { api, toast } = x; let on = false, busy = false; const boxes = () => document.querySelectorAll('[data-notify]');
+  const about = () => !able() ? /iPhone|iPad/.test(navigator.userAgent) ? 'On an iPhone, first add Olad to your Home Screen and open it from there.' : 'This browser cannot show notifications.' : Notification.permission === 'denied' ? 'Notifications are blocked. Allow them for Olad in your browser’s site settings.' : 'Tells you when an answer or a scheduled task is ready and Olad is not open.';
+  const html = () => `<label class="switch" data-notify><input type="checkbox" role="switch" ${on ? 'checked' : ''} ${able() ? '' : 'disabled'}><span><b>Notifications on this device</b><small>${about()}</small></span></label>`;
+  const draw = () => { for (const b of boxes()) b.outerHTML = html(); };
+  const mine = async () => (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription();
+  async function turn(want) {
+    if (!want) { const s = await mine(); if (s) { await api('push/off', { device: pack(s) }).catch(() => {}); await s.unsubscribe(); } on = false; return; }
+    if (await Notification.requestPermission() !== 'granted') return;
+    const { key } = await api('push/state', {}); await navigator.serviceWorker.register('/sw.js'); const reg = await navigator.serviceWorker.ready, o = { userVisibleOnly: true, applicationServerKey: bytes(key) };
+    let s; try { s = await reg.pushManager.subscribe(o); } catch (e) { const old = await reg.pushManager.getSubscription(); if (!old) throw e; await old.unsubscribe(); s = await reg.pushManager.subscribe(o); }
+    on = (await api('push/on', { device: pack(s) })).on;
+  }
+  document.addEventListener('change', async e => {
+    const b = e.target.closest?.('[data-notify] input'); if (!b || busy) return; busy = true; b.disabled = true;
+    try { await turn(b.checked); if (on) toast('Notifications are on.'); } catch (e) { if (!e?.error) console.error(e); toast(e?.error || 'Notifications could not be turned on in this browser.'); } finally { busy = false; draw(); }
+  });
+  return {
+    html,
+    // At the start: is this device on for this user? A browser can change its address, so it is told again.
+    async check() { if (!able() || Notification.permission !== 'granted') return; try { const s = await mine(); if (s) { on = (await api('push/state', { device: pack(s) })).on; draw(); } } catch {} },
+    // Before logging out, so that the next person on this device gets nothing.
+    async leave() { if (able() && on) await turn(false).catch(() => {}); },
+  };
+}

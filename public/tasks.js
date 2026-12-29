@@ -40,7 +40,7 @@ export function schedule(x) {
   function draw() {
     const b = $('tasksBody'); $('tasksTitle').textContent = form ? form.old ? 'Change task' : 'New task' : 'Scheduled';
     if (!form) {
-      b.innerHTML = `<p>Olad does these by itself, also when it is closed. Each answer waits for you in a new chat.</p><button id="tNew" class="solid">New task</button>`
+      b.innerHTML = `<p>Olad does these by itself, also when it is closed. Each answer waits for you in a new chat.</p><button id="tNew" class="solid">New task</button>${x.bell.html()}`
         + (all === null ? '<p class="hint">Loading…</p>' : all.length ? `<ul class="rows">${all.map(t => `<li><button data-t="${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(say(t.when))}</small><small class="${t.why ? 'bad' : ''}">${esc(WHY[t.why] || (t.on ? 'Next: ' + time(t.next) : t.when.every === 'once' && t.last ? 'Done' : 'Paused'))}</small></button><button class="line" data-now="${esc(t.id)}">Run now</button></li>`).join('')}</ul>` : '<p class="hint">No tasks yet. For example: “Every weekday at 7, open the news site I like and give me the five main stories.” You can also ask for one in a chat.</p>');
       return;
     }

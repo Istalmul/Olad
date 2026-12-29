@@ -13,6 +13,8 @@ import { connections } from './links.js';
 import { adminPage } from './admin.js';
 import { projects } from './projects.js';
 import { schedule } from './tasks.js';
+import { notify } from './notify.js';
+import { ownSkills } from './skills.js';
 
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -48,7 +50,7 @@ const store = {
 const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
 // Settings that follow the account. "key" and "keys" hold the first key of each service, "more" the rest.
 // "model" answers every message, and the models in "team" answer beside it. "paid" lets the automatic choice cost credit.
-const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [] };
+const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [], skills: [] };
 let S = structuredClone(DEFAULTS), chats = [], chat = null, tray = [], times = {}, gone = {};
 let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
@@ -270,6 +272,8 @@ function asksHTML(m, open) {
   return (m.asks || []).map((q, n) => q.state ? `<p class="hint">${q.state === 'no' ? 'Not allowed: ' : 'Allowed: '}${esc(q.what)}</p>` : `<div class="ask"><b>${esc(q.what)}?</b>${q.detail ? `<details><summary>See exactly what</summary><pre>${esc(q.detail)}</pre></details>` : ''}${open ? `<div class="btns"><button class="solid" data-a="allow" data-n="${n}">Allow</button><button class="line" data-a="always" data-n="${n}">Always for ${esc(q.app)}</button><button class="line" data-a="deny" data-n="${n}">Don’t allow</button></div>` : '<p class="hint">Not done.</p>'}</div>`).join('')
     + (m.choice ? `<div class="ask"><b>${esc(m.choice.q)}</b><div class="opts">${m.choice.l.map((o, n) => `<button data-a="choose" data-n="${n}" ${open ? '' : 'disabled'} aria-pressed="${m.choice.picked === n}"><b>${esc(o.t)}</b>${o.a ? `<small>${esc(o.a)}</small>` : ''}</button>`).join('')}</div>${open ? '<p class="hint">Or write your own answer.</p>' : ''}</div>` : '')
     + (m.dates || []).map((d, n) => `<div class="pack">${artHTML(`data-a="date" data-n="${n}"`, 'cal', d.title, links.dateText(d))}</div>`).join('')
+    + (m.connect || []).map((n, i) => { const has = S.links.some(l => l.name === n || n === 'GitHub' && l.k === 'github'); return `<div class="pack">${artHTML(`data-a="connect" data-n="${i}"`, has ? 'ok' : 'plug', has ? `${n} is connected` : `Connect ${n}`, has ? 'Tap to go on' : 'Sign in and allow Olad to use it')}</div>`; }).join('')
+    + (m.found || []).map((f, n) => `<div class="pack">${artHTML(`data-a="found" data-n="${n}"`, 'mind', f.names.length === 1 ? f.names[0] : count(f.names.length, 'skill', 'skills'), 'Look at it and add it')}</div>`).join('')
     + (m.tasks || []).map((t, n) => `<div class="pack">${artHTML(`data-a="task" data-n="${n}"`, 'clock', t.name, plans.text(t))}</div>`).join('')
     + (m.spawned?.length ? m.spawned.map(s => `<div class="pack">${artHTML(`data-a="goto" data-id="${esc(s.id)}"`, 'chat', s.title, 'Works on its own in this project')}</div>`).join('') : '')
     + (m.notes?.length ? `<button class="learned" data-a="notes">${ICON.mind}<span>Saved to the project: ${esc(m.notes.join(' '))}</span></button>` : '');
@@ -472,7 +476,7 @@ const said = history => history.findLast(m => m.role === 'user' && !m.auto && m.
 // Goes on under a new name, and remembers in the chat how far this reply got.
 function nextRun(c, msg, more) { ended.push(msg.run.id); msg.run = { ...msg.run, ...more, id: runId() }; if (chats.includes(c)) save(c); }
 async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, draws }, fresh) {
-  const project = proj.of(c), kind = kindOf(said(history), { deep: last?.deep, page: false }), work = kind !== 'chat' || !!project || history.some(m => m.steps || m.sent), loose = filesIn(history).filter(f => !/^(image|video|frames)$/.test(f.kind));
+  const project = proj.of(c), kind = kindOf(said(history), { deep: last?.deep, page: false }), work = kind !== 'chat' || !!project || history.some(m => m.steps || m.sent || m.connect), loose = filesIn(history).filter(f => !/^(image|video|frames)$/.test(f.kind));
   const pics = filesIn(history).filter(f => f.kind === 'image').slice(-4), sketch = !draws && !fmt && art.wanted(last?.content || '');
   const research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), able = !draws && a.tools !== false;
   if (msg.run.sees) a = { ...a, sees: msg.run.sees };
@@ -510,6 +514,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])],
+      title: c.title, chat: c.id, skills: own.forJob(), offers: !msg.n && !draws && !msg.run.pack && /\b(connect\w*|link|log ?in|sign ?in|github|git|repo\w*|push|calendar|blender|gmail|e-?mails?|drive|notion|todoist|linear|airtable|gamma|netlify|cloudflare|supabase|neon|sentry|stripe|calendly|hugging ?face)\b/i.test(said(history)) ? links.offers() : [],
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive: !msg.n && !fmt && !draws, folders: [...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
@@ -549,7 +554,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     nextRun(c, msg);
   }
 }
-const MADE = ['web', 'sent', 'steps', 'choice', 'notes', 'spawn', 'asks', 'used', 'dates', 'tasks']; // what the server fills in beside the text
+const MADE = ['web', 'sent', 'steps', 'choice', 'notes', 'spawn', 'asks', 'used', 'dates', 'tasks', 'connect', 'found']; // what the server fills in beside the text
 const sentIn = msgs => msgs.flatMap(replies).flatMap(m => m.sent || []);
 async function begin(c, msg, r, job) {
   if (job.apps.length) await links.freshen(job.apps);
@@ -707,7 +712,7 @@ async function answer(c, msg, history, last, r, fresh) {
     if (!done) msg.err = 'The connection dropped before the reply finished.';
     else if (!msg.content && (msg.doc?.own || msg.doc?.copy)) msg.content = `Here is your ${FMT[msg.doc.fmt][0]}.`;
     else if (!msg.content && msg.sent?.length && !msg.err) msg.content = msg.sent.some(s => s.site) ? 'Your website is ready.' : 'Your files are ready.';
-    else if (!msg.content && !msg.files && !msg.err && !msg.asks && !msg.choice && !msg.dates && !msg.spawn) msg.err = 'The model sent back an empty reply.';
+    else if (!msg.content && !msg.files && !msg.err && !msg.asks && !msg.choice && !msg.dates && !msg.spawn && !msg.connect && !msg.found) msg.err = 'The model sent back an empty reply.';
     if (done && !msg.err && !draws) await fileCard(c, msg, fmt, history, last, async () => {
       if (again) return;
       msg.content = ''; nextRun(c, msg, { again: true }); done = await second(true);
@@ -870,6 +875,8 @@ $('log').onclick = e => {
   else if (a === 'allow' || a === 'always' || a === 'deny') links.decide(chat, m, n, a);
   else if (a === 'choose') { m.choice.picked = n; say(chat, { content: m.choice.l[n].t }); }
   else if (a === 'date') links.addDate(b, m.dates[n]);
+  else if (a === 'connect') links.connect(chat, m.connect[n], b);
+  else if (a === 'found') { openSettings('skill'); own.find(m.found[n].link); }
   else if (a === 'task') plans.open(m.tasks[n]);
   else if (a === 'goto') { const c = chats.find(c => c.id === b.dataset.id); c ? go(c) : toast('This chat was deleted.'); }
   else if (a === 'notes') proj.edit(proj.of(chat));
@@ -1045,7 +1052,7 @@ function drawSet(tab) {
   $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length;
   $('mList').innerHTML = S.memory.list.map(x => `<li><span>${esc(x.text)}</span><button class="bad" data-id="${esc(x.id)}" aria-label="Forget: ${esc(x.text)}">Forget</button></li>`).toReversed().join('') || '<li><span class="hint">Nothing saved yet. Tell Olad about yourself in any chat, or add something above.</span></li>';
   $('kList').innerHTML = KEYED.flatMap(p => ownKeys(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
-  $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); $('who').textContent = user.email;
+  $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); if (tab) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
 }
 $('setBtn').onclick = () => openSettings();
 $('set').querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) drawSet(b.dataset.t); };
@@ -1119,10 +1126,10 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id],
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id],
   get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
-const links = connections(ctx), proj = projects(ctx), adm = adminPage(ctx), plans = schedule(ctx);
+const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx);
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
 let installer = null;
@@ -1204,7 +1211,7 @@ $('authForm').onsubmit = async e => {
 $('outBtn').onclick = async () => {
   const b = $('outBtn'); b.disabled = true; b.textContent = 'Saving your chats and logging out…';
   // Once everything is safely in the account, this browser forgets it.
-  try { const safe = await sync().catch(() => false); await api('logout', {}); if (safe) await forget(); signal(); location.reload(); }
+  try { const safe = await sync().catch(() => false); await bell.leave(); await api('logout', {}); if (safe) await forget(); signal(); location.reload(); }
   catch (x) { b.disabled = false; b.textContent = 'Log out'; toast('You are still logged in. ' + (x.error || 'Try again.')); }
 };
 // Other open tabs follow a login or a logout.
@@ -1280,7 +1287,7 @@ async function start({ user: u, setup: x }) {
   if (S.key) times.key ??= 1; if (store.get('model', null) && S.model.id !== FREE.id) times.model ??= 1;
   for (const c of chats) c.t ??= 1;
   // Work that only the page could do ends with the page.
-  for (const m of chats.flatMap(c => replies(c.msgs.at(-1) || {}))) if (m.role === 'assistant' && !m.run && !m.content && !m.files && !m.err) { m.err = 'This stopped because Olad was closed. Try again.'; delete m.drawing; if (m.doc?.card) delete m.doc; }
+  for (const m of chats.flatMap(c => replies(c.msgs.at(-1) || {}))) if (m.role === 'assistant' && !m.run && !m.content && !m.files && !m.err && !['asks', 'choice', 'dates', 'tasks', 'spawn', 'connect', 'found'].some(k => m[k])) { m.err = 'This stopped because Olad was closed. Try again.'; delete m.drawing; if (m.doc?.card) delete m.doc; }
   // Without a key here, wait for the account's own keys, so that the first message uses them.
   const ready = KEYED.some(p => ownKeys(p).length) || setup.has.length > 0 || chats.length > 0, first = ready ? trySync() : sync();
   if (!ready) await first;
@@ -1288,11 +1295,18 @@ async function start({ user: u, setup: x }) {
   chat = blank(); draw(); freshen(); first.finally(() => {
     // "Free models (automatic)" was the first choice before Olad could pick by itself. This changes it once.
     if (!times.paid) { change('paid', false); if (S.model.id === FREE.id) { change('model', AUTO); drawSide(); } freshen(); }
-    resume(); adm.first(); links.back();
+    resume(); adm.first(); adm.made(); links.back(); bell.check(); fromBell(new URLSearchParams(location.search).get('chat'));
   }).catch(() => {});
   // Files left behind by an unfinished message.
   first.then(async () => { const used = inUse(), left = (await files.localIds()).filter(id => !used.has(id) && !todo.includes(id)); if (left.length) files.drop(left); });
 }
+// A tap on a notification opens its chat. The chat of a scheduled task is made when the server is asked for it.
+async function fromBell(id) {
+  if (!id || LAB) return; if (location.search) history.replaceState(history.state, '', location.pathname); let c;
+  for (let i = 0; i < 4 && !(c = chats.find(c => c.id === id)); i++) { await (i % 2 ? sync().catch(() => {}) : plans.news(true)); }
+  if (c && c !== chat) { while (layers.length && layers.at(-1).open) { layers.at(-1).close(); await new Promise(ok => setTimeout(ok, 50)); } go(c); }
+}
+navigator.serviceWorker?.addEventListener('message', e => { if (user && e.data?.chat) fromBell(e.data.chat); });
 async function boot() {
   authBusy(true);
   try { const me = await api('me'); if (me.user) await start(me); else showAuth('email'); }
