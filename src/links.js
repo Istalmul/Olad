@@ -10,7 +10,7 @@ const LOCAL = /^(#|$|[a-z][a-z0-9+.-]*:(?!\/\/))/i; // parts of the same page, a
 const change = (raw, use, fn) => { const s = decode(raw); if (LOCAL.test(s)) return null; const to = fn(s, use); return to === undefined || to === null || to === s ? null : to; };
 
 export function css(src, fn) {
-  return src.replace(/(url\(\s*)(?:"([^"\n]{1,4000})"|'([^'\n]{1,4000})'|([^)"'\s]{1,4000}))(\s*\))|(@import\s{1,20})(?:"([^"\n]{1,4000})"|'([^'\n]{1,4000})')/gi, (all, open, a, b, c, close, imp, d, e) => {
+  return src.replace(/(url\(\s*)(?:"([^"\n]{1,4000})"|'([^'\n]{1,4000})'|([^()"'\s]{1,4000}))(\s*\))|(@import\s{1,20})(?:"([^"\n]{1,4000})"|'([^'\n]{1,4000})')/gi, (all, open, a, b, c, close, imp, d, e) => {
     const to = change(a ?? b ?? c ?? d ?? e, 'asset', fn); if (to === null) return all;
     const s = `"${to.replace(/"/g, '%22')}"`; return imp ? imp + s : open + s + close;
   });
