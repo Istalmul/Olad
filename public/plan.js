@@ -8,11 +8,13 @@ const NOTE = tool('save_note', 'Save something that later chats of this project 
 const CHAT = tool('start_chat', 'Start another chat in this project that works on its own on one part of the task, at the same time as this one. It knows the project but not this chat, so give it everything it needs. At most 3 for each message. Only for parts that do not depend on each other.', { title: text('A short name'), task: text('The complete task') }, ['title', 'task']);
 const DATE = tool('add_to_calendar', 'Give the user a card that puts an event in their own calendar with one tap.', { title: text('Name of the event'), start: text('Local time, such as 2027-01-15T14:30, or only the day for the whole day'), end: text('Default one hour later'), place: text('Where'), notes: text('More about it') }, ['title', 'start']);
 const TASK = now => tool('schedule_task', `Give the user a card that sets up a task you do by yourself later or again and again, while they are away. It is now ${now}.`, { name: text('A few words'), task: text('The complete task, as a message to you. You will not know this chat then.'), every: { type: 'string', enum: ['once', 'hour', 'day', 'work', 'week', 'month'], description: 'work: Monday to Friday' }, time: text('Local time, such as 08:00'), date: text('Only for once: the day, such as 2027-01-15'), day: text('For week: the name of the day. For month: 1 to 31') }, ['name', 'task', 'every', 'time']);
+const LINK = names => tool('connect_app', `Give the user a button to connect one of their apps to you by signing in. Use it when a task needs an app that is not connected yet. You can connect: ${names.join(', ')}. After they sign in you get its tools.`, { app: { type: 'string', enum: names } }, ['app']);
+const ADD = tool('add_skill', 'Look up skills on GitHub that the user wants you to have, and give them a card to add them. The link is a repository or a folder with a SKILL.md.', { link: text('The GitHub link that the user gave') }, ['link']);
 const cut = (s, n) => String(s ?? '').trim().slice(0, n);
 
 // skills: [{ id, name, when, text }]. work: this is a bigger task. project: the chat is in a project. helper: it was started by another chat.
-export function plan({ msg, skills = [], work, project, helper, dates, plans, zone, change }) {
-  const SKILL = tool('use_skill', `Read know-how for a kind of task before you start on it. Use it when one of these fits:\n${skills.map(s => `- ${s.id}: ${s.when}`).join('\n')}`, { skill: { type: 'string', enum: skills.map(s => s.id) } }, ['skill']);
+export function plan({ msg, skills = [], work, project, helper, dates, plans, zone, offers = [], skill, change }) {
+  const SKILL = tool('use_skill', `Read know-how for a kind of task before you start on it. Use it when one of these fits:\n${skills.map(s => `- ${s.id}: ${s.when}`).join('\n')}`, { skill: { type: 'string', enum: skills.map(s => s.id) }, ...(skills.some(s => s.files?.length) ? { file: text('Only to open one of the files that belong to the skill') } : {}) }, ['skill']);
   const DO = {
     show_steps({ steps }) {
       const l = (Array.isArray(steps) ? steps : []).slice(0, 20).map(s => ({ t: cut(s?.text ?? s, 160), s: ['done', 'now'].includes(s?.state) ? s.state : 'next' })).filter(s => s.t); if (!l.length) return 'Give the list of steps.';
@@ -36,7 +38,12 @@ export function plan({ msg, skills = [], work, project, helper, dates, plans, zo
       if (!cut(task, 1)) return 'Write the task.'; if ((msg.spawn ||= []).length > 2) return 'No more chats can be started for this message.';
       msg.spawn.push({ title: cut(title, 60) || 'Part of the work', task: cut(task, 12000) }); change(); return 'The chat starts when this reply is finished. The user sees it in the project. You will not get its result here.';
     },
-    use_skill({ skill }) { const s = skills.find(s => s.id === skill || s.name === skill); if (!s) return 'There is no such skill. There are: ' + skills.map(s => s.id).join(', '); if (!(msg.used ||= []).includes(s.name)) msg.used.push(s.name); change(); return s.text; },
+    connect_app({ app }) { const n = offers.find(o => o.toLowerCase() === cut(app, 60).toLowerCase()); if (!n) return 'You can connect: ' + offers.join(', '); if (!(msg.connect ||= []).includes(n)) msg.connect.push(n); change(); return { stop: true, text: 'The user sees the button. Stop here. You go on when it is connected.' }; },
+    async add_skill({ link }) {
+      let l; try { l = await skill(link); } catch (e) { return typeof e === 'string' ? e : 'The skill could not be read. Try again.'; }
+      (msg.found ||= []).push({ link: cut(link, 300), names: l.map(s => s.name).slice(0, 60) }); change(); return `Found ${l.length}: ${l.slice(0, 30).map(s => cut(s.name, 60)).join(', ')}. The user has a card to look at ${l.length > 1 ? 'them and pick' : 'it'}. You have a skill only after they add it, from their next message on.`;
+    },
+    use_skill({ skill, file }) { const s = skills.find(s => s.id === skill || s.name === skill); if (!s) return 'There is no such skill. There are: ' + skills.map(s => s.id).join(', '); if (!(msg.used ||= []).includes(s.name)) msg.used.push(s.name); change(); if (file) return s.files?.find(f => f.path === file)?.text || 'There is no such file in this skill.'; return s.text + (s.files?.length ? `\n\n[Files of this skill, which use_skill opens with "file": ${s.files.map(f => f.path).join(', ')}. To run a script, open it and give it to run_code.]` : ''); },
   };
-  return { tools: [...(skills.length ? [SKILL] : []), ...(work ? [STEPS, ASK] : []), ...(dates ? [DATE] : []), ...(plans ? [TASK(clock(zone))] : []), ...(project ? [NOTE, ...(helper ? [] : [CHAT])] : [])], run: (name, x) => Object.hasOwn(DO, name) ? DO[name](x || {}) : '' };
+  return { tools: [...(skills.length ? [SKILL] : []), ...(work ? [STEPS, ASK] : []), ...(dates ? [DATE] : []), ...(plans ? [TASK(clock(zone))] : []), ...(offers.length ? [LINK(offers)] : []), ...(skill ? [ADD] : []), ...(project ? [NOTE, ...(helper ? [] : [CHAT])] : [])], run: (name, x) => Object.hasOwn(DO, name) ? DO[name](x || {}) : '' };
 }
