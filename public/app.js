@@ -122,7 +122,8 @@ const SERVICES = {
 };
 const svcOf = m => m.p || 'openrouter', svc = () => svcOf(S.model), TEAM = 3;
 // Cloudflare's models run on the account that Olad itself runs on. This word only stands in for a key.
-const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
+const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), // Writes long files about three times as fast, and shows them while it writes, but cannot see pictures.
+  BUILDER = { p: 'cloudflare', m: '@cf/zai-org/glm-4.7-flash' }, KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
 const keyOf = p => p === 'cloudflare' || p === 'auto' ? CLOUD : p === 'openrouter' ? S.key : S.keys[p] || '';
 const nameOf = p => SERVICES[p]?.name || 'Free models, unless you allow paid ones';
 const keysOf = p => [keyOf(p), ...(S.more[p] || [])].filter(Boolean);
@@ -579,6 +580,7 @@ function pickFor(m) {
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
   const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
   if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...BACKUP); if (S.key) all.push({ p: 'openrouter', m: FREE.id }); }
+  if (!l.length && kind === 'site' && !kinds.some(k => /^(image|video|frames)$/.test(k)) && !web.typed(last.content).length) return { ...BUILDER, next: all, sees: ['text'] };
   return { ...all[0], next: all.slice(1), sees };
 }
 // Sends the chat to every chosen model at the same time.
