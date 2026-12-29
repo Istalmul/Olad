@@ -55,7 +55,7 @@ public class Main extends Activity {
     box.addView(text("3. When should it ask you?", 19, true));
     for (int i = 0; i < 3; i++) { int n = i; box.addView(asks[i] = button(ASKS[i], v -> choose(n))); }
     box.addView(text("What it does", 19, true));
-    box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou choose above when it asks you first.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nIt turns off when you tap Stop, when the screen locks, and after 20 minutes without work.", 16, false));
+    box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou choose above when it asks you first.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nA blinking blue dot shows at the top while it is on. It turns off when you tap the dot, when the screen locks, and after 20 minutes without work.", 16, false));
     box.addView(button("Disconnect: make a new code", v -> { if (Hands.me != null) Hands.me.off("Disconnected"); Code.forget(this); Toast.makeText(this, "The old code no longer works.", Toast.LENGTH_LONG).show(); show(); }));
     paint(go, true); ScrollView s = new ScrollView(this); s.setBackgroundColor(dark() ? 0xFF0F1120 : 0xFFFFFFFF); s.addView(box); s.setFitsSystemWindows(true);
     s.setOnApplyWindowInsetsListener((v, i) -> { android.graphics.Insets n = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()); v.setPadding(n.left, n.top, n.right, n.bottom); return i; });
@@ -63,7 +63,7 @@ public class Main extends Activity {
   }
   private void choose(int n) {
     if (n == Code.level(this)) return; if (n != Code.NEVER) { Code.level(this, n); show(); return; }
-    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nThe red Stop button stays on the screen. Olad still stays out of the bank, money and password apps that it knows.")
+    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA blinking blue dot stays at the top of the screen. Tap it to stop Olad. Olad still stays out of the bank, money and password apps that it knows.")
       .setPositiveButton("Work without asking", (d, w) -> { Code.level(this, n); show(); }).setNegativeButton("Keep asking", null).show();
   }
   private void rights() {

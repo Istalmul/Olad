@@ -189,15 +189,15 @@ const STEP = {
   app: text('For open_app: the name of the app'), url: text('For open_link: the address, with https://'),
   find: text('For tap, hold, type and enter: words of the button or field, as they stand on the screen. Works on a screen that is not there yet: the phone waits until it shows.'),
   item: { type: 'integer', description: 'In place of find: the number in the last list. Only for the first step.' }, x: { type: 'integer', description: 'For tap and hold without find or item: the place on the screen' }, y: { type: 'integer' },
-  text: text('For type'), direction: { type: 'string', enum: ['down', 'up', 'left', 'right'], description: 'For swipe: where to look further' },
+  text: text('For type'), seconds: { type: 'integer', description: 'For wait: at most how long, up to 30. It ends once the screen stands still, such as when another AI has finished writing.' }, direction: { type: 'string', enum: ['down', 'up', 'left', 'right'], description: 'For swipe: where to look further' },
 };
 const PHONE = [
   tool('phone_screen', 'See what is on the screen of the user’s Android phone now: the app, a numbered list of its texts, fields and buttons, and a picture.', { goal: WHY }, ['goal']),
-  tool('phone_do', 'Do things on the user’s Android phone, in any app, and get back the screen after the last step. Several steps in one call are many times faster than one call for each: [{"action":"open_app","app":"Clock"},{"action":"tap","find":"Alarm"},{"action":"tap","find":"Add alarm"}]. When a step does not work, the rest is not done and the screen comes back.', { steps: { type: 'array', maxItems: 10, items: { type: 'object', required: ['action'], properties: STEP } }, goal: WHY }, ['steps', 'goal']),
+  tool('phone_do', 'Do things on the user’s Android phone, in any app, and get back the screen after the last step. Several steps in one call are many times faster than one call for each: [{"action":"open_app","app":"Clock"},{"action":"tap","find":"Alarm"},{"action":"tap","find":"Add alarm"}]. When a step does not work, the rest is not done and the screen comes back.', { steps: { type: 'array', maxItems: 10, items: { type: 'object', required: ['action'], properties: STEP } }, goal: WHY, behind: { type: 'boolean', description: 'true when the user wants an answer or a small thing done, and not to end up in the app: asking another AI app something, or checking whether someone replied. Olad then covers the screen while it works, and the phone goes back to the chat when your reply is finished.' } }, ['steps', 'goal']),
   tool('phone_apps', 'List the apps on the user’s Android phone. open_app does not need it for apps with a known name.', { goal: WHY }, ['goal']),
 ];
 const TROUBLE = { off: 'The phone is not connected right now. The user has to open the Olad Phone app on the phone and tap Turn on.', slow: 'The phone did not answer in time. The user may still have to tap Allow on the phone. Look at the screen before you do the step again.', busy: 'Too many steps are waiting on the phone.', lost: 'The connection to the phone dropped during this step. Look at the screen to see whether it was done.' };
-const OLD = 'The Olad Phone app on this phone is an old version. The new one is much faster, and in it the user can choose that it no longer asks first. It is in Olad under Settings, Connections, Android phone.';
+const OLD = 'The Olad Phone app on this phone is an old version. The new one is much faster, shows when a task is done, can work while the user stays in the chat, and lets the user choose that it no longer asks first. It is in Olad under Settings, Connections, Android phone.';
 // The numbered list that the phone sends: [3] button “Search” at 900,120
 const listOf = t => [...String(t || '').matchAll(/^\[(\d+)\] (button|field|switch, on|switch, off|text|list|password field, for the user only)(?: “(.*)”)?(.*)$/gm)].map(([, n, kind, words = '', rest]) => ({ n: +n, kind, words: kind === 'field' ? words.replace(/(^| )\(empty\)$|: .*$/, '') : words, chosen: /, chosen/.test(rest) }));
 const flat = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -214,9 +214,9 @@ export function seek(t, find, action) {
 }
 // The phone asks the user itself, as far as the user chose there, so no answer here can skip that. "chat" changes with every message, so each task is asked.
 async function usePhone(l, name, x, c) {
-  const s = v => String(v ?? ''), n = v => Number.isInteger(v) ? v : -1, words = s(c.words).slice(0, 300), chat = createHash('sha256').update(s(c.chat) + '\n' + s(c.words)).digest('hex'), goal = s(x.goal).slice(0, 200), line = c.bridge(l.token);
-  const send = (op, a = {}, see = false) => { c.signal?.throwIfAborted(); return line.tell(JSON.stringify({ op, chat, words, goal, action: s(a.action), item: Math.max(0, n(a.item)), x: n(a.x), y: n(a.y), text: s(a.text).slice(0, 5000), app: s(a.app).slice(0, 80), url: s(a.url).slice(0, 2000), direction: s(a.direction), see: see && !!c.sees })); };
-  const old = async () => c.old ??= line.look ? (await line.look()).v < 2 : false, had = c.screen || '';
+  const s = v => String(v ?? ''), n = v => Number.isInteger(v) ? v : -1, words = s(c.words).slice(0, 300), chat = createHash('sha256').update(s(c.chat) + '\n' + s(c.words)).digest('hex'), goal = s(x.goal).slice(0, 200), line = c.bridge(l.token); c.phone = l;
+  const send = (op, a = {}, see = false) => { c.signal?.throwIfAborted(); return line.tell(JSON.stringify({ op, chat, words, goal, action: s(a.action), item: Math.max(0, n(a.item)), x: n(a.x), y: n(a.y), text: s(a.text).slice(0, 5000), app: s(a.app).slice(0, 80), url: s(a.url).slice(0, 2000), seconds: Math.max(0, n(a.seconds)), behind: x.behind === true, direction: s(a.direction), see: see && !!c.sees })); };
+  const old = async () => c.old ??= line.look ? (await line.look()).v < 3 : false, had = c.screen || '';
   const answer = async (r, before = '', after = '') => { if (/^App: /m.test(r.text || '')) c.screen = r.text; const t = r.error ? TROUBLE[r.error] || r.error : r.text, more = await old() && !c.told ? '\n\n' + OLD : ''; c.told = true; return { text: outside([before, t, after].filter(Boolean).join('\n'), 'an app on the user’s phone') + more, shot: r.shot }; };
   if (name !== 'phone_do') { const r = await send(name === 'phone_screen' ? 'look' : 'apps', {}, true); return r.error ? TROUBLE[r.error] || r.error : answer(r); }
   const steps = (Array.isArray(x.steps) && x.steps.length ? x.steps : [x]).slice(0, 10), did = []; let r = null, screen = had;
@@ -274,6 +274,11 @@ export function connect(links, c) {
       const f = find(name, x); if (!f || f.read || (f.l.always && !guarded)) return null;
       const what = { github_push: `Save the folder "${x?.folder}" to ${x?.repo} on GitHub${x?.branch ? `, branch ${x.branch}` : ''}${x?.remove_missing ? ', and delete files there that are not in it' : ''}${x?.new_repository && x?.public ? ', in a new public repository' : ''}`, github_write_issue: `Write ${x?.number ? `a comment on #${x.number}` : 'an issue'} in ${x?.repo} on GitHub`, blender_run: `Run a script in Blender: ${x?.about || 'no description'}` }[name] || `Use “${f.t?.name.replace(/[_-]+/g, ' ')}” in ${f.l.name}`;
       const input = name === 'use_app_tool' ? x?.input : x; return { link: f.l.id, app: f.l.name, what: what.slice(0, 300), detail: cut(name === 'blender_run' ? String(x?.code || '') : Object.entries(input || {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n'), 6000) };
+    },
+    // The reply is finished. The phone shows that over the app that is open, and goes back to the chat if the task was done behind it.
+    async finish(said, before) {
+      const l = c.phone || before && links.find(l => l?.k === 'phone'); if (!l) return; const line = c.bridge(l.token), at = await line.look(); if (!at.on || at.v < 3) return;
+      await line.tell(JSON.stringify({ op: 'end', text: String(said || '').replace(/```[^]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 400) }));
     },
     async run(name, x) {
       if (name === 'find_app_tools') {

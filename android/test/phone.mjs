@@ -17,12 +17,14 @@ createServer(async (q, r) => {
 let bad = 0; const lines = [], ok = (name, yes, more = '') => { if (!yes) bad++; const l = `${yes ? 'PASS' : 'FAIL'} ${name}${yes ? '' : ': ' + String(more).slice(0, 900)}`; lines.push(l); console.log(l); };
 const pic = n => writeFileSync(`${dir}/${n}.png`, adb('exec-out', 'screencap', '-p'));
 // The middle of everything on the screen that has one colour.
-function find(hex) {
+function find(hex, least = 1500) {
   const b = adb('exec-out', 'screencap'), w = b.readUInt32LE(0), h = b.readUInt32LE(4), from = b.length - w * h * 4, want = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)); let n = 0, x = 0, y = 0;
-  for (let i = 0; i < w * h; i++) { const p = from + i * 4; if (want.every((v, k) => Math.abs(b[p + k] - v) < 4)) { n++; x += i % w; y += Math.floor(i / w); } } return n > 1500 ? [Math.round(x / n), Math.round(y / n)] : null;
+  for (let i = 0; i < w * h; i++) { const p = from + i * 4; if (want.every((v, k) => Math.abs(b[p + k] - v) < 4)) { n++; x += i % w; y += Math.floor(i / w); } } return n > least ? [Math.round(x / n), Math.round(y / n)] : null;
 }
 async function press(hex, ms = 15000) { for (const end = Date.now() + ms; Date.now() < end; await wait(400)) { const p = find(hex); if (p) { await wait(900); sh(`input tap ${p[0]} ${p[1]}`); return true; } } return false; }
-const ALLOW = '4a5cff', DENY = '343a5a', STOP = 'b3143a';
+const ALLOW = '4a5cff', DENY = '343a5a', DOT = '1f6bff';
+// The blue dot blinks, so it is looked for a few times.
+async function dot() { for (let i = 0; i < 12; i++) { const p = find(DOT, 400); if (p) return p; await wait(150); } return null; }
 let chat = 'one', words = 'Look at my phone'; const link = () => connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j), look: async () => at(c).state() }), chat, words, sees: true });
 const run = async (name, x) => { const r = await link().run(name, { goal: 'Testing', ...x }); return typeof r === 'string' ? { text: r } : r; };
 // Does a step, and answers the cards that come up on the phone.
@@ -39,7 +41,7 @@ try {
   for (let i = 0; i < 5; i++) { give(); await wait(3000); if (given()) break; } ok('gets the right', given(), sh('settings get secure enabled_accessibility_services; dumpsys accessibility | grep -i services; logcat -d | grep -iE "olad|restricted" | tail -15')); sh('settings put system screen_off_timeout 1800000'); sh('input keyevent 82');
   sh(`am start -W -n ${PKG}/.Main`); await wait(3000); pic('1-app'); ok('the app opens', /ng\.olad\.phone/.test(sh('dumpsys activity activities | grep -i resumed')));
   ok('Connect', await own('Connect')); await wait(4000);
-  ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the red Stop button shows', !!find(STOP));
+  ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the blue dot shows', !!await dot());
   ok('says which phone', /Android/.test(at(code).state().about), at(code).state().about);
 
   let r = await step('phone_screen', {}, [DENY]); ok('“Don’t allow” stops the task', /did not allow/.test(r.text), r.text);
@@ -64,7 +66,7 @@ try {
   n = item(r.text, /field.*(first name|name)/i) || item(r.text, form); r = await step('phone_do', { action: 'type', item: n, text: 'Ada Test' }); ok('types', /Typed/.test(r.text) && /Ada Test/.test(r.text), n + ' ' + r.text); pic('6-typed');
 
   words = 'Something else'; r = await step('phone_screen', {}, [ALLOW]); ok('a new message is asked again', /App: /.test(r.text), r.text);
-  p = run('phone_do', { action: 'wait' }); await wait(500); await press(STOP); r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !find(STOP)); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
+  p = run('phone_do', { action: 'wait' }); await wait(500); { const [x, y] = await dot() || [0, 0]; sh(`input tap ${x} ${y}`); } r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !await dot()); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
   ok('turns on again', await turnOn()); sh('input keyevent 223'); await wait(4000); ok('locking the screen turns it off', !at(code).state().on); sh('input keyevent 224'); sh('input keyevent 82');
 
   // Without questions: several steps in one go.
@@ -74,6 +76,15 @@ try {
   ok('does four steps in one go', /Step 4: Moved down/.test(r.text), r.text); ok('asks nothing', !carded); ok('is quick', t < 25000, t + ' ms'); console.log(`four steps: ${t} ms`); pic('9-steps');
   r = await run('phone_do', { goal: 'x', steps: [{ action: 'home' }, { action: 'tap', find: 'Zebra crossing' }, { action: 'back' }] }); ok('says which step did not work', /Step 2 was not done, and nor were/.test(r.text) && /App: /.test(r.text), r.text);
   t = Date.now(); r = await run('phone_do', { goal: 'x', steps: [{ action: 'open_link', url: 'https://www.youtube.com/results?search_query=cleaning+service' }] }); console.log(`link: ${Date.now() - t} ms\n${r.text.slice(0, 1500)}`); pic('10-link'); ok('opens an address', /Opened www.youtube.com|Olad does not/.test(r.text), r.text);
+
+  // In another app while the user stays where they are, and what the phone shows at the end.
+  const front = () => (sh('dumpsys activity activities | grep -iE "topResumedActivity|ResumedActivity:" | head -1').match(/ ([\w.]+)\//) || [])[1] || '';
+  sh('input keyevent 3'); await wait(1000); await step('phone_do', { action: 'open_app', app: 'Contacts' }); const was = front(); words = 'Is the phone on the internet?'; p = run('phone_do', { behind: true, goal: 'Look at the network settings', steps: [{ action: 'open_app', app: 'Settings' }, { action: 'swipe', direction: 'down' }, { action: 'swipe', direction: 'up' }, { action: 'tap', find: 'Network' }] });
+  await wait(2500); pic('11-cover'); r = await p; ok('works under the cover', /Step 4: Tapped/.test(r.text) && /App: Settings/.test(r.text) && /internet|wi-?fi|sim/i.test(r.text), r.text); ok('the other app is open below', /settings/.test(front()), front()); ok('the dot shows on the cover', !!await dot());
+  r = await run('phone_screen', {}); ok('a picture looks past the cover', !!r.shot); if (r.shot) writeFileSync(`${dir}/12-past.jpg`, Buffer.from(r.shot.split(',')[1], 'base64'));
+  t = Date.now(); r = await run('phone_do', { goal: 'x', steps: [{ action: 'wait', seconds: 20 }] }); ok('waits until the screen stands still', /Waited/.test(r.text) && Date.now() - t < 12000, `${Date.now() - t} ms ${r.text}`);
+  await link().finish('**Yes.** The phone is on the internet.', true); await wait(2500); pic('13-done'); ok('goes back to where the user was', front() === was, `${front()} not ${was}`); await wait(9000); pic('14-after');
+  words = 'Open the settings'; r = await run('phone_do', { goal: 'x', steps: [{ action: 'open_app', app: 'Settings' }] }); await link().finish('The settings are open.', true); await wait(1500); pic('15-stays'); ok('stays in the app when the user wanted it', /settings/.test(front()), front());
 } catch (e) { ok('the test ran to its end', false, e.stack); }
 const crash = sh('logcat -d -b crash').split('\n').filter(l => /olad/.test(l)); ok('no crash', !crash.length, sh('logcat -d -b crash | tail -40'));
 if (process.env.GITHUB_ACTIONS) for (const l of lines) console.log(`::${l.startsWith('PASS') ? 'notice' : 'error'} title=Phone test::${l.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}`);
