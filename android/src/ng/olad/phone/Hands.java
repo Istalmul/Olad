@@ -151,7 +151,14 @@ public class Hands extends AccessibilityService {
   private JSONObject screen(String did, boolean see) throws JSONException {
     AccessibilityNodeInfo r = root(); if (r == null) { items = new ArrayList<>(); return say(did + "\nThe screen cannot be read now."); } String pkg = str(r.getPackageName());
     if (Rules.never(pkg, getPackageName())) { items = new ArrayList<>(); itemsOf = ""; return say(did + "\n" + name(pkg) + " is open. Olad does not look at or work in this app. The user has to do this part. You can open another app."); }
-    StringBuilder out = new StringBuilder(); List<AccessibilityNodeInfo> list = new ArrayList<>(); walk(r, out, list, 0, false); items = list; itemsOf = pkg;
+    StringBuilder out = new StringBuilder(); List<AccessibilityNodeInfo> list = new ArrayList<>(); walk(r, out, list, 0, false);
+    // A page that still moves or loads is read again, until it is the same twice and has words.
+    for (long end = SystemClock.elapsedRealtime() + 6000; on && SystemClock.elapsedRealtime() < end; ) {
+      String before = out.toString(); SystemClock.sleep(450); if (Build.VERSION.SDK_INT >= 33) clearCache(); AccessibilityNodeInfo again = getRootInActiveWindow(); if (again == null) continue;
+      String now = str(again.getPackageName()); if (Rules.never(now, getPackageName())) return screen(did, false); boolean same = now.equals(pkg);
+      r = again; pkg = now; out = new StringBuilder(); list = new ArrayList<>(); walk(r, out, list, 0, false); if (same && list.size() > 1 && before.contentEquals(out)) break;
+    }
+    items = list; itemsOf = pkg;
     Rect b = new Rect(); r.getBoundsInScreen(b); JSONObject x = say((did.isEmpty() ? "" : did + "\n") + "App: " + name(pkg) + ". Screen: " + b.right + " by " + b.bottom + ".\n" + (out.length() == 0 ? "No words or buttons can be read here." : out.toString()));
     // Other windows, such as a bank's, can lie beside this one.
     boolean clean = true; for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo n = w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION ? w.getRoot() : null; if (n != null && Rules.never(str(n.getPackageName()), getPackageName())) clean = false; }
