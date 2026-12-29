@@ -27,6 +27,7 @@
 <link rel="modulepreload" href="/links.js">
 <link rel="modulepreload" href="/projects.js">
 <link rel="modulepreload" href="/admin.js">
+<link rel="modulepreload" href="/device.js">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -76,12 +77,14 @@
   <div id="log"></div>
   <form id="form">
     <div id="warn" role="status" hidden></div>
+    <div id="devBar" role="status" hidden><span><b>Full access is on.</b> <span id="devText"></span></span><button type="button" id="devOff">Turn off</button></div>
     <div id="card">
       <div id="tray" hidden></div>
       <textarea id="box" rows="1" placeholder="Message Olad" aria-label="Message"></textarea>
       <div class="tools">
         <button type="button" id="plus" class="icon" aria-label="Add pictures, videos or files"></button>
         <button type="button" id="web"></button>
+        <button type="button" id="dev"></button>
         <span class="gap"><button type="button" id="teamBtn" hidden></button></span>
         <button id="send" class="solid" aria-label="Send"></button>
       </div>
@@ -134,6 +137,9 @@
     <label class="switch"><input type="checkbox" id="mOn" role="switch"><span><b>Remember me and my chats</b><small>Olad saves lasting facts from what you type, and looks in your other chats for what fits your message, so you don’t have to repeat yourself. Saving facts sometimes uses one extra request with the model you are chatting with.</small></span></label>
     <form id="mAdd" class="inline"><input id="mText" type="text" maxlength="300" placeholder="Add something Olad should know" aria-label="Add something Olad should know"><button class="solid">Add</button></form>
     <ul id="mList" class="rows"></ul>
+    <label for="mWho">What kind of person you are</label>
+    <textarea id="mWho" rows="4" maxlength="700" placeholder="Olad fills this in as you chat, so that its replies fit you. You can also write it yourself."></textarea>
+    <p class="hint">Olad works this out from how you write, and you can change or empty it. It is saved locked in your account, and the admin page does not show it.</p>
     <button id="mClear" class="bad">Forget everything</button>
   </section>
   <section role="tabpanel" id="p-link" aria-labelledby="t-link"></section>
@@ -182,6 +188,11 @@
     <form id="prAdd" class="inline"><input id="prNote" type="text" maxlength="500" placeholder="Add a note" aria-label="Add a note"><button class="solid">Add</button></form>
     <button id="prGone" class="bad">Delete project</button>
   </section>
+</dialog>
+
+<dialog id="devDlg" class="page" aria-labelledby="devTitle">
+  <header><h2 id="devTitle">Full access</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <section id="devBody"></section>
 </dialog>
 
 <dialog id="tasks" class="page" aria-labelledby="tasksTitle">
