@@ -81,5 +81,5 @@ export function schedule(x) {
     t.name = t.name.trim() || t.text.trim().split('\n')[0].slice(0, 50); busy = true; b.disabled = true; b.textContent = 'Saving…';
     try { const { old, ...v } = t; await put(v); form = null; draw(); toast(v.on ? say(v.when) : 'Saved. The task is paused.'); } catch (x) { if (!x?.error) console.error(x); b.disabled = false; b.textContent = 'Save'; bad(say2(x)); } finally { busy = false; }
   });
-  return { news, open, text: t => `${say(t.when)} · Tap to turn it on` };
+  return { news, open, text: t => `${say(t.when)} · Set up` };
 }
