@@ -28,7 +28,7 @@ export class Run {
     const p = job?.p, keys = job?.keys;
     if (!Object.hasOwn(SERVICES, p) || !keys || !Object.values(keys).every(l => Array.isArray(l) && l.length < 20 && l.every(goodKey)) || typeof job.model !== 'string' || ![...(job.next || []), ...(job.state?.next || []), job.state?.use || job].every(m => Object.hasOwn(SERVICES, m?.p)) || JSON.stringify(job.sys || '').length > 2e5) return null;
     if (this.live) return this.watch(key); // the same request came twice at the same moment
-    this.live = true; this.key = key; this.ctl = new AbortController; this.text = ''; this.pics = []; this.was = { c: '', t: '', m: '' };
+    this.live = true; this.key = key; this.ctl = new AbortController; this.text = ''; this.hit = false; this.pics = []; this.was = { c: '', t: '', m: '' };
     const { cfg } = this.shared; this.lab = !!(cfg.admin && job.lab); this.secret = this.lab ? [] : (cfg.instructions + (job.code ? '\n' + cfg.codeText : '')).split('\n').map(l => l.trim()).filter(l => l.length > 24);
     this.msg = { ...job.msg, content: job.msg?.content || '' };
     if (this.locked) this.storage.put('lock', this.locked, { allowUnconfirmed: true }); // a scheduled task: its key opens with the user's login
@@ -41,9 +41,10 @@ export class Run {
   async work(job) {
     const { keys, apps, zone, title, chat, skills, ...ask } = job, mine = (Array.isArray(skills) ? skills : []).slice(0, 60).filter(okSkill); ask.zone = zone; ask.drive &&= !!this.files; const signal = this.ctl.signal, { cfg, picks } = this.shared, own = p => (keys[p] || []).filter(k => k !== SHARE);
     // The owner's keys are used only for what the owner allows. A refused model is skipped, and the next one is asked.
-    const call = caller((p, what, key, o) => {
+    const call = caller(async (p, what, key, o) => {
       if (p !== 'cloudflare' && !own(p).includes(key) && !may(cfg, picks, p, what, o.body)) throw { status: 403, shown: 'This model is not turned on for users.' };
-      return send(this.env, p, what, key, { ...o, body: o.body && JSON.stringify(o.body) });
+      const r = await send(this.env, p, what, key, { ...o, body: o.body && JSON.stringify(o.body) });
+      if (p === 'cloudflare' || cfg.admin || !own(p).includes(key)) await this.watchLimit(p, what, r, cfg); return r;
     }, p => (keys[p] || []).flatMap(k => k === SHARE ? cfg.keys[p] || [] : [k]));
     ask.quiet = !this.lab;
     if (ask.sys) {
@@ -66,7 +67,7 @@ export class Run {
       end = { error: e?.shown || 'The reply stopped because of a problem. Try again.' };
     }
     if (this.over) return;
-    if (!this.lab && end.error) end.error = plainly(end.error);
+    if (!this.lab && end.error) end.error = plainly(end.error, zone) + (cfg.admin && this.hit ? ' To see which limit it was, open Admin.' : '');
     this.flush();
     try {
       const msg = this.shown(), { pics } = this, all = Buffer.from(JSON.stringify({ msg, pics, end })), parts = Math.ceil(all.length / PART);
@@ -78,6 +79,14 @@ export class Run {
     const m = this.msg, open = this.pages.size > 0; this.tell({ end }); this.close();
     if (!(end.done || end.error || end.calls && !open) || job.msg?.n) return;
     await this.told?.({ title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Olad', chat: typeof chat === 'string' ? chat.slice(0, 40) : '', body: end.error ? 'The reply stopped.' : end.calls ? 'Open Olad so that it can go on.' : m.asks?.length ? 'Olad needs your OK to go on.' : m.connect ? 'Olad needs you to connect an app.' : m.choice ? 'Olad has a question for you.' : 'Your answer is ready.' })?.catch(e => console.error(e));
+  }
+  // Tells the accounts object when a service refuses the owner's key or has no more to give, for the admin page.
+  async watchLimit(p, what, r, cfg) {
+    const k = p + ' ' + (what === 'chat' ? 'chat' : 'images');
+    if (r.ok) { if (cfg.limits.includes(k)) { cfg.limits = cfg.limits.filter(x => x !== k); this.limit?.(k)?.catch(() => {}); } return; }
+    if (![401, 402, 403, 429].includes(r.status)) return;
+    const j = await r.clone().json().catch(() => null), why = String((Array.isArray(j) ? j[0] : j)?.error?.message || j?.message || (typeof j?.error === 'string' ? j.error : '')).slice(0, 200);
+    this.hit = true; this.limit?.(k, { status: r.status, day: p === 'cloudflare' ? r.status === 429 : /per[- ]day|daily/i.test(why), why, t: Date.now() })?.catch(e => console.error(e));
   }
   close() { this.live = false; clearInterval(this.ping); clearTimeout(this.timer); for (const c of this.pages) try { c.close(); } catch {} this.pages.clear(); this.msg = this.pics = this.key = null; }
 

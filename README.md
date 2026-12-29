@@ -30,6 +30,8 @@ On the first visit, the instructions that the admin had in their own account are
 
 Users see no model names, keys or overall instructions. They have their own instructions, memory, projects and connections. A key that a user added before the admin page came keeps working for them.
 
+The Overview tab lists the limits that were reached lately: which service, for chat or pictures, and when it starts again. Users only read that the free amount is used up and at what time it starts again.
+
 ## What it does
 
 - **Projects:** chats that share instructions, files and notes. The model saves decisions as notes, shows its steps, asks with buttons, and can start helper chats that work at the same time.

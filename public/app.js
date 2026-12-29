@@ -574,8 +574,8 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
 const MADE = ['web', 'sent', 'steps', 'choice', 'notes', 'spawn', 'asks', 'used', 'dates', 'tasks', 'connect', 'found']; // what the server fills in beside the text
 const sentIn = msgs => msgs.flatMap(replies).flatMap(m => m.sent || []);
 async function begin(c, msg, r, job) {
-  if (job.apps.length) await links.freshen(job.apps);
-  const body = JSON.stringify({ ...job, keys: keysFor(job) });
+  if (job.apps?.length) await links.freshen(job.apps);
+  const body = JSON.stringify({ zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...job, keys: keysFor(job) });
   if (new Blob([body]).size < BIG) return follow(msg, r, body, !!job.state);
   return { small: true };
 }

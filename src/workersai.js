@@ -94,5 +94,8 @@ export async function run(env, what, { body, signal } = {}) {
     if (r instanceof ReadableStream) return new Response(tidy(r, m, max, used), { headers: { 'Content-Type': 'text/event-stream' } });
     const text = r.choices?.[0]?.message?.content ?? r.response ?? '', said = typeof text === 'string' ? text : JSON.stringify(text);
     await used(r.usage, said.length); return answer({ model: m.id, choices: [{ message: { role: 'assistant', content: said }, finish_reason: 'stop' }] });
-  } catch (e) { if (signal?.aborted) throw e; return broke(e); }
+  } catch (e) {
+    if (signal?.aborted) throw e; const r = broke(e);
+    if (r.status === 429) await spend(Math.max(0, DAILY - await db.spent())); return r; // the account used some of it outside this Olad
+  }
 }
