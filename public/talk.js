@@ -55,7 +55,7 @@ export function caller(send, keysOf) {
     catch (e) { if (e?.name === 'AbortError' || e?.shown) throw e; throw { again: true, shown: `Could not reach ${NAMES[p]}. Check your internet connection and try again.` }; }
     if (r.ok) return r;
     let j = await r.json().catch(() => null); if (Array.isArray(j)) j = j[0];
-    throw { status: r.status, again: r.status === 408 || r.status >= 500, shown: explain(p, r.status, typeof j?.error === 'string' ? j.error : j?.error?.message || j?.message) };
+    throw { status: r.status, again: r.status === 408 || r.status >= 500, shown: explain(p, r.status, typeof j?.error === 'string' ? j.error : j?.error?.message || j?.message || (typeof j?.detail === 'string' ? j.detail : '')) };
   }
   async function call(p, what, { key, ...o } = {}) {
     const all = key !== undefined ? [key] : [...keysOf(p)], at = all.indexOf(works[p]);
