@@ -16,7 +16,7 @@ export function kindOf(text, { deep, page, picture } = {}) {
   return HARD.test(text) || text.length > 1500 ? 'hard' : 'chat';
 }
 // The same model often has a slightly different name at another service.
-const plain = id => id.toLowerCase().replace(/^.*\//, '').replace(/:.*$/, '').replace(/[._]/g, '-').replace(/-(\d{8}|\d{4}-\d\d-\d\d|latest|versatile|instant|instruct|preview|it)(?=-|$)/g, '');
+export const plain = id => id.toLowerCase().replace(/^.*\//, '').replace(/:.*$/, '').replace(/[._]/g, '-').replace(/-(\d{8}|\d{4}-\d\d-\d\d|latest|versatile|instant|instruct|preview|it)(?=-|$)/g, '');
 
 /* picks: from /api/picks. need: 'image' or 'video' when the chat has them. paid: may cost credit.
    router: has an OpenRouter key. others: { service: its models } for the user's other keys, used only when paid is on. */

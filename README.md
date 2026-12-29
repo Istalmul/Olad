@@ -1,30 +1,52 @@
 # Olad
 
-A personal chatbot that uses your own API keys. There is no build step.
+A chatbot, coding agent and AI agent that you run on your own Cloudflare account. One admin adds the API keys, picks the models and writes the overall instructions; everybody else gets a clean chat page. There is no build step.
 
 - `public/app.js` is the chat page, with `md.js` (Markdown), `draw.js` and `draw.html` (pictures made with code), `video.js` (still frames from videos), `files.js` (pictures, videos and files), `docs.js` (PDF and Word), `convert.js` (which message asks for a file, and of which text) and `web.js` (web search and reading websites).
 - `src/index.js` is the account server, `src/web.js` opens websites for it, and `src/run.js` writes the replies. `public/talk.js` is the conversation with a model. It runs on the server, and in the page only for messages over 12 MB.
 - `src/drive.js` keeps the user's files and folders, `src/crawl.js` downloads websites into them, `src/links.js` changes the addresses inside pages and styles, and `src/pack.js` makes .zip and .tar archives. `public/disk.js` gives all of that to the model as tools.
+- `src/shared.js` keeps the admin's settings and shared keys, `src/skills.js` the built-in skills, `src/connect.js` works in the user's other apps, `src/ical.js` reads calendars and `src/bridge.js` talks to Blender.
+- `public/admin.js` is the admin page, `public/projects.js` the projects, `public/links.js` the connections, and `public/plan.js` the tools for steps, choices, notes and helper chats. `public/olad-blender.py` is the Blender add-on.
 - `public/vendor` and `public/fonts` hold copies of open source libraries and fonts, listed in `public/vendor/LICENSES.txt`.
 
-You type your keys into the page. They are saved encrypted in your Olad account. Never put a key in this repository.
+The admin types the keys into the admin page. Never put a key in this repository.
+
+## The admin page
+
+The admin is the oldest account of this Olad. To choose another one, add a secret named `ADMIN_EMAIL` to the Worker with that account's email. The admin sees "Admin" in the menu, or opens `/admin`.
+
+- **API keys:** these answer every user, so their use is charged to the admin. They are stored in the `Accounts` object, not encrypted with a password, because the server must use them for everybody. So whoever can open this Cloudflare account can read them. They are never sent to a page: the admin sees only the last letters.
+- **Models:** the model for all users, and switches for paid models, paid web search and paid pictures. All three start off. Each user can send 100 messages a day; that number can be changed.
+- **Training:** the overall instructions, which every reply follows. They are added on the server, and users cannot see them. Replies that repeat a large part of them get that part hidden, and the model's thoughts are not shown to users while there are overall instructions. This does not retrain a model.
+- **Skills:** short guides that the model reads when a job needs one, such as website design or spreadsheets. The admin can turn them off, change them and write new ones.
+- **Test chat:** the same chat with model names, costs and thoughts. Its chats are kept apart.
+
+On the first visit, the instructions that the admin had in their own account are moved to the overall ones. Keys in the admin's own account are moved only when the admin taps the button.
+
+Users see no model names, keys or overall instructions. They have their own instructions, memory, projects and connections. A key that a user added before the admin page came keeps working for them.
 
 ## What it does
+
+- **Projects:** chats that share instructions, files and notes. The model saves decisions as notes, shows its steps, asks with buttons, and can start helper chats that work at the same time.
+- **Coding:** the model writes, edits and searches files in folders, runs JavaScript and Python in the page's sandbox, builds websites, looks at the result in a real browser on phone and computer size, and fixes what it sees. A new website is checked like that once by itself. There is no Linux server behind it, so it cannot run programs such as npm or Docker; Cloudflare Containers need the paid plan.
+- **Connections:** GitHub (repositories, files, branches, pull requests, issues), calendars by their secret iCal address, Blender on the user's computer, and apps with a remote MCP server, such as Notion or Linear. Olad asks before it changes something in an app, unless the user chose "Always". That choice does not count once words from a website or an app are in the conversation. Tokens are in the user's encrypted account.
+  - Google's own services need an OAuth client that the admin makes in Google Cloud and adds under Connections.
+  - Blender: `public/olad-blender.py` asks Olad for work every few seconds while it is connected, and asks the user before each script. It works from Blender 4.2.
 
 - **Files:** add pictures, videos, PDF, Word and text files, up to 20 MB each. Which ones work depends on the model, and the page says so before sending. PDF and Word files work with every model, because the page reads their text when the model cannot.
 - **Drawing:** the AI can make pictures with any text model. It writes SVG, JavaScript or Python (Pillow, Matplotlib and others), the page runs that code, and the finished picture appears in the chat. The code runs at `/draw`, a sandbox with no internet and no access to the account. Python comes from Pyodide on jsdelivr.net the first time it is used, and every file is checked against a fingerprint in `draw.js`. Moving to another Pyodide version means changing the version and all the fingerprints.
 - **Pictures from Pollinations:** with a [Pollinations](https://enter.pollinations.ai/keys) key, any chat model that can use tools can make photos and art, and change pictures in the chat, with `generate_picture`. For models without tools, the app sends the user's words to Pollinations itself. The server makes the picture, so it is finished even when Olad is closed. The model list has a choice of picture model; the usual one is FLUX.1 schnell. Each picture is charged to the user's key. Pictures sent to be changed are made smaller first, and Pollinations may keep large ones for about two days.
 - **Videos:** a model that takes videos gets the video. Other models that see pictures get still frames with their times, without sound. OpenRouter refuses whole videos from accounts with less than $1 of credit, so then frames are sent too. Of videos over 20 MB, only still frames are kept.
-- **Instructions:** Settings has a place to say how the AI should act. Olad adds no rules of its own. The system message holds only the user's name, instructions and memory (with parts of other chats). For deep research it also gets a few lines that say how to research. When the user asks for a PDF or Word file, their message gets one line that says the app makes the file. When the user asks a model without tools for a picture, it gets a line that says the app can draw code.
+- **Instructions:** Settings has a place to say how the AI should act. The system message holds the admin's overall instructions, the list of skills, and the user's name, instructions, project and memory (with parts of other chats). For deep research it also gets a few lines that say how to research. When the user asks for a PDF or Word file, their message gets one line that says the app makes the file. When the user asks a model without tools for a picture, it gets a line that says the app can draw code.
 - **Replies that go on:** the server writes each reply, in a Durable Object of its own, so it goes on when the user opens another chat or closes the app. Several chats can work at once. The finished reply waits on the server, encrypted, until the page has saved it to the chat, for up to 14 days. Drawings and files that a model asks for need the page, so those parts finish when Olad is opened again. This works on Cloudflare's free plan.
-  - The page sends the needed API keys with each message. The server keeps them in memory only, never in storage or logs.
+  - Keys and app tokens of a user's own are sent with each message. The server keeps those in memory only, never in storage or logs.
   - When a model stops too early, Olad tries again up to two times and goes on from what was already written. A free model that the user picked is replaced by another free one, and a paid model that the user picked is never replaced. A reply that reaches the model's length limit is continued up to three times.
 - **Automatic:** the first choice for new users. `public/pick.js` works out what a message needs (chat, code, a website, a hard question or a picture), and `src/picks.js` sorts OpenRouter's models for each, from the test scores, votes, prices and speeds that OpenRouter publishes. A free model without scores is judged by the price of its paid version. The next model takes over when one fails, stops, or says nothing for 30 seconds, and goes on from what is already written. It uses only OpenRouter's free models until the user turns on "Let Automatic use paid models". Then it uses all of the user's keys, with models up to $3 per million tokens of reply for chat, $20 for bigger jobs and $60 for pictures. The name of the model that answered is under each reply.
 - **Quick replies:** OpenRouter models that think first are asked to think less, except in deep research. The switch is in the model list.
 - **Memory:** after some messages, the chosen model is asked for lasting facts about the user. Only what the user typed is read, never files or replies. The user can see, add, delete and turn off memory. The page also looks through the user's other chats (`public/recall.js`, no AI request) and gives the model a short list of recent ones and the parts that fit the message. That is part of memory too: the same switch turns it off.
 - **Web:** the model can search the web and open websites while it writes a reply. The Web button turns this off, or picks deep research for one message: up to 15 searches and 15 pages, with links to the sources. Each reply lists what was searched and opened, and with OpenRouter models what it cost.
   - Searches use OpenRouter's web plugin with the user's OpenRouter key, also when the chat uses another service's model. They cost credit, about $0.007 each plus a little for a small model, even with free models.
-  - Opening a website goes through `/api/web/`. When the look of a site matters, the model also gets its layout, colours, fonts and technology, and a picture taken with Cloudflare Browser Run. Cloudflare's free plan allows 10 minutes of that a day, and one picture every 10 seconds; without a picture, the rest still works.
+  - Websites are opened by the server. When the look of a site matters, the model also gets its layout, colours, fonts and technology, and a picture taken with Cloudflare Browser Run. Cloudflare's free plan allows 10 minutes of that a day, and one picture every 10 seconds; without a picture, the rest still works.
   - Models that cannot use tools get the search results and pages added to the message instead.
 - **PDF and Word:** "convert it to PDF" turns the text or files already in the chat into a file at once, without the model. For a new document the model writes the text and the chat shows only the file. If a model says that it cannot make files, the app uses the text in the chat, or asks once more without naming the file type. Models with tools can also call `make_file`.
 - **Artifacts:** web pages open full screen, and documents open as PDF or Word. Everything can be downloaded, and the Library lists it all.
@@ -41,7 +63,7 @@ Websites in the user's files run at `/see/`, with a secret in the address that w
 
 ## Safety when opening websites
 
-- `/api/web/` works only for logged-in users, with a limit per hour. It refuses private addresses, on every redirect too, and never sends the user's cookies or keys.
+- Opening websites works only for logged-in users, with a limit per hour. It refuses private addresses, on every redirect too, and never sends the user's cookies or keys.
 - Pages are read without running their code. The model is told that their text is not from the user.
 - The model can open only addresses that the user typed or that a search or page showed, and plain home pages. So a page cannot make it send private words out inside an address.
 - Downloads of websites follow the same rules for addresses. Once a website's words are in the conversation, files can be replaced, moved or deleted only in folders that the chat made or the user named.

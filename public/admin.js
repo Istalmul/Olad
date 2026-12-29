@@ -1,0 +1,102 @@
+// The page of the owner: API keys, the model for everyone, the overall instructions, skills and limits. The server checks
+// for every request that it comes from the owner (src/shared.js), so hiding this from others is only for a clean page.
+export function adminPage(x) {
+  const { $, S, ICON, SERVICES, KEYED, esc, api, toast, show, nav, count, ownKeys, setKeys } = x;
+  let A = null, tab = 'over', skill = null, timer = 0;
+  const got = r => { A = r; x.setup = { ...r.setup, admin: true }; if ($('adm').open) draw(); }, run = async (what, body = {}) => { try { got(await api('admin/' + what, body)); return true; } catch (e) { toast(e?.error || 'This could not be saved. Try again.'); return false; } };
+  const set = async (v, say = 'Saved for all users.') => { if (await run('set', v)) say && toast(say); };
+  for (const [id, icon, text] of [['admBtn', 'key', 'Admin settings'], ['toUser', 'eye', 'Open the user page'], ['toAdmin', 'key', 'Admin']]) $(id).innerHTML = ICON[icon] + `<span>${text}</span>`;
+  $('admBtn').onclick = () => open(); $('toUser').onclick = () => { location.href = '/'; }; $('toAdmin').onclick = () => { location.href = '/admin'; };
+  async function open(t = 'over', p) {
+    if (!x.setup.admin) return; nav(false); tab = t; skill = null; $('admBody').innerHTML = '<p class="none">Opening…</p>'; show($('adm')); tabs(); if (await run('show') && p && $('kSvc')) { $('kSvc').value = p; link(); }
+  }
+  const tabs = () => { for (const b of $('adm').querySelectorAll('[role=tab]')) { const on = b.dataset.t === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; } };
+  $('admTabs').onclick = e => { const b = e.target.closest('button'); if (b) { flush(); tab = b.dataset.t; skill = null; tabs(); if (A) draw(); $('adm').scrollTop = 0; } };
+  $('admTabs').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const all = [...e.currentTarget.children], b = all[(all.indexOf(document.activeElement) + d + all.length) % all.length]; b.focus(); b.click(); };
+  const link = () => { const s = SERVICES[$('kSvc').value]; $('kLink').href = s.link; $('kLink').textContent = `Get a key from ${s.name}`; };
+  const sw = (k, on, name, about) => `<label class="switch"><input type="checkbox" role="switch" data-k="${k}" ${on ? 'checked' : ''}><span><b>${name}</b><small>${about}</small></span></label>`;
+  const VIEW = {
+    over() {
+      const s = A.stats, n = Object.values(A.keys).flat().length;
+      return `<div class="stats"><div><b>${s.users}</b><small>${s.users === 1 ? 'account' : 'accounts'}${s.week ? `, ${s.week} new this week` : ''}</small></div><div><b>${s.messages}</b><small>messages today from ${count(s.today, 'user', 'users')}</small></div><div><b>${Math.round(s.spent * 100)}%</b><small>of today’s free Cloudflare amount is used</small></div></div>
+        <ul class="rows">${[['keys', 'API keys', n ? count(n, 'key', 'keys') + ' for all users' : 'None yet. Users get Cloudflare’s free models.'], ['models', 'Model for users', A.main.name + (A.paid ? ', with paid models' : '')], ['train', 'Training', A.instructions.trim() ? 'Your overall instructions are on' : 'No overall instructions yet'], ['skills', 'Skills', `${A.skills.filter(s => s.on).length} of ${A.skills.length} are on`], ['apps', 'Connections', A.google.id ? 'Google is set up' : 'Google is not set up yet']].map(([t, a, b]) => `<li><button data-go="${t}"><b>${a}</b><small>${esc(b)}</small></button></li>`).join('')}</ul>
+        <p class="hint">Users see none of this. To try Olad, close this and write in a test chat. Test chats show the model, its thoughts and the cost, and stay out of the user page.</p>`;
+    },
+    keys() {
+      const own = KEYED.filter(p => ownKeys(p).length), move = own.flatMap(p => ownKeys(p)).length, list = Object.entries(A.keys).filter(([p]) => SERVICES[p]);
+      return `<p>These keys answer every user, so their use is charged to you. Free models cost nothing. Paid models, web search and pictures stay off for users until you turn them on under Models.</p>
+        ${move ? `<div class="ask"><b>${move === 1 ? 'A key is' : `${move} keys are`} still only in your own account</b><p>${own.map(p => SERVICES[p].name).join(', ')}. Move ${move === 1 ? 'it' : 'them'} here to let ${move === 1 ? 'it' : 'them'} answer all users.</p><button class="solid" id="kMove">Move ${move === 1 ? 'the key' : 'the keys'} here</button></div>` : ''}
+        <form id="kAdd"><label for="kSvc">Service</label><select id="kSvc">${KEYED.map(p => `<option value="${p}">${SERVICES[p].name}</option>`).join('')}</select><label for="kText">API key</label><input id="kText" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="kErr"><p class="hint"><a id="kLink" target="_blank" rel="noopener"></a></p><p class="err" id="kErr" role="alert" hidden></p><button class="solid" id="kOk">Add key</button></form>
+        ${list.length ? `<h3>Keys for all users</h3><ul class="rows">${list.flatMap(([p, l]) => l.map((k, i) => `<li><span><b>${SERVICES[p].name}</b><small>Ends in ${esc(k)}${i ? ' · used when the one above can’t be' : ''}</small></span><button class="line" data-see="${p}">Models</button><button class="bad" data-drop="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k)}">Remove</button></li>`)).join('')}</ul>` : ''}
+        <p class="hint">The keys are stored on this Olad’s server, where only this Cloudflare account can reach them. They are never sent to a user, and here you see only the last letters.</p>`;
+    },
+    models() {
+      return `<p>Users never see a model name. They get this model for every message.</p><ul class="rows"><li><span><b>${esc(A.main.name)}</b><small>${A.main.p === 'auto' ? 'Olad picks the best model for each message, and another when one fails' : esc(SERVICES[A.main.p]?.name || A.main.p)}</small></span><button class="line" id="mPick">Change</button></li></ul>
+        ${sw('paid', A.paid, 'Let Automatic use paid models', 'Better answers, above all for websites and code. It spends the credit of the keys for all users.')}
+        ${sw('search', A.search, 'Web search for users', 'Uses your OpenRouter credit, about $0.01 for each search. Opening websites is always free.')}
+        ${sw('paint', A.paint, 'Pictures from Pollinations for users', 'Uses your Pollinations balance. When this is off, users get Cloudflare’s free picture model.')}
+        <label for="aDaily">Messages a day for each user</label><input id="aDaily" type="number" min="1" max="10000" inputmode="numeric" value="${A.daily}"><p class="hint">You have no limit yourself. All users together also share Cloudflare’s free amount, which starts again at midnight UTC.</p>`;
+    },
+    train() {
+      return `<p>Olad follows this in every chat, with every user. Only you can see it. Changes work from the next message on.</p><label for="aText">Overall instructions</label><textarea id="aText" rows="14" maxlength="40000" placeholder="For example: who Olad is, how it speaks, what it knows about your business, and what it should always or never do.">${esc(A.instructions)}</textarea><p class="hint"><span id="aSaved" role="status"></span></p>
+        <p class="hint">This trains how Olad behaves. It does not change the AI model itself. Users can add their own instructions on top, for their own chats.</p><button class="line" data-go="skills">Skills: know-how for special tasks</button>`;
+    },
+    skills() {
+      if (skill) return `<button class="back" id="sBack">${ICON.go}<span>Skills</span></button><form id="sForm"><label for="sName">Name</label><input id="sName" maxlength="80" value="${esc(skill.name)}"><label for="sWhen">When should Olad use it?</label><input id="sWhen" maxlength="400" value="${esc(skill.when)}" placeholder="For example: Writing invoices for my shop"><label for="sText">What should it know or do?</label><textarea id="sText" rows="14" maxlength="20000">${esc(skill.text)}</textarea><div class="btns"><button class="solid">Save skill</button>${skill.own ? `<button type="button" class="line" id="sGone">${skill.built ? 'Back to the original' : 'Delete skill'}</button>` : ''}</div></form>`;
+      return `<p>Olad opens a skill by itself when a task needs it. Turn them off, change them, or write your own.</p><button class="line" id="sNew">New skill</button><ul class="rows">${A.skills.map(s => `<li><button data-skill="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.when)}${s.own ? s.built ? ' · changed by you' : ' · yours' : ''}</small></button><label class="switch"><input type="checkbox" role="switch" data-on="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.on ? 'checked' : ''}></label></li>`).join('')}</ul>`;
+    },
+    apps() {
+      return `<p>GitHub, calendars, Blender and most other apps need nothing here. Each user connects their own in Settings, under Connections.</p><h3>Gmail, Google Calendar and Google Drive</h3><p>Google wants every AI app to be registered by its owner. It is free. Until then, users can still read a calendar with its secret address.</p>
+        <ol><li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud credentials</a> and make a project.</li><li>Turn on the <a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener">APIs</a> for Gmail, Calendar and Drive, with their MCP servers.</li><li>Create credentials, OAuth client ID, Web application.</li><li>As redirect address add <code>${esc(location.origin)}/</code></li><li>Paste the client ID and the secret here.</li></ol>
+        <form id="gForm"><label for="gId">Client ID</label><input id="gId" autocomplete="off" spellcheck="false" value="${esc(A.google.id)}"><label for="gSecret">Client secret</label><input id="gSecret" type="password" autocomplete="off" placeholder="${A.google.secret ? 'Saved. Leave empty to keep it.' : ''}"><button class="solid">Save</button></form><p class="hint">While Google has not checked your app, only people that you add there as test users can connect.</p>`;
+    },
+  };
+  function draw() { if (timer) return; $('admBody').innerHTML = VIEW[tab](); if (tab === 'keys') link(); }
+  function flush() { if (!timer) return; clearTimeout(timer); timer = 0; const v = $('aText')?.value; if (v !== undefined && v !== A.instructions) return api('admin/set', { instructions: v }).then(r => { A = r; if ($('aSaved')) $('aSaved').textContent = 'Saved for all users.'; }, e => toast(e?.error || 'The instructions could not be saved. Try again.')); }
+  $('adm').addEventListener('close', flush);
+  $('admBody').addEventListener('input', e => {
+    if (e.target.id === 'aText') { $('aSaved').textContent = ''; clearTimeout(timer); timer = setTimeout(flush, 900); }
+    if (e.target.id === 'kText') { const p = KEYED.find(p => SERVICES[p].like?.test(e.target.value.trim())); if (p) { $('kSvc').value = p; link(); } }
+  });
+  $('admBody').addEventListener('change', e => {
+    const t = e.target; if (t.id === 'kSvc') link(); else if (t.dataset.k) set({ [t.dataset.k]: t.checked }); else if (t.dataset.on) set({ skill: { id: t.dataset.on, on: t.checked } }, '');
+    else if (t.id === 'aDaily') { const n = Math.round(+t.value); n > 0 && n <= 10000 ? set({ daily: n }) : (t.value = A.daily); }
+  });
+  $('admBody').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.go) { flush(); tab = d.go; tabs(); draw(); $('adm').scrollTop = 0; }
+    else if (d.see) x.openModels('', d.see, true); else if (b.id === 'mPick') x.openModels('', '', true);
+    else if (d.drop) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; setTimeout(() => { if (b.isConnected) draw(); }, 3000); } else if (await run('unkey', { p: d.drop, i: +d.i })) toast('The key is removed.'); }
+    else if (b.id === 'kMove') {
+      b.disabled = true; let n = 0;
+      for (const p of KEYED) for (const k of [...ownKeys(p)]) { try { A = await api('admin/key', { p, key: k }); } catch (x) { if (!A.keys[p]?.includes(k.slice(-4))) { toast(x?.error || 'A key could not be moved.'); continue; } } setKeys(p, ownKeys(p).filter(o => o !== k)); n++; }
+      got(A); toast(`Moved ${count(n, 'key', 'keys')}. They answer all users now.`);
+    }
+    else if (b.id === 'sNew') { skill = { id: 'own-' + Math.random().toString(36).slice(2, 9), name: '', when: '', text: '' }; draw(); $('sName').focus(); }
+    else if (d.skill) { skill = A.skills.find(s => s.id === d.skill); draw(); $('adm').scrollTop = 0; }
+    else if (b.id === 'sBack') { skill = null; draw(); }
+    else if (b.id === 'sGone') { const id = skill.id; skill = null; set({ skill: { id, gone: true } }, ''); }
+  });
+  $('admBody').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target;
+    if (f.id === 'gForm') return set({ google: { id: $('gId').value, secret: $('gSecret').value } });
+    if (f.id === 'sForm') { const v = { id: skill.id, name: $('sName').value.trim(), when: $('sWhen').value.trim(), text: $('sText').value }; if (!v.name || !v.when || !v.text.trim()) return toast('Fill in all three fields.'); const was = skill; skill = null; if (!await run('set', { skill: v })) skill = was; else toast('The skill is saved.'); return; }
+    if (f.id !== 'kAdd') return;
+    const k = $('kText').value.trim(), p = $('kSvc').value, n = SERVICES[p].name, bad = t => { $('kErr').textContent = t; $('kErr').hidden = false; }; $('kErr').hidden = true;
+    if (!/^[\x21-\x7e]{8,400}$/.test(k)) return bad('Paste your whole key first.'); if ((A.keys[p] || []).length > 9) return bad(`You can keep up to 10 keys for ${n}.`);
+    $('kOk').disabled = true;
+    try { await x.call(p, p === 'openrouter' || p === 'pollinations' ? 'key' : 'models', { key: k }); got(await api('admin/key', { p, key: k })); toast(p === 'pollinations' ? 'Pollinations is added. Turn on its pictures for users under Models.' : `${n} is added.`); }
+    catch (x) { bad([400, 401, 403].includes(x.status) ? `${n} did not accept this key. Check the service, and that you copied all of the key.` : x.code === 'request' ? 'You already added this key.' : x.shown || x.error || 'Could not check this key. Try again.'); }
+    finally { if ($('kOk')) $('kOk').disabled = false; }
+  });
+  return {
+    open, set,
+    // The instructions that the owner wrote before there was an admin page become the overall ones. This happens once,
+    // without showing them, and the owner's own chats go on following them.
+    async first() {
+      $('toAdmin').hidden = !x.setup.admin || x.lab; $('admBtn').hidden = $('toUser').hidden = !x.lab;
+      if (!x.setup.admin || !x.setup.fresh) return; const text = S.persona.text;
+      try { A = await api('admin/set', { instructions: text, first: true }); x.setup = { ...A.setup, admin: true }; if (text.trim() && A.instructions === text) x.change('persona', { ...S.persona, text: '' }); } catch (e) { console.error(e?.error || 'not saved'); }
+    },
+  };
+}

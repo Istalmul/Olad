@@ -236,3 +236,34 @@ aside{position:fixed;inset:0 auto 0 0;width:min(320px,86vw);visibility:hidden;tr
 .tree>pre{min-height:0;margin-top:14px;border-radius:14px}.tree>img{display:block;max-width:100%;margin:18px auto}
 #diskList .art{margin:0;box-shadow:none;border-color:transparent;background:none;padding:4px 0;flex:1;min-width:0;max-width:none}#diskList .art>svg{display:none}
 @media(max-width:640px){.pack>.solid{width:48px;height:48px;padding:0;justify-content:center}.pack>.solid span{display:none}}
+
+/* The user page shows no models. The admin page (body.lab) does. */
+body:not(.lab) #model,body:not(.lab) #teamBtn,.lab #projNav{display:none}
+.lab>aside .brand::after{content:"Admin";font-size:13px;font-weight:650;letter-spacing:0;background:var(--me);color:var(--brand);border-radius:8px;padding:2px 8px}
+#where{display:flex;align-items:center;gap:8px;font-weight:600;max-width:min(420px,70vw)}#where span,#projs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#where svg{color:var(--brand)}
+#projNav{flex:none}#projs{max-height:30vh;overflow-y:auto}#projs .row{padding-left:12px}#projs [aria-current]{background:light-dark(#e8eaf5,#191d2e)}#newProj{color:inherit}
+#projs .live{width:8px;height:8px;border-radius:50%;background:var(--brand);margin-left:auto;flex:none;animation:pulse .8s infinite alternate}
+.proj{min-height:100%;padding:6vh 0 20px}.proj h2{font-size:clamp(30px,7.5vw,42px);line-height:1.1;font-weight:550;letter-spacing:-.03em;margin:0 0 20px;overflow-wrap:anywhere}
+.proj .rows{margin-top:26px}.rows li>button:first-child{flex:1;text-align:left;padding:8px 10px;margin:0 -10px;overflow:hidden}.rows li>button b{display:block;font-weight:600;overflow-wrap:anywhere}
+.rows .live{color:var(--brand)}.rows .wait{color:light-dark(#8a4b00,#ffc46b);font-weight:600;display:block;animation:none}.rows small.bad{margin:0}
+.rows li>i{color:var(--soft)}.rows h3{margin:0}
+.page h3{font-size:17px;font-weight:600;margin:26px 0 8px}
+.page ol{padding-left:1.4em;margin:0 0 18px}.page ol li{margin:0 0 10px;padding-left:4px}
+.wide{width:min(760px,calc(100vw - 32px))}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px;margin-bottom:18px}.stats b{display:block;font-size:34px;font-weight:550;letter-spacing:-.03em;line-height:1.15}
+#admBody .switch{margin:0 0 20px}#admBody .rows .switch{margin:0}#admBody .rows .switch input{margin:0!important}
+.back{display:flex;align-items:center;gap:6px;margin:-8px 0 12px -12px;color:var(--brand);font-weight:600}.back svg{transform:rotate(180deg)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 12px;margin:0 -12px}
+.tiles button{display:flex;align-items:center;gap:14px;text-align:left;padding:10px 12px}.tiles svg{color:var(--brand)}.tiles b,.tiles small{display:block}.tiles b{font-weight:600}
+.code1{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.code1 code{padding:10px 12px!important;overflow-wrap:anywhere;user-select:all}
+.steps{list-style:none;margin:0 0 14px;padding:0}.steps li{display:flex;gap:12px;padding:4px 0;line-height:1.45;color:var(--soft)}
+.steps li::before{content:"";width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line);flex:none;margin-top:2px}.steps .done::before{display:none}.steps .done svg{width:18px;height:18px;margin-top:2px;color:var(--brand)}
+.steps .now{color:var(--ink);font-weight:600}.steps .now::before{border-color:var(--brand);border-width:5px;animation:pulse .8s infinite alternate}
+.ask{border:1px solid var(--line);background:var(--raise);border-radius:18px;padding:16px;margin:6px 0 14px;max-width:560px;box-shadow:var(--lift);overflow-wrap:anywhere}
+.ask p{margin:8px 0 0}.ask .solid{margin-top:12px}.ask pre{max-height:240px;overflow:auto;font:13px/1.5 Jet,monospace;white-space:pre-wrap;margin:0}.ask details{margin:4px 0 0}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.btns .solid{margin:0}
+.opts{display:grid;gap:8px;margin-top:12px}.opts button{text-align:left;border:1px solid var(--line);padding:10px 14px;opacity:1}.opts b{font-weight:600}.opts small{display:block}.opts [aria-pressed=true]{background:var(--me);border-color:var(--brand)}
+.did summary{display:flex;align-items:center;gap:8px}.did svg{width:18px;height:18px;color:var(--brand)}#log>.me:has(.did){align-items:flex-start}
+.learned span{overflow-wrap:anywhere}
+@media(max-width:640px){.wide{width:100vw}.tiles{grid-template-columns:1fr}}
+#kAdd+.hint,#kAdd~.hint{margin-top:14px}

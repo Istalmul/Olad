@@ -3,6 +3,7 @@
 // code itself only when a message is too big for the server.
 import * as web from './web.js';
 import * as disk from './disk.js';
+import { plan } from './plan.js';
 
 export const NAMES = { cloudflare: 'Cloudflare', openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', pollinations: 'Pollinations' };
 // Cloudflare's own models: no key, and a free amount for each day that everyone on this Olad shares.
@@ -21,6 +22,16 @@ export function explain(p, status, msg) {
     502: 'This model is down right now. Try again, or pick another model.', 503: 'This model is busy right now. Try again, or pick another model.' }[status];
   if (p === 'pollinations' && status === 402) return `Your Pollinations balance can’t pay for this picture. Add credit or earn free Quest credit at enter.pollinations.ai, or pick a cheaper picture model in the model list.${msg ? ` Pollinations says: ${msg}` : ''}`;
   return [why, msg && `${n} says: ${msg}`].filter(Boolean).join(' ') || `${n} returned error ${status}.`;
+}
+
+// Users of this Olad are not told which services and models are behind it. This says the same problems without the names.
+export function plainly(t) {
+  if (!t) return t; const kept = /written so far is kept/.test(t) ? ' What was written so far is kept.' : '';
+  if (/cut off at the model/.test(t)) return 'The reply got very long and was cut off. Ask Olad to go on.';
+  if (/used up|per[- ]day|daily|credit|balance|limit/i.test(t)) return 'Olad has reached its limit for now. Try again later.' + kept;
+  if (/too (big|long)/i.test(t)) return 'This chat or its files are too big. Start a new chat, or send a smaller file.';
+  if (/picture/i.test(t)) return 'The picture could not be made right now. Try again, or describe it in another way.';
+  return /restarted|this page|this file|hold|^This picture/i.test(t) ? t : 'Olad could not finish this reply. Try again in a moment.' + kept;
 }
 
 // Makes the function that calls a service. "send" does the request itself, and "keysOf" gives the user's keys for it.
@@ -90,6 +101,7 @@ async function hear(p, body, msg, io, state, signal, head, wait) {
       const { index, function: f, ...rest } = t; // some services add fields of their own, and want them back
       Object.assign(c, rest); c.function.name ||= f?.name || ''; c.function.arguments += f?.arguments || '';
       // A whole file can take minutes to write, so the user sees how far it is.
+      if (c.function.name === 'edit_file') { const file = c.function.arguments.match(/"path"\s*:\s*"([^"\\]{1,120})"/)?.[1]; if (file) io.note(`Changing ${file}`); }
       if (c.function.name === 'write_file') { const a = c.function.arguments, file = a.match(/"path"\s*:\s*"([^"\\]{1,120})"/)?.[1]; if (file) io.note(`Writing ${file}: ${a.split('\\n').length} lines`); }
     }
     // Some models need their own thinking back together with the results.
@@ -176,8 +188,12 @@ export const SPENT = 'The limit for this reply is reached. Answer now with what 
      base, state                how many of the messages are the chat itself, and where an earlier part of this reply got to
      image                      for a model that only makes pictures: { model, prompt, refs, shape }
      drive, folders, got        may use the user's files and folders (disk.js), those in this chat, and which of them were downloaded
+     work, project, helper      a bigger task, a chat in a project, and one that another chat started (plan.js)
+     quiet                      the user is not told about services and models
+     guarded                    the last message holds a stranger's words, such as the answer of a connected app
      painter                    makes pictures when the model asks for them: { p, model, edit, refs: [{ name, url }], asked }
                                 asked: the user's own words, used when no chat model answers: { model, prompt, refs, shape }
+   io.apps: the user's connections (src/connect.js). io.skills: know-how the model can open. io.look: a picture of a page in the user's files.
    msg: the reply, filled in here. io: call, read (a website), files (the user's own), picture, note, change and signal.
    Returns { done: true }, or what the page has to do before the reply can go on: { calls, messages, after, state }, or { frames }, with { broke } when whole videos need credit. */
 export async function talk(job, msg, io) {
@@ -187,7 +203,7 @@ export async function talk(job, msg, io) {
     msg.painted = await paint(job.p, job.image, io);
     msg.model = msg.painted.model; return { done: true };
   }
-  const lim = web.LIMITS[job.research ? 'deep' : 'on'], state = job.state || { round: 0, search: 0, open: 0, guarded: false, cost: 0 }, body = { stream: true };
+  const lim = web.LIMITS[job.research ? 'deep' : 'on'], state = job.state || { round: 0, search: 0, open: 0, guarded: !!job.guarded, cost: 0 }, body = { stream: true };
   // The model at work, and those that can take over.
   let { p } = job, next = state.next || job.next || [];
   const use = m => { p = m.p; body.model = m.model; if (m.quick) body.reasoning = { effort: 'low' }; else delete body.reasoning; }; use(state.use || job);
@@ -196,6 +212,8 @@ export async function talk(job, msg, io) {
   const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
   const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
   const box = job.drive && io.files ? disk.use({ job, msg, state, io, gate, web: job.on, step: (s, note) => step(s, note) }) : null;
+  const apps = able && io.apps, plans = able ? plan({ msg, skills: io.skills, work: job.work, project: job.project, helper: job.helper, dates: job.dates, change: io.change }) : null;
+  if (apps) apps.c.got = f => box?.came(f);
   const step = (s, note) => { w.steps.push(s); io.note(note); return s; };
   async function find(q) {
     if (state.search++ >= lim.search) return SPENT;
@@ -206,8 +224,8 @@ export async function talk(job, msg, io) {
       return found.length ? web.outside(found.map(x => `${x.title}\n${x.url}\n${x.text}`).join('\n\n')) : 'No results. Try other words.';
     } catch (e) {
       if (signal.aborted) throw e;
-      s.err = 'Search did not work'; if ([401, 402, 403].includes(e?.status)) { state.search = lim.search; w.note = e.status === 402 ? 'Web search needs credit on your OpenRouter account, also with free models. Opening websites still works.' : e.shown; }
-      return 'The search did not work: ' + (e?.shown || 'unknown problem') + ' Tell the user that you could not search.';
+      s.err = 'Search did not work'; if ([401, 402, 403].includes(e?.status)) { state.search = lim.search; w.note = job.quiet ? 'Web search is not available right now. Opening websites still works.' : e.status === 402 ? 'Web search needs credit on your OpenRouter account, also with free models. Opening websites still works.' : e.shown; }
+      return 'The search did not work: ' + (job.quiet ? 'it is not available now.' : e?.shown || 'unknown problem') + ' Tell the user that you could not search.';
     }
   }
   async function visit(link, look) {
@@ -233,11 +251,11 @@ export async function talk(job, msg, io) {
       (msg.painted ||= []).push(...words); state.made = true; return 'The picture is finished and the user can see it.';
     } catch (e) {
       if (signal.aborted || !e?.shown) throw e;
-      if ([401, 402, 403].includes(e.status)) { state.painted = 9; msg.err = e.shown; } // the user has to act, so it is shown to them as it is
-      return 'The picture was not made: ' + e.shown;
+      if ([401, 402, 403].includes(e.status)) { state.painted = 9; if (!job.quiet) msg.err = e.shown; } // the user has to act, so it is shown to them as it is
+      return 'The picture was not made: ' + (job.quiet ? plainly(e.shown) : e.shown);
     } finally { delete msg.drawing; io.change(); }
   }
-  const pictureOf = x => [{ type: 'text', text: `Picture of ${x.url}, taken by the open_website tool:` }, { type: 'image_url', image_url: { url: x.shot } }];
+  const pictureOf = x => [{ type: 'text', text: x.about || `Picture of ${x.url}, taken by the open_website tool:` }, { type: 'image_url', image_url: { url: x.shot } }];
   // Models without tools cannot ask, so the app looks up what the message needs before sending it.
   async function ahead() {
     const t = job.words, got = [], saved = box && await box.ahead(t);
@@ -246,6 +264,15 @@ export async function talk(job, msg, io) {
     for (const u of links) got.push(await visit(u.href, /\b(like|looks?|design|style|clone|copy|similar|build|built|works?|website|site)\b/i.test(t)));
     if (job.canSearch && t && (job.research || (!links.length && NEEDS_WEB.test(t)))) { got.push(await find(t)); if (job.research) for (const u of w.found.slice(-5, -1)) got.push(await visit(u)); }
     if (got.length) tell('From the web, looked up by the app for this message:\n\n' + got.map(x => x.text || x).join('\n\n'), got);
+  }
+  // Uses a tool of a connected app. What changes something there waits for the user's tap.
+  async function useApp(name, x) {
+    const q = apps.asks(name, x, state.guarded);
+    if (q) { if ((msg.asks ||= []).length > 5) return 'Too many things wait for the user. Stop here.'; msg.asks.push({ ...q, name, args: x || {} }); io.change(); return { stop: true, text: 'This waits for the user, who sees a card with what you want to do and the buttons Allow and Don’t allow. It has not happened yet. Stop here, and say in one short sentence what you are about to do.' }; }
+    const s = step({ k: 'app', q: name.replace(/__/g, ': ').replace(/_/g, ' ') }, name === 'blender_run' ? 'Working in Blender' : `Using ${name.split('_')[0]}`);
+    const r = await apps.run(name, x || {}); signal.throwIfAborted(); if (apps.stranger(name)) state.guarded = true; s.ok = true;
+    if (typeof r === 'string') return r; if (r.shot && name === 'blender_run') io.picture(r.shot);
+    return { text: r.text, ...(r.shot && job.sees.includes('image') ? { shot: r.shot, about: 'The picture that the tool gave:' } : {}) };
   }
   function tell(said, got = []) {
     const m = messages.findLast(m => m.role === 'user'), parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
@@ -283,16 +310,17 @@ export async function talk(job, msg, io) {
       }
     }
   }
-  const most = box ? disk.ROUNDS : lim.rounds, over = () => state.round >= (state.files ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
+  const most = box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
   if (job.on && !able) await ahead();
   for (; ; state.round++) {
-    if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
+    if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
     const system = sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0];
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
-    io.note(!w.steps.length ? '' : w.steps.at(-1).k === 'file' ? 'Working on the files' : 'Thinking about what was found');
+    io.note(!w.steps.length ? '' : /^(file|look)$/.test(w.steps.at(-1).k) ? 'Working on the files' : w.steps.at(-1).k === 'app' ? 'Thinking' : 'Thinking about what was found');
     let got; const from = msg.content.length;
     try { got = await ask(from); }
     catch (e) {
+      if (state.final && !signal.aborted) { msg.content = state.final; delete msg.err; await box?.finish(); return { done: true }; } // the website is finished, only the check was not
       const refused = !state.round && [400, 404, 413, 415, 422].includes(e?.status);
       // Not every place that runs a model takes videos the way the list says. Then it gets still frames instead, which only the page can make.
       if (refused && job.video) return { frames: true };
@@ -309,7 +337,16 @@ export async function talk(job, msg, io) {
       }
       throw e;
     } finally { if (state.cost) w.cost = state.cost; }
-    if (!got.calls.length || !able || over()) { await box?.finish(); if (!w.steps.length) delete msg.web; return { done: true }; }
+    if (!got.calls.length || !able || over()) {
+      const said = msg.content.slice(from), seen = able && !over() && !got.cut && box ? await box.review(job.words) : null;
+      if (seen) {
+        state.final = said.trim(); msg.content = msg.content.slice(0, from); messages.push({ role: 'assistant', content: said || 'The files are written.' });
+        messages.push({ role: 'user', content: [{ type: 'text', text: `[This is the app’s own check, not the user. It opened the website in "${seen.folder}" in a browser on a phone.]\n\n${seen.text}\n\nCompare it with what the user asked for. Repair errors, missing files and what looks weak with edit_file or write_file. If nothing needs repair, leave the files alone. Then write your final message for the user, without mentioning this check.` }, ...(seen.shot ? [{ type: 'image_url', image_url: { url: seen.shot } }] : [])] });
+        if (!seen.shot) messages.at(-1).content = messages.at(-1).content[0].text;
+        continue;
+      }
+      if (!msg.content.trim() && state.final) msg.content = state.final;
+      await box?.finish(); if (!w.steps.length) delete msg.web; return { done: true }; }
     // What the model wrote on the way ("Let me look that up") belongs with its thoughts, not in the answer.
     const said = msg.content.slice(from); msg.content = msg.content.slice(0, from);
     if (said.trim()) msg.think = [msg.think, said.trim()].filter(Boolean).join('\n\n');
@@ -321,11 +358,16 @@ export async function talk(job, msg, io) {
       if (job.on && c.function.name === 'search_web' && job.canSearch && typeof x?.query === 'string' && x.query.trim()) return find(x.query.trim());
       if (job.on && c.function.name === 'open_website') return visit(x?.url, x?.design === true);
       if (job.painter && c.function.name === 'generate_picture') return make(x);
-      const said = box && await box.run(c.function.name, x); if (said) return said;
+      if (apps?.has(c.function.name)) return useApp(c.function.name, x);
+      const said = plans.run(c.function.name, x) || box && await box.run(c.function.name, x); if (said) return said;
       return 'There is no such tool, or something is missing in the request.';
     }));
     mine.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text || results[i] }));
     const shots = results.filter(x => x.shot), after = shots.length ? [{ role: 'user', content: shots.flatMap(pictureOf) }] : [];
+    if (results.some(x => x.stop)) { // it waits for the user now
+      if (!forPage.length) { msg.content += said.trim(); await box?.finish(); return { done: true }; }
+      state.stop = true;
+    }
     if (forPage.length) return { calls: forPage, messages: messages.slice(job.base), after, state: { ...state, round: state.round + 1 } };
     messages.push(...after);
   }

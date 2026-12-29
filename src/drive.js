@@ -15,7 +15,8 @@ const typeOf = path => MIME[path.split('.').pop().toLowerCase()] || 'application
 const lockOf = token => createHash('sha256').update('preview ' + token).digest(), sha = s => createHash('sha256').update(s).digest('hex');
 
 // One name that works on every computer. Nothing can climb out of a folder with it.
-export const tidy = s => { const t = String(s).normalize('NFC').replace(/[\\/:*?"<>|%#\u0000-\u001f\u007f]+/g, '-').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 80); return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(t) ? '_' + t : t; };
+// A name may start with one dot, as in ".gitignore".
+export const tidy = s => { const dot = /^\.\w/.test(s) ? '.' : '', t = dot + String(s).normalize('NFC').replace(/[\\/:*?"<>|%#\u0000-\u001f\u007f]+/g, '-').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 80); return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(t) ? '_' + t : t; };
 export const clean = p => String(p ?? '').split('/').map(tidy).filter(Boolean).slice(0, 12).join('/');
 const inside = (path, folder) => !folder || path === folder || path.startsWith(folder + '/');
 const top = path => path.split('/')[0];
@@ -142,7 +143,8 @@ export class Drive {
   }
 }
 // The sandbox has no storage, so pages that expect it get one that lasts until the preview closes. "watch" reports errors to Olad.
-const SETUP = watch => `<script>(()=>{const m=()=>{const m=new Map;return{getItem:k=>m.get(String(k))??null,setItem:(k,v)=>void m.set(String(k),String(v)),removeItem:k=>void m.delete(String(k)),clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}};for(const k of['localStorage','sessionStorage'])try{Object.defineProperty(window,k,{value:m(),configurable:true})}catch{}${watch ? `const s=t=>parent.postMessage({oladError:String(t)},'*');addEventListener('error',e=>{if(e.message)s(e.message+(e.lineno?' (line '+e.lineno+')':''))});addEventListener('unhandledrejection',e=>s(e.reason&&e.reason.message||e.reason));` : ''}document.currentScript.remove()})()</script>`;
+const PROBE = `const l=[],s=t=>{t=String(t).slice(0,200);if(l.length<12&&!l.includes(t)){l.push(t);document.documentElement.setAttribute('data-olad-errors',JSON.stringify(l))}};addEventListener('error',e=>{const t=e.target;if(t&&t!==window&&t.tagName)s('Did not load: '+(t.currentSrc||t.src||t.href||t.tagName).replace(/^.*\\/see\\/[0-9a-f]+\\/[0-9a-f]+\\//,''));else if(e.message)s(e.message+(e.lineno?' (line '+e.lineno+')':''))},true);addEventListener('unhandledrejection',e=>s(e.reason&&e.reason.message||e.reason));addEventListener('load',async()=>{const d=document.documentElement,h=innerHeight;for(let y=0;y<Math.min(d.scrollHeight,12000);y+=h*.7){scrollTo(0,y);await new Promise(o=>setTimeout(o,110))}scrollTo(0,0);if(d.scrollWidth>innerWidth+2)s('The page is '+d.scrollWidth+' pixels wide on a screen of '+innerWidth+', so it scrolls sideways');const w=[...document.querySelectorAll('h1,h2,h3,p,li,a,button,label')].filter(e=>{if(!e.checkVisibility||!e.checkVisibility()||!e.textContent.trim()||e.closest('[aria-hidden=true]'))return;const r=document.createRange();r.selectNodeContents(e);const b=r.getBoundingClientRect();return b.width>40&&b.right>0&&b.left<innerWidth&&(b.left>-2&&b.left<4||b.right>innerWidth+2&&b.right<innerWidth+80)});if(w.length)s('Text touches the edge of the screen: '+w.slice(0,3).map(e=>'"'+e.textContent.trim().slice(0,40)+'"').join(', '))});`;
+const SETUP = watch => `<script>(()=>{const m=()=>{const m=new Map;return{getItem:k=>m.get(String(k))??null,setItem:(k,v)=>void m.set(String(k),String(v)),removeItem:k=>void m.delete(String(k)),clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}};for(const k of['localStorage','sessionStorage'])try{Object.defineProperty(window,k,{value:m(),configurable:true})}catch{}${watch === 'probe' ? PROBE : watch ? `const s=t=>parent.postMessage({oladError:String(t)},'*');addEventListener('error',e=>{if(e.message)s(e.message+(e.lineno?' (line '+e.lineno+')':''))});addEventListener('unhandledrejection',e=>s(e.reason&&e.reason.message||e.reason));` : ''}document.currentScript.remove()})()</script>`;
 function setUp(h, watch) { for (const r of [/<head(\s[^>]{0,2000})?>/i, /<html(\s[^>]{0,2000})?>/i, /<!doctype[^>]{0,500}>/i]) if (r.test(h)) return h.replace(r, m => m + SETUP(watch)); return SETUP(watch) + h; }
 
 const card = (d, folder) => { const l = d.under(folder), html = l.filter(f => /\.html?$/i.test(f.path)), first = html.find(f => f.path === folder + '/index.html') || html.toSorted((a, b) => a.path.split('/').length - b.path.split('/').length)[0]; return { folder, files: l.length, bytes: l.reduce((n, f) => n + f.size, 0), site: !!first, home: first ? first.path.slice(folder.length + 1) : '' }; };
@@ -165,6 +167,65 @@ const OPS = {
     // "/style.css" would only work on a server of its own. As a path from this file, it works in a folder too.
     const kind = kindOf(p), root = top(p), bytes = Buffer.from(content), done = !kind ? bytes : Buffer.from(rewrite[kind](bytes.toString('latin1'), s => { const m = /^\/(?!\/)([^?#]*)(.*)$/s.exec(s); if (!m) return; const to = clean(m[1]) || 'index.html'; return (kind === 'js' ? './' : '') + relative(p, `${root}/${to}`) + m[2]; }), 'latin1');
     const r = this.put(p, done); return r.error ? r : { path: p, size: r.f.size };
+  },
+  // Changes parts of a text file. Each "find" has to be in the file exactly once, so that nothing else changes by accident.
+  edit({ path, edits }) {
+    const p = clean(path), f = this.files.get(p); if (!f) return { error: `There is no file "${p}".` };
+    if (!TEXT.test(f.path) && f.path.split('/').pop().includes('.', 1)) return { error: 'This is not a text file.' };
+    let t = this.bytes(f).toString('utf8'), n = 0;
+    for (const [i, e] of (Array.isArray(edits) ? edits.slice(0, 50) : []).entries()) {
+      if (typeof e?.find !== 'string' || !e.find || typeof e.replace !== 'string') return { error: 'Each edit needs "find" and "replace".' };
+      let find = e.find, parts = t.split(find);
+      if (parts.length < 2) { // the same lines, but with other spaces at their ends or starts
+        const loose = find.trim().split(/\s*\n\s*/).map(l => l.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*\\n\\s*'), hit = loose && find.length < 20000 ? t.match(new RegExp(loose)) : null;
+        if (hit) { find = hit[0]; parts = t.split(find); }
+      }
+      if (parts.length < 2) return { error: `Nothing was changed: the text of edit ${i + 1} is not in ${p}. Read the file and copy the text exactly.` };
+      if (parts.length > 2 && !e.all) return { error: `Nothing was changed: the text of edit ${i + 1} is ${parts.length - 1} times in ${p}. Add more of the lines around it, or set "all" to true.` };
+      t = parts.join(e.replace); n += parts.length - 1;
+    }
+    if (!n) return { error: 'Give a list of edits.' }; const r = OPS.write.call(this, { path: p, content: t }); return r.error ? r : { ...r, changed: n };
+  },
+  search({ folder, text }) {
+    const q = String(text || '').toLowerCase(), list = []; let n = 0, room = 30e6; if (!q) return { error: 'Say what to search for.' };
+    for (const f of this.under(clean(folder))) {
+      if (!TEXT.test(f.path) || (room -= f.size) < 0) continue;
+      for (const [i, l] of this.bytes(f).toString('utf8').split('\n').entries()) if (l.toLowerCase().includes(q)) { n++; if (list.length < 60) { const at = Math.max(0, l.toLowerCase().indexOf(q) - 80); list.push(`${f.path}:${i + 1}: ${l.slice(at, at + 220).trim()}`); } }
+    }
+    return { n, list };
+  },
+  // Files that the pages, styles and scripts of a folder ask for, but that are not there.
+  missing({ folder }) {
+    const root = clean(folder), out = new Set;
+    for (const f of this.under(root)) {
+      const kind = kindOf(f.path); if (!kind || f.size > 2e6 || out.size > 30) continue;
+      rewrite[kind](this.text(f.path), s => {
+        if (/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(s) || /[{}$<>]/.test(s)) return; let p; try { p = decodeURIComponent(new URL(s.replace(/^\//, 'https://x/' + encodeURIComponent(top(f.path)) + '/'), 'https://x/' + f.path.split('/').map(encodeURIComponent).join('/')).pathname.slice(1)).replace(/\/$/, ''); } catch { return; }
+        if (kind === 'js' && !/^\.{0,2}\//.test(s)) return;
+        if (!this.files.has(p) && !this.files.has(p + '/index.html') && !this.files.has(p + '.html') && p !== root) out.add(`${p} (asked for by ${f.path})`);
+      });
+    }
+    return { missing: [...out].slice(0, 30) };
+  },
+  // All files of a folder at once, to save them somewhere else. Files with passwords (.env) stay here.
+  dump({ folder }) {
+    const p = clean(folder), l = this.under(p).filter(f => !/(^|\/)\.env(\.|$)/.test(f.path)); if (!p || !l.length) return { error: `There is no folder "${p}".` }; if (this.busy(p)) return { error: 'This folder is still being downloaded.' };
+    if (l.length > 1500 || l.reduce((n, f) => n + f.size, 0) > 18e6) return { error: 'This folder is too big to send at once: 1500 files and 18 MB is the most.' };
+    return { list: l.map(f => ({ path: this.files.has(p) ? f.path.split('/').pop() : f.path.slice(p.length + 1), b64: this.bytes(f).toString('base64') })) };
+  },
+  // Puts what is in a .zip into a new folder. strip: leaves out the one folder that is around everything.
+  unpack({ bytes, folder, strip }) {
+    const b = Buffer.from(bytes), end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])); if (end < 0) return { error: 'This is not a zip file.' };
+    const name = tidy(folder) || 'files', has = n => [...this.files.keys()].some(k => top(k).toLowerCase() === n.toLowerCase()); let to = name; for (let i = 2; has(to); i++) to = `${name}-${i}`;
+    let at = b.readUInt32LE(end + 16), files = 0, skipped = 0, room = 60e6, note = '';
+    for (let i = b.readUInt16LE(end + 10); i > 0 && at + 46 <= b.length && b.readUInt32LE(at) === 0x02014b50; i--) {
+      const how = b.readUInt16LE(at + 10), z = b.readUInt32LE(at + 20), full = b.readUInt32LE(at + 24), n = b.readUInt16LE(at + 28), head = b.readUInt32LE(at + 42), path = b.toString('utf8', at + 46, at + 46 + n); at += 46 + n + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+      if (path.endsWith('/')) continue; const p = clean(strip ? path.split('/').slice(1).join('/') : path), from = head + 30 + b.readUInt16LE(head + 26) + b.readUInt16LE(head + 28);
+      if (!p || full > 12e6 || (how && how !== 8) || (room -= full) < 0) { skipped++; continue; }
+      let data; try { data = b.subarray(from, from + z); if (how) data = inflateRawSync(data, { maxOutputLength: 12e6 }); } catch { skipped++; continue; }
+      const r = this.put(`${to}/${p}`, Buffer.from(data)); if (r.error) { if (!files) return r; note = r.error; skipped += i; break; } files++;
+    }
+    return files ? { folder: to, files, skipped, note } : { error: 'There are no files in it that can be used.' };
   },
   put({ path, bytes }) { const p = clean(path), r = this.put(this.free(p.includes('/') ? p : 'files/' + p), Buffer.from(bytes)); return r.error ? r : { path: r.f.path, size: r.f.size }; },
   move({ moves }) {
@@ -202,9 +263,10 @@ const OPS = {
     return { stamp: this.stamp, job: about(this.job) };
   },
   stop() { if (this.job?.state === 'run') { this.job.state = 'done'; this.job.note = 'The download was stopped.'; this.keepJob(); this.news(); } return { job: about(this.job) }; },
-  see({ folder, watch }) {
+  // watch: a page in Olad gets the errors. probe: they are written into the page itself, for a picture of it (src/web.js).
+  see({ folder, watch, probe }) {
     const c = card(this, clean(folder)); if (!c.files) return { error: 'This folder is no longer in your files.' };
     const token = randomBytes(24).toString('hex'); this.sql.exec('DELETE FROM seen WHERE until<?', Date.now());
-    this.sql.exec('INSERT INTO seen VALUES(?,?,?)', sha(token), Date.now() + SEE, seal(lockOf(token), 'preview', JSON.stringify({ key: this.key.toString('base64'), folder: c.folder, watch: !!watch }))); return { ...c, token };
+    this.sql.exec('INSERT INTO seen VALUES(?,?,?)', sha(token), Date.now() + SEE, seal(lockOf(token), 'preview', JSON.stringify({ key: this.key.toString('base64'), folder: c.folder, watch: probe ? 'probe' : !!watch }))); return { ...c, token };
   },
 };

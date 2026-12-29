@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><title>Drawing</title></head>
 <body>
 <script type="text/plain" id="worker">
-// Runs drawing code that an AI wrote, in JavaScript or Python. "public/_headers" gives this address a sandbox of its own
+// Runs code that an AI wrote, in JavaScript or Python: to draw a picture, or ("plain") to work something out or make files. "public/_headers" gives this address a sandbox of its own
 // and no internet. The files Python needs are asked for through the port, and draw.js checks and sends them.
 let port, py;
 const waiting = new Map, blobUrl = (data, type) => URL.createObjectURL(new Blob([data], { type }));
@@ -53,19 +53,25 @@ def _free():
     while os.path.exists(f'{WORK}/shown-{n}.png'): n += 1
     return f'{WORK}/shown-{n}.png'
 
-def _run(code):
-    import traceback
+def _run(code, plain=False):
+    import traceback, ast
     out = io.StringIO(); old = sys.stdout, sys.stderr; sys.stdout = sys.stderr = out
     space = {'__name__': '__main__'}
     before = {p: os.stat(p).st_mtime_ns for p in glob.glob(WORK + '/**/*', recursive=True)}
     try:
-        try: exec(compile(code, 'picture.py', 'exec'), space)
+        try:
+            tree = ast.parse(code, 'code.py'); last = tree.body[-1] if plain and tree.body and isinstance(tree.body[-1], ast.Expr) else None
+            if last: tree.body.pop()
+            exec(compile(tree, 'code.py', 'exec'), space)
+            if last:
+                value = eval(compile(ast.Expression(last.value), 'code.py', 'eval'), space) # shown like in a notebook
+                if value is not None: print(value)
         except SystemExit: pass
         made = lambda: [p for p in glob.glob(WORK + '/**/*', recursive=True) + glob.glob('/tmp/**/*', recursive=True) + glob.glob('/home/pyodide/*.*') if p.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff')) and os.path.isfile(p) and before.get(p) != os.stat(p).st_mtime_ns]
         files = made()
         if not files and 'matplotlib' in sys.modules:
             sys.modules['matplotlib.pyplot'].show(); files = made()
-        if not files and 'PIL' in sys.modules:
+        if not files and not plain and 'PIL' in sys.modules:
             from PIL import Image
             last = [v for k, v in space.items() if isinstance(v, Image.Image)]
             if last: last[-1].save(_free(), 'PNG'); files = made()
@@ -81,13 +87,18 @@ def _run(code):
                     found.append((KINDS[kind], data))
                 except Exception: pass
                 if p.startswith('/tmp') or os.path.dirname(p) == '/home/pyodide': os.remove(p)
-        return '', out.getvalue(), found
+        others = []
+        for p in sorted(glob.glob(WORK + '/**/*', recursive=True)):
+            if plain and os.path.isfile(p) and p not in files and before.get(p) != os.stat(p).st_mtime_ns and os.path.getsize(p) < 5e6 and len(others) < 20: others.append((os.path.relpath(p, WORK), open(p, 'rb').read()))
+        return '', out.getvalue(), found, others
     except BaseException as e:
         lines = traceback.format_exception(type(e), e, e.__traceback__.tb_next if e.__traceback__ else None)
-        return ''.join(lines)[-1400:], out.getvalue(), []
+        return ''.join(lines)[-1400:], out.getvalue(), [], []
     finally: sys.stdout, sys.stderr = old
 `;
-async function python(code, pictures) {
+// Libraries that Pyodide does not have. They come from Olad itself, in public/vendor/py.
+const MORE = [[/openpyxl|_excel\(|ExcelWriter|\.xlsx/, ['et_xmlfile', 'openpyxl'], []], [/xlsxwriter/, ['xlsxwriter'], []], [/\bpptx\b/, ['xlsxwriter', 'pptx'], ['pillow', 'lxml', 'typing-extensions']], [/\bdocx\b/, ['docx'], ['lxml', 'typing-extensions']]], have = new Set;
+async function python(code, pictures, files, plain) {
   if (!py) {
     const [main, core, lock] = await Promise.all(['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide-lock.json'].map(need));
     const { loadPyodide } = await import(blobUrl(main, 'text/javascript')), createPyodideModule = (await import(blobUrl(core, 'text/javascript'))).default;
@@ -95,14 +106,25 @@ async function python(code, pictures) {
     py.FS.mkdir('/fonts'); await Promise.all([['regular', 'NotoSans_400Regular.ttf'], ['bold', 'NotoSans_700Bold.ttf']].map(async ([n, f]) => py.FS.writeFile(`/fonts/${n}.ttf`, new Uint8Array(await need(f)))));
     py.runPython(START);
   }
-  await py.loadPackage('pillow'); await py.loadPackagesFromImports(code).catch(() => {});
+  if (!plain) await py.loadPackage('pillow'); await py.loadPackagesFromImports(code).catch(() => {});
+  for (const [r, wheels, needs] of MORE) if (r.test(code)) { await py.loadPackage(needs); for (const w of wheels) if (!have.has(w)) { py.unpackArchive(await need(w + '.whl'), 'wheel', { extractDir: py.runPython('import site; site.getsitepackages()[0]') }); have.add(w); } }
+  if (have.size) py.runPython('import importlib; importlib.invalidate_caches()');
   py.globals.get('_clear')();
+  for (const f of files) { const p = '/home/pyodide/work/' + f.name; py.FS.mkdirTree(p.slice(0, p.lastIndexOf('/'))); py.FS.writeFile(p, new Uint8Array(f.data)); }
   for (const [i, b] of pictures.entries()) py.FS.writeFile(`/home/pyodide/work/picture${i + 1}.png`, new Uint8Array(await b.arrayBuffer()));
   port.postMessage({ running: true });
   py.globals.get('_setup')();
-  const r = py.globals.get('_run')(code), [err, text, found] = r.toJs(); r.destroy();
-  if (err) throw err + (text ? '\nIt printed: ' + text.slice(0, 500) : '');
-  return { text, pictures: found.map(([type, d]) => ({ type, data: d.slice().buffer })) };
+  const r = py.globals.get('_run')(code, plain), [err, text, found, others] = r.toJs(); r.destroy();
+  if (err) throw err + (text ? '\nIt printed: ' + text.slice(0, 1500) : '');
+  return { text, files: others.map(([name, d]) => ({ name, data: d.slice().buffer })), pictures: found.map(([type, d]) => ({ type, data: d.slice().buffer })) };
+}
+// JavaScript without a picture: what it logs and what it returns. "files" holds the text of the files by name.
+async function script(code, files) {
+  const out = [], show = x => { try { return typeof x === 'string' ? x : JSON.stringify(x, null, 1) ?? String(x); } catch { return String(x); } }, console = {}, made = [];
+  for (const k of ['log', 'info', 'warn', 'error', 'table']) console[k] = (...a) => out.push(a.map(show).join(' '));
+  port.postMessage({ running: true });
+  const got = await new ((async () => {}).constructor)('console', 'files', 'save', code)(console, Object.fromEntries(files.map(f => [f.name, new TextDecoder().decode(f.data)])), (name, text) => made.push({ name: String(name), data: new TextEncoder().encode(show(text)).buffer }));
+  if (got !== undefined) out.push(show(got)); return { text: out.join('\n'), pictures: [], files: made.slice(0, 20) };
 }
 async function javascript(code, w, h, pictures) {
   if (!self.OffscreenCanvas) throw 'This browser cannot run JavaScript drawings. Use svg or python.';
@@ -120,7 +142,7 @@ self.onmessage = ({ ports }) => {
   port = ports[0];
   port.onmessage = async ({ data: m }) => {
     if (m.need) { const [ok, no] = waiting.get(m.need) || []; waiting.delete(m.need); return m.data ? ok?.(m.data) : no?.(new Error(m.need + ' could not be downloaded')); }
-    try { const r = await (m.lang === 'python' ? python(m.code, m.pictures) : javascript(m.code, m.w, m.h, m.pictures)); port.postMessage(r, r.pictures.map(p => p.data)); }
+    try { const r = await (m.lang === 'python' ? python(m.code, m.pictures, m.files || [], !!m.plain) : m.plain ? script(m.code, m.files || []) : javascript(m.code, m.w, m.h, m.pictures)); port.postMessage(r, [...r.pictures, ...r.files || []].map(p => p.data)); }
     catch (e) { port.postMessage({ error: typeof e === 'string' ? e : `${e?.name || 'Error'}: ${e?.message || e}` }); }
   };
 };

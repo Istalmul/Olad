@@ -102,10 +102,11 @@ export async function read(file) {
   big();
   if (ext === 'pdf' || file.type === 'application/pdf') return done('pdf', file, 'application/pdf');
   if (ext === 'docx') return done('word', file, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  if (/^(xlsx|xls|ods|pptx|zip|sqlite|db|parquet)$/.test(ext)) return done('data', file, 'application/octet-stream'); // code can open these
   const head = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
   let text = !head.includes(0);
   if (text) try { new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true }); } catch { text = false; }
-  if (!text) throw `Olad can’t read ${ext ? '.' + ext : 'this kind of'} files yet. Use a picture, video, PDF, Word (.docx) or text file.`;
+  if (!text) throw `Olad can’t read ${ext ? '.' + ext : 'this kind of'} files yet. Use a picture, video, PDF, Word, Excel, PowerPoint, zip or text file.`;
   return done('text', file, 'text/plain');
 }
 export function save(blob, name) {

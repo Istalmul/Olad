@@ -8,7 +8,10 @@ import * as conv from './convert.js';
 import { wantsPicker, saveFolder } from './folder.js';
 import { AUTO, kindOf, choose } from './pick.js';
 import { recall, PAST } from './recall.js';
-import { talk, caller, cheapest, NAMES, SPENT, CLOUD_PAINTER } from './talk.js';
+import { caller, cheapest, NAMES, SPENT, CLOUD_PAINTER } from './talk.js';
+import { connections } from './links.js';
+import { adminPage } from './admin.js';
+import { projects } from './projects.js';
 
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -24,6 +27,7 @@ const ICON = {
   doc: P('<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V4.5a1 1 0 0 1 1-1zM14 3.5V8h4M9 12h6M9 16h4"/>'), web: P('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17M6.5 7.300h.01M9 7.300h.01"/>'),
   globe: P('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>'), dig: P('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5M11 8.5v5"/>'),
   phone: P('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'), mind: P('<path d="M12 4v16M12 6a3 3 0 0 0-5.5 1.5A3.5 3.5 0 0 0 5 14a3.5 3.5 0 0 0 7 3M12 6a3 3 0 0 1 5.5 1.5A3.5 3.5 0 0 1 19 14a3.5 3.5 0 0 1-7 3"/>'), go: P('<path d="M9 6l6 6-6 6"/>'),
+  plug: P('<path d="M9 3v5M15 3v5M6.5 8h11v3.500a5.500 5.500 0 0 1-11 0zM12 17v4"/>'), key: P('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>'), proj: P('<rect x="4" y="8" width="16" height="12" rx="2.500"/><path d="M6.500 5h11M9 13h6"/>'), cal: P('<rect x="4" y="5.500" width="16" height="14.500" rx="2.500"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/>'), run: P('<path d="M8 6l-5 6 5 6M16 6l5 6-5 6"/>'), eye: P('<path d="M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.500"/>'), star: P('<path d="M12 4l2.200 5.300 5.800.5-4.400 3.800 1.300 5.600L12 16.200 7.100 19.200l1.300-5.600L4 9.800l5.800-.5z"/>'),
 };
 const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z"/><circle cx="16" cy="16" r="5"/></svg>';
 for (const [id, i] of Object.entries({ menu: 'menu', new2: 'chat', plus: 'plus', viewX: 'x', viewSize: 'phone', viewAgain: 'again', viewCopy: 'copy' })) $(id).innerHTML = ICON[i];
@@ -32,6 +36,9 @@ document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = ICON.x; b
 
 /* ---- What this browser remembers for each account. sync() keeps it and the account the same. ---- */
 let user = null;
+// What the owner has set up (src/shared.js), and whether this is the owner's page with the models and test chats.
+let setup = { admin: false, has: [], main: AUTO, paid: false, search: false, google: false }, LAB = false;
+const SHARE = 'olad-shared'; // stands in for the owner's keys, which never come to a page
 const at = k => 'olad.' + user.id + '.' + k;
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(at(k))) ?? d; } catch { return d; } },
@@ -40,7 +47,7 @@ const store = {
 const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
 // Settings that follow the account. "key" and "keys" hold the first key of each service, "more" the rest.
 // "model" answers every message, and the models in "team" answer beside it. "paid" lets the automatic choice cost credit.
-const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on', quick: true, paid: false, painter: '' };
+const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], persona: { name: '', text: '' }, memory: { on: true, list: [] }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [] };
 let S = structuredClone(DEFAULTS), chats = [], chat = null, tray = [], times = {}, gone = {};
 let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
@@ -55,7 +62,9 @@ function keep() {
   store.set('times', times); store.set('gone', gone); store.set('todo', todo); store.set('trash', trash); store.set('ended', ended);
   return store.set('chats', chats);
 }
-const blank = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', msgs: [] });
+const blank = project => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', msgs: [], ...(LAB ? { lab: true } : {}), ...(project ? { project } : {}) });
+// Test chats of the owner stay on the admin page, and the others on the user page.
+const mineHere = () => chats.filter(c => !!c.lab === LAB);
 // A message can be answered by several models. The reply on screen is in the chat, and it holds the others.
 const replies = m => [m, ...(m.others || [])];
 const filesIn = msgs => msgs.flatMap(replies).flatMap(m => m.files || []);
@@ -120,25 +129,28 @@ const SERVICES = {
   xai: { name: NAMES.xai, link: 'https://console.x.ai', like: /^xai-/, sees: ['image'] },
   pollinations: { name: NAMES.pollinations, link: 'https://enter.pollinations.ai/keys', like: /^sk_/, sees: [] }, // only makes pictures
 };
-const svcOf = m => m.p || 'openrouter', svc = () => svcOf(S.model), TEAM = 3;
+const svcOf = m => m.p || 'openrouter', svc = () => svcOf(model()), TEAM = 3;
 // Cloudflare's models run on the account that Olad itself runs on. This word only stands in for a key.
 // Writes a website's files much faster than the backups, and shows them while it writes, but cannot see pictures.
 const BUILDER = { p: 'cloudflare', m: '@cf/zai-org/glm-4.7-flash' };
 const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
-const keyOf = p => p === 'cloudflare' || p === 'auto' ? CLOUD : p === 'openrouter' ? S.key : S.keys[p] || '';
+const ownKeys = p => [p === 'openrouter' ? S.key : S.keys[p], ...(S.more[p] || [])].filter(Boolean);
+const keysOf = p => p === 'cloudflare' ? [CLOUD] : [...ownKeys(p), ...(setup.has.includes(p) ? [SHARE] : [])];
+const keyOf = p => p === 'auto' ? CLOUD : keysOf(p)[0] || '';
 const nameOf = p => SERVICES[p]?.name || 'Free models, unless you allow paid ones';
-const keysOf = p => [keyOf(p), ...(S.more[p] || [])].filter(Boolean);
 const sameModel = (a, b) => a.id === b.id && svcOf(a) === svcOf(b);
 // Every chosen model that has a key, the main one first.
-const chosen = () => [S.model, ...S.team].filter((m, i, all) => keyOf(svcOf(m)) && all.findIndex(x => sameModel(x, m)) === i).slice(0, TEAM);
+// Users get the model that the owner chose for everyone. The admin page can try any.
+const model = () => LAB ? S.model : setup.main;
+const chosen = () => !LAB ? [model()] : [S.model, ...S.team].filter((m, i, all) => keyOf(svcOf(m)) && all.findIndex(x => sameModel(x, m)) === i).slice(0, TEAM);
 // Calls a service. OpenRouter is called directly, the others through Olad's own server.
 const call = caller(async (p, what, key, { body, signal } = {}) => {
   const direct = { models: '/models?output_modalities=all&limit=1000', chat: '/chat/completions', key: '/key', images: '/images' };
-  const init = p === 'openrouter'
+  const straight = p === 'openrouter' && key !== SHARE, init = straight
     ? { method: body ? 'POST' : 'GET', headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) } }
     : { method: 'POST', headers: { 'X-Service-Key': key, 'Content-Type': 'application/json' } };
-  const r = await fetch(p === 'openrouter' ? OR + direct[what] : `/api/relay/${p}/${what}`, { ...init, signal, body: body && JSON.stringify(body) });
-  if (!r.ok && p !== 'openrouter' && !r.headers.get('X-Service')) throw { shown: (await r.json().catch(() => null))?.error || 'Olad could not pass this on. Try again.' };
+  const r = await fetch(straight ? OR + direct[what] : `/api/relay/${p}/${what}`, { ...init, signal, body: body && JSON.stringify(body) });
+  if (!r.ok && !straight && !r.headers.get('X-Service')) throw { shown: (await r.json().catch(() => null))?.error || 'Olad could not pass this on. Try again.' };
   return r;
 }, p => keysOf(p));
 // Models that think first unless told otherwise, and can be asked to think less.
@@ -154,7 +166,7 @@ function paintersIn(all) {
 // Which models make pictures in any chat: "model" for new ones, "edit" to change one.
 function painter() {
   if (!keyOf('pollinations')) return { p: 'cloudflare', model: CLOUD_PAINTER, edit: '' }; // free, and only makes new ones
-  const l = facts.lists?.pollinations || [], model = S.painter || FLUX, sees = x => l.find(m => m.id === x)?.sees.includes('image');
+  const l = facts.lists?.pollinations || [], model = LAB && S.painter || FLUX, sees = x => l.find(m => m.id === x)?.sees.includes('image');
   return { p: 'pollinations', model, edit: sees(model) ? model : !l.length || sees(EDITOR) ? EDITOR : l.find(m => m.sees.includes('image') && !m.bought)?.id || EDITOR };
 }
 const lists = {}, NOT_CHAT = /embed|tts|whisper|audio|realtime|moderation|dall-e|image|imagen|veo|sora|transcri|search|guard|aqa|lyria|babbage|davinci|instruct|ocr|robotics|computer-use/i;
@@ -175,17 +187,18 @@ function loadList(p) {
 // What the chosen models can do is remembered, so that a message never waits for the whole list of models.
 let facts = {};
 function learnFacts(p, l) {
-  for (const m of [S.model, ...S.team]) { const x = svcOf(m) === p && l.find(x => x.id === m.id); if (x) facts[p + ' ' + m.id] = x; }
+  for (const m of [S.model, setup.main, ...S.team]) { const x = svcOf(m) === p && l.find(x => x.id === m.id); if (x) facts[p + ' ' + m.id] = x; }
   if (p === 'openrouter') facts.cheap = cheapest(l); else facts.lists = { ...facts.lists, [p]: l };
   facts.at = { ...facts.at, [p]: Date.now() }; store.set('facts', facts);
 }
+const pays = () => setup.paid || S.paid && KEYED.some(p => ownKeys(p).length); // may Automatic use models that cost credit?
 const freshen = () => {
   if (chosen().some(m => svcOf(m) === 'auto') && !(Date.now() - facts.picked < 6 * 36e5)) api('picks', {}).then(r => { if (r.picks) { facts.picks = r.picks; facts.picked = Date.now(); store.set('facts', facts); } }).catch(() => {});
-  if (S.paid && chosen().some(m => svcOf(m) === 'auto')) for (const p of Object.keys(S.keys)) if (p !== 'pollinations' && keyOf(p) && !facts.lists?.[p]) loadList(p).catch(() => {});
+  if (pays() && chosen().some(m => svcOf(m) === 'auto')) for (const p of KEYED) if (!/^(pollinations|openrouter)$/.test(p) && keyOf(p) && !facts.lists?.[p]) loadList(p).catch(() => {});
   for (const p of new Set([...chosen().map(svcOf), ...(keyOf('pollinations') ? ['pollinations'] : []), 'cloudflare'])) if (p !== 'auto' && !(Date.now() - facts.at?.[p] < 864e5)) loadList(p).catch(() => {});
 };
 async function abilities(model = S.model) {
-  const p = svcOf(model), known = facts[p + ' ' + model.id] || Object.values(facts.picks || {}).flatMap(Object.values).flat().find(m => p === 'openrouter' && m.id === model.id) || facts.lists?.[p]?.find(m => m.id === model.id); if (known) return known;
+  const p = svcOf(model), known = (setup.main.sees && sameModel(setup.main, model) ? setup.main : null) || facts[p + ' ' + model.id] || Object.values(facts.picks || {}).flatMap(Object.values).flat().find(m => p === 'openrouter' && m.id === model.id) || facts.lists?.[p]?.find(m => m.id === model.id); if (known) return known;
   if (model.id === FREE.id || p === 'auto') return { sees: ['text', 'image'], makes: ['text'], tools: true };
   const m = await loadList(p).then(l => l.find(m => m.id === model.id), () => null);
   return m || { sees: SERVICES[p].sees || ['text', 'image'], makes: ['text'] };
@@ -216,13 +229,14 @@ const docOf = m => ({ kind: 'doc', fmt: m.doc.fmt, title: m.doc.title, md: m.doc
 
 /* ---- Drawing the chat ---- */
 const artHTML = (a, icon, title, sub, busy, thumb) => `<button class="art${busy ? ' busy' : ''}" ${a}><i ${thumb || ''}>${ICON[icon]}</i><span><b>${esc(title)}</b><small>${esc(sub)}</small></span>${busy ? '' : ICON.go}</button>`;
-const kindName = f => ({ image: 'Picture', video: 'Video', frames: 'Still frames of a video', pdf: 'PDF', word: 'Word document' }[f.kind] || 'Text file');
+const kindName = f => ({ image: 'Picture', video: 'Video', frames: 'Still frames of a video', pdf: 'PDF', word: 'Word document', data: 'File' }[f.kind] || 'Text file');
 const fileHTML = f => f.kind === 'image' ? `<button class="pic" data-a="file" data-f="${esc(f.id)}" aria-label="Open ${esc(f.name)}"><img data-src="${esc(f.id)}" alt="${esc(f.name)}"></button>`
   : f.kind === 'video' ? `<button class="pic play" data-a="file" data-f="${esc(f.id)}" aria-label="Play ${esc(f.name)}"><video data-src="${esc(f.id)}" muted playsinline preload="metadata"></video></button>`
   : artHTML(`data-a="file" data-f="${esc(f.id)}"`, f.kind === 'frames' ? 'vid' : 'doc', f.name, `${kindName(f)} · ${size(f.size)}`);
 const act = (a, icon, label, more = '') => `<button class="icon" data-a="${a}" aria-label="${label}" title="${label}" ${more}>${ICON[icon]}</button>`;
 function msgHTML(m, i) {
   const run = runs.get(chat), busy = !!run?.live.has(m), last = i === chat.msgs.length - 1, media = m.files?.length ? `<div class="media">${m.files.map(fileHTML).join('')}</div>` : '';
+  if (m.auto) return `<details class="did"><summary>${ICON.ok}<span>${esc(m.auto)}</span></summary><div>${esc(m.content)}</div></details>` + media + (last && !run ? `<div class="acts">${act('retry', 'again', 'Send again')}</div>` : '');
   if (m.role === 'user') return media + (m.content ? `<div class="txt">${esc(m.content)}</div>` : '') + `<div class="acts">${last && !run ? act('retry', 'again', 'Send again') : ''}${act('edit', 'edit', 'Edit', run ? 'disabled' : '')}${m.content ? act('copy', 'copy', 'Copy') : ''}</div>`;
   const card = !!m.doc?.card, blocks = card ? [] : blocksOf(m), pages = blocks.filter(isPage); // a document that was asked for shows as a file, not as text in the chat
   const code = b => {
@@ -233,27 +247,39 @@ function msgHTML(m, i) {
     return `<div class="code"><div class="bar"><span>${esc(b.lang || 'text')}</span>${!run && art.drawsIn(b) === 'python' ? `<button data-a="sketch" data-n="${blocks.indexOf(b)}">Draw it</button>` : ''}${isJs(b) && !pages.length && !writing ? `<button data-a="run" data-n="${blocks.indexOf(b)}">Run</button>` : ''}<button data-a="code">Copy</button></div><pre tabindex="0"><code>${esc(b.text)}</code></pre></div>`;
   };
   const all = replies(m).sort((a, b) => a.n - b.n);
-  const tabs = all.length > 1 ? `<div class="alts" role="group" aria-label="Answers from ${all.length} models">${all.map(x => `<button data-a="alt" data-n="${x.n}" aria-pressed="${x === m}" class="${run?.live.has(x) ? 'live' : x.err ? 'bad' : ''}">${esc(x.by)}</button>`).join('')}</div>` : '';
-  return tabs + webHTML(m, busy) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
+  const tabs = all.length > 1 ? `<div class="alts" role="group" aria-label="Answers from ${all.length} models">${all.map(x => `<button data-a="alt" data-n="${x.n}" aria-pressed="${x === m}" class="${run?.live.has(x) ? 'live' : x.err ? 'bad' : ''}">${esc(LAB ? x.by : 'Answer ' + (x.n + 1))}</button>`).join('')}</div>` : '';
+  return tabs + stepsHTML(m, busy) + webHTML(m, busy) + (m.think ? `<details ${m.open ? 'open' : ''}><summary>${busy && !m.content ? 'Thinking…' : 'Thoughts'}</summary><div>${esc(m.think)}</div></details>` : '')
     + (card ? busy ? '' : `<div class="txt"><p>Here is your ${FMT[m.doc.fmt][0]}.</p></div>` : m.content ? `<div class="txt">${html(blocks, code)}</div>` : '')
     + (card && busy && m.content ? artHTML('aria-disabled="true"', 'doc', docs.titleOf(m.content, `Your ${FMT[m.doc.fmt][0]}`), `Writing… ${count(m.content.split(/\s+/).length, 'word', 'words')}`, true) : '')
     + (media && m.content ? media.replace('"media"', '"media after"') : media)
     + (m.doc && !busy ? artHTML('data-a="doc"', 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
-    + (busy ? '' : (m.sent || []).map((s, n) => `<div class="pack">${artHTML(`data-a="site" data-n="${n}"`, s.site ? 'web' : 'box', s.folder, `${s.site ? 'Website' : 'Folder'} · ${count(s.files, 'file', 'files')} · ${s.fmt.toUpperCase()}`)}<button class="solid" data-a="pack" data-n="${n}" aria-label="Download ${esc(s.folder)} as ${s.fmt}">${ICON.save}<span>Download</span></button></div>`).join(''))
+    + (busy ? '' : (m.sent || []).map((s, n) => `<div class="pack">${artHTML(`data-a="site" data-n="${n}"`, s.one ? 'doc' : s.site ? 'web' : 'box', s.one ? s.one.split('/').pop() : s.folder, s.one ? `File · ${size(s.bytes)}` : `${s.site ? 'Website' : 'Folder'} · ${count(s.files, 'file', 'files')} · ${s.fmt.toUpperCase()}`)}<button class="solid" data-a="pack" data-n="${n}" aria-label="Download ${esc(s.one || s.folder)}">${ICON.save}<span>Download</span></button></div>`).join(''))
     + (busy && m.drawing ? `<div class="wait" role="status">${MARK}${esc(m.drawing)}</div>` : '')
-    + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
+    + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length && !m.steps ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
+    + (busy ? '' : asksHTML(m, last && !run))
     + (m.err ? `<p class="err" role="alert">${esc(m.err)}</p>` : '')
     + (m.learned?.length ? `<button class="learned" data-a="learned">${ICON.mind}<span>Remembered: ${esc(m.learned.join(' '))}</span></button>` : '')
-    + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model ? `<span>${esc(m.before?.length ? `${[...new Set(m.before)].join(', ')}, finished by ${m.model}` : m.model)}</span>` : ''}</div>${tabs && last && !run ? '<p class="hint">The chat continues from the answer you have open.</p>' : ''}`);
+    + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model && LAB ? `<span>${esc(m.before?.length ? `${[...new Set(m.before)].join(', ')}, finished by ${m.model}` : m.model)}</span>` : ''}</div>${tabs && last && !run ? '<p class="hint">The chat continues from the answer you have open.</p>' : ''}`);
+}
+const stepsHTML = (m, busy) => (m.steps ? `<ol class="steps" aria-label="Steps">${m.steps.map(s => `<li class="${s.s === 'now' && !busy ? 'next' : s.s}">${s.s === 'done' ? ICON.ok : ''}<span>${esc(s.t)}</span></li>`).join('')}</ol>` : '') + (LAB && m.used ? `<p class="hint">Skill: ${esc(m.used.join(', '))}</p>` : '');
+// What waits for the user: things to allow in a connected app, a question with buttons, dates for the calendar.
+function asksHTML(m, open) {
+  return (m.asks || []).map((q, n) => q.state ? `<p class="hint">${q.state === 'no' ? 'Not allowed: ' : 'Allowed: '}${esc(q.what)}</p>` : `<div class="ask"><b>${esc(q.what)}?</b>${q.detail ? `<details><summary>See exactly what</summary><pre>${esc(q.detail)}</pre></details>` : ''}${open ? `<div class="btns"><button class="solid" data-a="allow" data-n="${n}">Allow</button><button class="line" data-a="always" data-n="${n}">Always for ${esc(q.app)}</button><button class="line" data-a="deny" data-n="${n}">Don’t allow</button></div>` : '<p class="hint">Not done.</p>'}</div>`).join('')
+    + (m.choice ? `<div class="ask"><b>${esc(m.choice.q)}</b><div class="opts">${m.choice.l.map((o, n) => `<button data-a="choose" data-n="${n}" ${open ? '' : 'disabled'} aria-pressed="${m.choice.picked === n}"><b>${esc(o.t)}</b>${o.a ? `<small>${esc(o.a)}</small>` : ''}</button>`).join('')}</div>${open ? '<p class="hint">Or write your own answer.</p>' : ''}</div>` : '')
+    + (m.dates || []).map((d, n) => `<div class="pack">${artHTML(`data-a="date" data-n="${n}"`, 'cal', d.title, links.dateText(d))}</div>`).join('')
+    + (m.spawned?.length ? m.spawned.map(s => `<div class="pack">${artHTML(`data-a="goto" data-id="${esc(s.id)}"`, 'chat', s.title, 'Works on its own in this project')}</div>`).join('') : '')
+    + (m.notes?.length ? `<button class="learned" data-a="notes">${ICON.mind}<span>Saved to the project: ${esc(m.notes.join(' '))}</span></button>` : '');
 }
 const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // What was searched and read for this reply, and what it cost.
 function webHTML(m, busy) {
   const w = m.web; if (!w?.steps.length) return '';
-  const s = w.steps.filter(x => x.k === 'search').length, o = w.steps.filter(x => x.k === 'page').length, f = w.steps.filter(x => x.k === 'file').length, d = w.steps.filter(x => x.k === 'site').reduce((n, x) => n + (x.n || 0), 0);
-  const now = busy && runs.get(chat).live.get(m), sum = now ? now + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), d && count(d, 'file downloaded', 'files downloaded'), f && count(f, 'file written', 'files written'), w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ') || 'Website not downloaded';
+  const s = w.steps.filter(x => x.k === 'search').length, o = w.steps.filter(x => x.k === 'page').length, f = w.steps.filter(x => x.k === 'file').length, l = w.steps.filter(x => x.k === 'look').length, u = w.steps.filter(x => x.k === 'app').length, d = w.steps.filter(x => x.k === 'site').reduce((n, x) => n + (x.n || 0), 0);
+  const now = busy && runs.get(chat).live.get(m), sum = now ? now + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), d && count(d, 'file downloaded', 'files downloaded'), f && count(f, 'file written', 'files written'), l && (l > 1 ? `looked at the page ${l} times` : 'looked at the page'), u && count(u, 'step in your apps', 'steps in your apps'), LAB && w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ') || 'Website not downloaded';
   const row = x => x.k === 'search' ? `<li>${ICON.dig}<span>${esc(x.q)}<small>${esc(x.err || count(x.n ?? 0, 'result', 'results'))}</small></span></li>`
+    : x.k === 'look' ? `<li>${ICON.eye}<span>Opened ${esc(x.path)} on a ${x.phone ? 'phone' : 'computer'}<small>${esc(x.err || (x.n ? count(x.n, 'problem', 'problems') + ' found' : 'No errors'))}</small></span></li>`
+    : x.k === 'app' ? `<li>${ICON.plug}<span>${esc(x.q)}</span></li>`
     : x.k === 'file' ? `<li>${ICON.doc}<span>${esc(x.path)}<small>${size(x.n)}</small></span></li>`
     : x.k === 'site' ? `<li>${ICON.save}<span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(host(x.url))}</a><small>${esc(x.err || count(x.n || 0, 'file', 'files'))}</small></span></li>`
     : `<li>${ICON.web}<span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || host(x.url))}</a><small>${esc(x.err || host(x.url))}</small></span></li>`;
@@ -269,11 +295,11 @@ function hydrate(root) {
 function hello() {
   const h = new Date().getHours(), n = S.persona.name.trim();
   return `<div class="hello"><h2><em>Good ${h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}${n ? ',' : '.'}</em>${n ? ' ' + esc(n) + '.' : ''}<br>What are we making?</h2><div class="starts">
-    <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button><button data-s="?">${ICON.dig}Deep research</button><button data-s="Draw a picture of ">${ICON.edit}Draw a picture</button><button data-s="+">${ICON.pic}Picture or video</button></div></div>`;
+    <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button>${canSearch() ? `<button data-s="?">${ICON.dig}Deep research</button>` : ''}<button data-s="Draw a picture of ">${ICON.edit}Draw a picture</button><button data-s="+">${ICON.pic}Picture or video</button></div>${LAB ? '<p class="hint">This is your test page. Users see the same chat without the model names, and follow what you set in Admin settings.</p>' : ''}</div>`;
 }
 function draw() {
   const log = $('log'), run = runs.get(chat);
-  log.innerHTML = chat.msgs.length ? chat.msgs.map((m, i) => `<div class="${m.role === 'user' ? 'me' : 'bot'}" data-i="${i}">${msgHTML(m, i)}</div>`).join('') : hello();
+  log.innerHTML = chat.msgs.length ? chat.msgs.map((m, i) => `<div class="${m.role === 'user' ? 'me' : 'bot'}" data-i="${i}">${msgHTML(m, i)}</div>`).join('') : chat.project && proj.of(chat) ? proj.home(proj.of(chat)) : hello();
   hydrate(log); log.scrollTop = chat.msgs.length ? log.scrollHeight : 0;
   $('send').innerHTML = run ? ICON.stop : ICON.send; $('send').setAttribute('aria-label', run ? 'Stop' : 'Send');
   drawSide(); drawWeb();
@@ -293,15 +319,17 @@ function drawLive() {
 const shortName = n => n.replace(/^[^:]{2,20}: /, '');
 function drawSide() {
   const q = $('seek').value.trim().toLowerCase(), day = new Date().setHours(0, 0, 0, 0); let group = '';
-  const hit = chats.filter(c => !q || c.title.toLowerCase().includes(q) || c.msgs.some(m => m.content.toLowerCase().includes(q)));
+  const hit = mineHere().filter(c => q ? true : !c.project || !proj.of(c)).filter(c => !q || c.title.toLowerCase().includes(q) || c.msgs.some(m => m.content.toLowerCase().includes(q)));
   $('chats').innerHTML = hit.map(c => {
     const t = parseInt(c.id.slice(0, -4), 36), g = q ? '' : t >= day ? 'Today' : t >= day - 6 * 864e5 ? 'This week' : 'Earlier', head = g !== group ? `<h3>${g}</h3>` : ''; group = g;
     return `${head}<li class="${c === chat ? 'on' : ''}"><button class="open" data-id="${esc(c.id)}">${runs.has(c) ? '<i class="live" role="img" aria-label="Working"></i>' : ''}${esc(c.title || 'New chat')}</button><button class="del" data-id="${esc(c.id)}" aria-label="Delete chat ${esc(c.title)}">${ICON.x}</button></li>`;
   }).join('') || `<p>${q ? 'No chats match.' : 'Your chats will be listed here.'}</p>`;
+  proj.side(); $('where').hidden = LAB || !proj.of(chat); if (!$('where').hidden) $('where').innerHTML = ICON.proj + `<span>${esc(proj.of(chat).name)}</span>`;
+  if (!LAB) return void ($('setBtn').innerHTML = ICON.set + '<span>Settings</span>');
   const team = chosen().length;
   $('model').innerHTML = `<span>${esc(shortName(S.model.name))}</span>${team > 1 ? `<b>+${team - 1}</b>` : ''}${ICON.down}`;
   $('teamBtn').hidden = team < 2; $('teamBtn').textContent = `${team} charges`; $('teamBtn').title = `${team} models answer each message, and each one charges separately`;
-  $('setBtn').innerHTML = ICON.set + '<span>Settings</span>';
+  $('setBtn').innerHTML = ICON.set + '<span>My settings</span>';
 }
 
 /* ---- Web search button ---- */
@@ -311,8 +339,10 @@ function drawWeb() {
   b.setAttribute('aria-label', `Web search: ${deep ? 'deep research' : on ? 'on' : 'off'}`);
   $('box').placeholder = deep ? 'What should Olad research?' : 'Message Olad';
 }
+const canSearch = () => !!S.key || setup.has.includes('openrouter') && (setup.search || setup.admin);
 $('web').onclick = () => {
-  const set = (d, v) => () => { deep = d; if (v !== S.web) change('web', v); drawWeb(); $('box').focus(); }, key = S.key ? '' : ' Searching needs an OpenRouter key, even with other models.';
+  const set = (d, v) => () => { deep = d; if (v !== S.web) change('web', v); drawWeb(); $('box').focus(); }, search = canSearch(), key = search ? '' : ' Searching needs an OpenRouter key, even with other models.';
+  if (!LAB) return menu($('web'), [['globe', 'Web on', set(false, 'on'), search ? 'Olad searches and opens websites when it needs to.' : 'Olad opens websites when it needs to.'], ...(search ? [['dig', 'Deep research', set(true, S.web), 'For your next message: many searches and pages. Takes a few minutes.']] : []), ['x', 'Web off', set(false, 'off'), 'Olad answers from what it already knows.']]);
   menu($('web'), [
     ['globe', 'Web on', set(false, 'on'), `The AI searches and opens websites when it needs to. Each search costs about $0.01 from your OpenRouter credit, also with free models. Opening websites has no fee.${key}`],
     ['dig', 'Deep research', set(true, S.web), 'For your next message: up to 15 searches and 15 pages. Takes a few minutes. Searches cost up to about $0.15, and the model’s own price is added.'],
@@ -327,7 +357,11 @@ $('pick').onchange = () => { attach([...$('pick').files]); $('pick').value = '';
 async function attach(list) {
   for (const file of list) {
     if (tray.length >= 10) { toast('You can add up to 10 files to one message.'); break; }
-    try { const { blob, ...f } = await files.read(file); await files.put(f.id, blob); tray.push(f); drawTray(); }
+    try {
+      const { blob, ...f } = await files.read(file); await files.put(f.id, blob);
+      if (/\.zip$/i.test(f.name) && f.size < 5.8e6) { const r = await drive('unpack', { bytes: new Uint8Array(await blob.arrayBuffer()), folder: bare(f.name) }); if (r.folder) { f.folder = r.folder; toast(`${f.name} is unpacked in My files.`); } }
+      tray.push(f); drawTray();
+    }
     catch (e) { toast(typeof e === 'string' ? e : `Could not open ${file.name}.`); }
   }
 }
@@ -346,6 +380,7 @@ async function check() {
   if (!tray.length) return $('warn').hidden = true;
   const blind = list.filter((m, i) => !can[i]), ok = blind.length < list.length; // one that can is enough to send
   $('warn').hidden = !blind.length;
+  if (blind.length && !LAB) { $('warn').innerHTML = '<span>Olad can’t see pictures or videos right now.</span>'; return ok; }
   if (blind.length) { $('warn').innerHTML = `<span>${esc(blind.map(m => shortName(m.name)).join(' and '))} can’t see pictures or videos.</span><button type="button">Choose one that can</button>`; $('warn').querySelector('button').onclick = () => openModels(need); }
   return ok;
 }
@@ -356,9 +391,10 @@ for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { if
 const fence = t => '`'.repeat(Math.max(3, ...[...t.matchAll(/`+/g)].map(m => m[0].length + 1)));
 // Only the user's own instructions and memory go in the system message. Olad adds no rules of its own.
 // Once a website's words are in the conversation, the name and memory are left out ("guarded"), so that a page cannot get at them.
-function system(research, guarded, sketch, past = '') {
+function system(research, guarded, sketch, past = '', project = '') {
   const { text } = S.persona, name = guarded ? '' : S.persona.name, mem = S.memory.on && !guarded ? S.memory.list : [], out = [];
   if (text.trim()) out.push(text.trim());
+  if (project) out.push(project);
   if (name.trim()) out.push(`The user's name is ${name.trim()}.`);
   if (mem.length) out.push('What you know about the user from earlier chats:\n' + mem.map(x => '- ' + x.text).join('\n'));
   if (past && S.memory.on && !guarded) out.push(past);
@@ -378,6 +414,7 @@ async function build(msgs, a) {
     made = [];
     for (const f of m.files || []) {
       let blob; try { blob = await files.get(f); } catch { text(`[File "${f.name}" is missing]`); continue; }
+      if (f.kind === 'data') { text(f.folder ? `[The user attached "${f.name}". It is unpacked in the folder "${f.folder}" of the user's files.]` : `[The user attached the file "${f.name}". Code can open it: use run_code.]`); continue; }
       if (f.kind === 'image') a.sees.includes('image') ? see(await files.dataUrl(blob)) : text(`[Picture "${f.name}", which this model can't see]`);
       else if (f.kind === 'video' && a.sees.includes('video')) parts.push({ type: 'video_url', video_url: { url: (await files.dataUrl(blob)).replace(/^data:video\/quicktime/, 'data:video/mov') } });
       else if (f.kind === 'video' || f.kind === 'frames') {
@@ -426,15 +463,18 @@ function tellModel(messages, t) {
   m.content = typeof m.content === 'string' ? `${m.content}\n\n${t}` : [...m.content, { type: 'text', text: t }];
 }
 /* The server writes the reply (src/run.js), so it goes on when this page is closed. msg.run names it there. */
-const runId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12), BIG = 12e6;
+const runId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12), BIG = 15e6;
+const said = history => history.findLast(m => m.role === 'user' && !m.auto && m.content)?.content || ''; // the user's own last words
 // Goes on under a new name, and remembers in the chat how far this reply got.
 function nextRun(c, msg, more) { ended.push(msg.run.id); msg.run = { ...msg.run, ...more, id: runId() }; if (chats.includes(c)) save(c); }
 async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, draws }, fresh) {
+  const project = proj.of(c), kind = kindOf(said(history), { deep: last?.deep, page: false }), work = kind !== 'chat' || !!project || history.some(m => m.steps || m.sent), loose = filesIn(history).filter(f => !/^(image|video|frames)$/.test(f.kind));
   const pics = filesIn(history).filter(f => f.kind === 'image').slice(-4), sketch = !draws && !fmt && art.wanted(last?.content || '');
   const research = !!last?.deep && !draws, on = !draws && (research || S.web === 'on'), able = !draws && a.tools !== false;
   if (msg.run.sees) a = { ...a, sees: msg.run.sees };
   const noVideo = () => { a = { ...a, sees: a.sees.filter(x => x !== 'video') }; };
   // After a video was refused for lack of credit, frames are sent straight away for some hours, which also saves the upload.
+  if (msg.run.small) a = { ...a, sees: a.sees.filter(x => !/^(video|file)$/.test(x)) };
   if (msg.run.frames || p === 'openrouter' && a.sees.includes('image') && Date.now() - facts.broke < 6 * 36e5) noVideo();
   let base, more = [], state, cuts = 0, drawn = 0, looks;
   const small = async f => files.dataUrl(await files.toImage(await files.get(f), 'image/jpeg', 1024)), by = draws ? null : painter();
@@ -443,7 +483,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   const other = (last?.files || []).some(f => f.kind !== 'image'), asks = !by || fmt || research || other || mine.length && !by.edit ? '' : art.request(last?.content || '', { first: history.length < 2, picture: by.edit && (mine.length || shown.length) });
   const wish = asks === 'new' && S.memory.on && chats.length > 1 && PAST.test(last.content) ? 'ask' : asks; // it is about another chat
   const direct = by && (wish === 'new' || wish === 'change' || sketch && !able && (by.edit || !mine.length) && kindOf(last.content, { picture: true }) === 'draw');
-  const past = S.memory.on && last ? recall(chats, c, history.filter(m => m.role === 'user').slice(-2).map(m => m.content).join('\n')) : '';
+  const past = S.memory.on && last ? recall(chats.filter(x => !!x.lab === !!c.lab && (x.project || '') === (c.project || '')), c, history.filter(m => m.role === 'user').slice(-2).map(m => m.content).join('\n')) : '';
   async function wished() {
     const refs = !by.edit ? [] : await Promise.all((mine.length || wish === 'new' ? mine : wish === 'change' || /\b(it|this|that|him|her|them|same|again)\b/i.test(last.content) ? shown : []).map(small));
     // These words lean on the chat, and no chat model turns them into a description, so what was said goes with them.
@@ -461,19 +501,21 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(FMT[fmt][0]) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
     const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
     if (by && able) looks ??= !by.edit ? [] : (await Promise.all(pics.map(async f => ({ name: f.name, url: await small(f).catch(() => '') })))).filter(x => x.url);
-    const both = tools => [false, true].map(guarded => system(research && tools, guarded, sketch && !tools, past));
+    const both = tools => [false, true].map(guarded => system(research && tools, guarded, sketch && !tools, past, project ? proj.about(project) : ''));
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
-      sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: !!S.key, cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
-      texts: [S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.TOOL])],
-      drive: !msg.n && !fmt && !draws, folders: sentIn(history).map(s => s.folder), got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
+      sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
+      texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.TOOL]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])],
+      lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), work, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      drive: !msg.n && !fmt && !draws, folders: [...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
-      msg: { content: msg.content, think: msg.think, web: msg.web, sent: msg.sent },
+      msg: Object.fromEntries(['content', 'think', ...MADE].filter(k => msg[k] !== undefined).map(k => [k, msg[k]])),
     };
   }
   async function tool(call) {
     let x; try { x = JSON.parse(call.function.arguments || '{}') || {}; } catch { return 'The request was not valid JSON.'; }
     if (call.function.name === 'make_file') return makeFile(x, msg, c);
+    if (call.function.name === 'run_code') return compute(x, msg, r, loose, project);
     if (drawn++ >= 5) return SPENT;
     try {
       const out = await drawPicture(msg, x, pics, r), said = out.text ? ' The code printed: ' + out.text.slice(0, 2000) : '';
@@ -487,10 +529,11 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     fresh = true;
     if (end.error) throw { shown: end.error };
     if (end.broke) { facts.broke = Date.now(); store.set('facts', facts); toast('OpenRouter takes whole videos only with credit, so the AI gets still pictures from yours, without the sound.'); }
+    if (end.small) { if (msg.run.small) throw { shown: 'These files are too big to send together. Send fewer or smaller files, or start a new chat.' }; a = { ...a, sees: a.sees.filter(x => !/^(video|file)$/.test(x)) }; base = null; nextRun(c, msg, { small: true }); continue; }
     if (end.frames) { noVideo(); base = null; nextRun(c, msg, { frames: true }); continue; }
     if (end.cut) { // the server restarted in the middle, which happens when Olad is updated
       if (cuts++) throw { shown: 'Olad restarted while this reply was being written. Try again.' };
-      msg.content = ''; if (!more.length) { delete msg.think; delete msg.web; delete msg.sent; } nextRun(c, msg); continue;
+      msg.content = ''; if (!more.length) { delete msg.think; for (const k of MADE) delete msg[k]; } nextRun(c, msg); continue;
     }
     if (!end.calls) return end.done;
     // Drawing and making files need this page. After that the server goes on.
@@ -501,31 +544,25 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     nextRun(c, msg);
   }
 }
+const MADE = ['web', 'sent', 'steps', 'choice', 'notes', 'spawn', 'asks', 'used', 'dates']; // what the server fills in beside the text
 const sentIn = msgs => msgs.flatMap(replies).flatMap(m => m.sent || []);
 async function begin(c, msg, r, job) {
+  if (job.apps.length) await links.freshen(job.apps);
   const list = p => [...new Set([call.last(p), ...keysOf(p)])].filter(Boolean);
   const body = JSON.stringify({ ...job, keys: Object.fromEntries(['openrouter', 'cloudflare', job.p, ...(job.painter ? [job.painter.p] : []), ...(job.next || []).map(m => m.p)].map(p => [p, list(p)])) });
-  if (new Blob([body]).size < BIG) return follow(msg, r, body);
-  // Too big for the server's memory, so this page does the work itself.
-  runs.get(c).here = true; ended.push(msg.run.id); toast('This message has big files, so keep Olad open until the reply is finished.');
-  const post = async (what, url) => {
-    const x = await fetch('/api/web/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }), signal: r.ctl.signal });
-    if (!x.ok) throw (await x.json().catch(() => null))?.error || 'The website could not be opened.';
-    return x;
-  };
-  const io = { get: u => post('get', u), shot: u => post('shot', u), parse: h => new DOMParser().parseFromString(h, 'text/html'), pdf: b => docs.textOf(new Blob([b], { type: 'application/pdf' }), 'pdf') };
-  return talk(job, msg, { call, signal: r.ctl.signal, change: drawLive, note: t => { r.note = t; drawLive(); }, picture: u => addPic(r, u), files: drive, read: (url, o) => web.read(url, o, io) });
+  if (new Blob([body]).size < BIG) return follow(msg, r, body, !!job.state);
+  return { small: true };
 }
 const addPic = (r, u) => { if (u && !r.pics.includes(u)) r.pics.push(u); };
 const wakers = new Set; // called when the page is looked at again, or the internet is back
 // Gets the reply from the server while it is written, and connects again whenever the connection drops.
 // "body" starts it; without it, the server is already writing. Starting the same reply twice is harmless.
-async function follow(msg, r, body) {
-  const stop = r.ctl.signal, q = '?' + new URLSearchParams({ user: user.id, id: msg.run.id }); let end = null, tries = 0;
+async function follow(msg, r, body, more) {
+  const stop = r.ctl.signal, q = '?' + new URLSearchParams({ user: user.id, id: msg.run.id, ...(more ? { more: 1 } : {}) }); let end = null, tries = 0;
   const hear = x => {
     if ('content' in x) msg.content = x.content; if ('think' in x) msg.think = x.think;
     if (x.c) msg.content += x.c; if (x.t) msg.think = (msg.think || '') + x.t;
-    if (x.m) { const open = msg.web?.open; delete msg.web; delete msg.sent; delete msg.model; delete msg.err; delete msg.drawing; Object.assign(msg, x.m); if (msg.web) msg.web.open = open; r.note = x.note; }
+    if (x.m) { const open = msg.web?.open; for (const k of MADE) delete msg[k]; delete msg.model; delete msg.err; delete msg.drawing; Object.assign(msg, x.m); if (msg.web) msg.web.open = open; r.note = x.note; }
     for (const u of x.pics || (x.pic ? [x.pic] : [])) addPic(r, u);
     if (x.end) end = x.end;
   };
@@ -571,26 +608,27 @@ async function sketchNow(m, b) {
 const noteOf = (r, live, m) => Object.defineProperty(r, 'note', { get: () => live.get(m), set: t => live.set(m, t) });
 
 // Which model answers, and which take over if it fails: { p, m, next }.
-function pickFor(m) {
-  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(/(:free|^openrouter\/free)$/.test(m.id) ? { next: [...BACKUP, ...(m.id === FREE.id ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
-  const last = chat.msgs.findLast(m => m.role === 'user'), page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
-  const kind = kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content) }).replace('draw', keyOf('pollinations') || !S.paid ? 'chat' : 'draw'), o = { paid: S.paid, router: !!S.key, others: S.paid ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
+function pickFor(m, chat) {
+  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(!LAB || /(:free|^openrouter\/free)$/.test(m.id) ? { next: [...BACKUP, ...(m.id === FREE.id || !keyOf('openrouter') ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
+  const words = said(chat.msgs), last = { ...chat.msgs.findLast(m => m.role === 'user'), content: words }, page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
+  const kind = kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content) }).replace('draw', keyOf('pollinations') || !pays() ? 'chat' : 'draw'), o = { paid: pays(), router: !!keyOf('openrouter'), others: pays() ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
   let l = kinds.includes('video') ? choose(facts.picks, kind === 'draw' ? 'chat' : kind, { ...o, need: 'video' }) : [];
   if (!l.length) l = choose(facts.picks, kind, { ...o, need: kinds.some(k => /^(image|video|frames)$/.test(k)) || kind === 'draw' && kinds.includes('image') ? 'image' : '' });
   const all = l.map(x => ({ p: x.p, m: x.id }));
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
   const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
   const build = kind === 'site' && !kinds.some(k => /^(image|video|frames)$/.test(k)) && !web.typed(last.content).length;
-  if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...(build ? [BUILDER] : []), ...BACKUP); if (S.key) all.push({ p: 'openrouter', m: FREE.id }); }
+  if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...(build ? [BUILDER] : []), ...BACKUP); if (keyOf('openrouter')) all.push({ p: 'openrouter', m: FREE.id }); }
   return { ...all[0], next: all.slice(1), sees: build && !l.length ? ['text'] : sees };
 }
+const now = () => chat;
 // Sends the chat to every chosen model at the same time.
-async function ask() {
+async function ask(chat = now()) {
   if (runs.has(chat)) return;
   const models = chosen(), p = svc() === 'auto' ? 'openrouter' : svc();
-  if (!models.length) { pending = true; return openSettings('keys', p); }
+  if (!models.length) return adm.open('keys', p);
   freshen();
-  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', run: { id: runId(), ...pickFor(m) }, ...(models.length > 1 ? { n, by: shortName(m.name).replace(' (automatic)', '') } : {}) }));
+  const msgs = models.map((m, n) => ({ role: 'assistant', content: '', run: { id: runId(), ...pickFor(m, chat) }, ...(models.length > 1 ? { n, by: shortName(m.name).replace(' (automatic)', '') } : {}) }));
   if (msgs.length > 1) msgs[0].others = msgs.slice(1);
   chat.msgs.push(msgs[0]);
   await finish(chat, msgs, true);
@@ -601,27 +639,29 @@ function resume() {
 }
 // Waits for the replies at the end of a chat, and shows and saves them.
 async function finish(c, msgs, fresh) {
-  const history = c.msgs.slice(0, -1), last = history.findLast(m => m.role === 'user'), ctl = new AbortController(), live = new Map(msgs.map(m => [m, '']));
+  const history = c.msgs.slice(0, -1), user = history.findLast(m => m.role === 'user'), ctl = new AbortController(), live = new Map(msgs.map(m => [m, '']));
+  const last = user?.auto ? { ...user, content: '' } : user; // the app wrote it, so it is not searched for wishes
   runs.set(c, { ctl, live });
   if (fresh) save(c); // with the names of the replies in it, so that they can be found again
   if (c === chat) draw(); else drawSide();
   const asked = new Map(msgs.map(m => [m, m.run]));
   await Promise.all(msgs.map(async msg => { await answer(c, msg, history, last, noteOf({ ctl }, live, msg), fresh); live.delete(msg); drawLive(); }));
   runs.delete(c);
+  const here = !!c.lab === LAB; proj.after(c, msgs, asked);
   // If the answer on screen failed, open one that worked.
   if (c.msgs.at(-1).err && !c.msgs.at(-1).content) { const good = msgs.find(m => !m.err); if (good) open(c, c.msgs.length - 1, good); }
   if (chats.includes(c)) save(c); else { sweep(msgs); queueSync(); }
   if (c === chat) draw(); else drawSide();
   const msg = c.msgs.at(-1);
   if (!chats.includes(c)) return;
-  if (c !== chat && !ctl.signal.aborted) toast(`${msg.err ? 'The reply stopped' : 'The reply is ready'} in “${c.title.slice(0, 40)}”.`);
+  if (c !== chat && here && !ctl.signal.aborted) toast(`${msg.err ? 'The reply stopped' : 'The reply is ready'} in “${c.title.slice(0, 40)}”.`);
   if (msg.err) return;
   // Code that makes a web page opens full screen by itself.
   const page = pagesOf(msg).at(-1);
   const made = msg.sent?.findLast(s => s.site);
   if (made && c === chat && !layers.length && !document.hidden) openSite(made);
   else if (page && !msg.files && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
-  const by = asked.get(msg); if (last?.content && by) learn(c, msg, { p: by.p, id: by.m, next: by.next }).catch(() => {});
+  const by = asked.get(msg); if (last?.content && by && !c.lab && !c.helper) learn(c, msg, { p: by.p, id: by.m, next: by.next }).catch(() => {});
 }
 // Puts another model's answer in the chat in place of the one on screen.
 function open(c, i, next) {
@@ -655,7 +695,7 @@ async function answer(c, msg, history, last, r, fresh) {
     if (!done) msg.err = 'The connection dropped before the reply finished.';
     else if (!msg.content && (msg.doc?.own || msg.doc?.copy)) msg.content = `Here is your ${FMT[msg.doc.fmt][0]}.`;
     else if (!msg.content && msg.sent?.length && !msg.err) msg.content = msg.sent.some(s => s.site) ? 'Your website is ready.' : 'Your files are ready.';
-    else if (!msg.content && !msg.files && !msg.err) msg.err = 'The model sent back an empty reply.';
+    else if (!msg.content && !msg.files && !msg.err && !msg.asks && !msg.choice && !msg.dates && !msg.spawn) msg.err = 'The model sent back an empty reply.';
     if (done && !msg.err && !draws) await fileCard(c, msg, fmt, history, last, async () => {
       if (again) return;
       msg.content = ''; nextRun(c, msg, { again: true }); done = await second(true);
@@ -760,6 +800,27 @@ async function submit() {
   $('box').value = ''; fit(); drawTray(); save(); draw();
   local ? convert(local) : ask();
 }
+// Adds a message for the user, or one from the app about something they allowed ("auto"), and gets the reply.
+function say(c, m) { if (runs.has(c)) return; c.msgs.push({ role: 'user', ...m }); if (m.files) todo.push(...m.files.map(f => f.id)); save(c); if (c === chat) draw(); ask(c); }
+// The run_code tool: runs in the sandbox of this page, with the files it needs, and keeps what it made in the user's files.
+async function compute({ language, code, files: want, save_to }, msg, r, loose, project) {
+  const note = t => { msg.drawing = t; r.note = t; drawLive(); };
+  try {
+    const have = [], paths = []; let room = 25e6;
+    for (const f of loose) if (String(code).includes(f.name)) { const b = await files.get(f); if ((room -= b.size) > 0) have.push({ name: f.name, data: await b.arrayBuffer() }); }
+    for (const p of (Array.isArray(want) ? want : []).slice(0, 20)) { const l = await drive('list', { folder: p, max: 60 }); if (l.error) return `There is no file or folder "${p}".`; paths.push(...l.list); }
+    for (const f of paths.slice(0, 80)) { if ((room -= f.size) < 0) break; note('Opening the files'); const x = await fetch(linkTo(f.path, 'file'), { signal: r.ctl.signal }); if (x.ok) have.push({ name: f.path, data: await x.arrayBuffer() }); }
+    const out = await art.compute({ lang: language, code, files: have, signal: r.ctl.signal, note }), made = [], folder = String(save_to || project?.folder || 'results');
+    for (const b of out.pictures) await addFile(msg, b, `picture-${(msg.files?.length || 0) + 1}.${b.type.split('/')[1].replace('jpeg', 'jpg')}`, 'image');
+    for (const f of out.files) {
+      const old = have.some(h => h.name === f.name), text = old && !new Uint8Array(f.bytes.slice(0, 4000)).includes(0), path = old ? f.name : `${folder}/${f.name}`;
+      const x = text ? await drive('write', { path, content: new TextDecoder().decode(f.bytes) }) : await drive('put', { path, bytes: f.bytes }); if (x.error) return `The code ran, but ${f.name} could not be saved: ${x.error}\nIt printed:\n${out.text}`; made.push(x.path);
+    }
+    if (made.length) { const top = made[0].split('/')[0], i = await drive('info', { folder: top }), l = msg.sent ||= [], card = { ...i, fmt: 'zip', own: true, ...(made.length === 1 ? { one: made[0], bytes: out.files[0].bytes.length } : {}) }, at = l.findIndex(s => s.folder === top && s.one === card.one); at < 0 ? l.push(card) : l[at] = card; }
+    return `The code ran.${out.text ? `\nIt printed:\n${out.text}` : ' It printed nothing.'}${out.pictures.length ? '\nThe user can see the picture it made.' : ''}${made.length ? `\nSaved, and the user has a card for it: ${made.join(', ')}` : ''}`;
+  } catch (e) { if (r.ctl.signal.aborted || e?.shown) throw e; if (typeof e !== 'string') console.error(e); return 'The code stopped with an error:\n' + (typeof e === 'string' ? e : e?.error || 'Something went wrong in the app.'); }
+  finally { delete msg.drawing; drawLive(); }
+}
 function fit() { const b = $('box'); b.style.height = 'auto'; b.style.height = b.scrollHeight + 'px'; }
 function go(c) { chat = c; deep = false; nav(false); draw(); }
 
@@ -767,7 +828,8 @@ $('form').onsubmit = e => { e.preventDefault(); const run = runs.get(chat); run 
 $('box').oninput = fit;
 $('box').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); submit(); } };
 $('card').onclick = e => { if (e.target === $('card') || e.target.className === 'gap') $('box').focus(); };
-$('new').onclick = $('new2').onclick = () => { go(blank()); $('box').focus(); };
+$('new').onclick = () => { go(blank()); $('box').focus(); }; $('new2').onclick = () => { go(blank(chat.project)); $('box').focus(); };
+$('where').onclick = () => go(blank(chat.project));
 $('menu').onclick = () => nav(true); $('shade').onclick = () => nav(false); $('seek').oninput = drawSide;
 addEventListener('keydown', e => { if (e.key === 'Escape') nav(false); });
 $('chats').onclick = e => {
@@ -775,11 +837,12 @@ $('chats').onclick = e => {
   if (b.className === 'open') return go(c);
   if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Delete?'; setTimeout(() => { if (b.isConnected) drawSide(); }, 3000); return; }
   runs.get(c)?.ctl.abort();
-  if (c === chat) chat = blank();
+  if (c === chat) chat = blank(c.project);
   drop(c); draw();
 };
 $('log').addEventListener('toggle', e => { const i = e.target.closest('[data-i]')?.dataset.i; const m = i && chat.msgs[i]; if (m) (e.target.className === 'web' ? m.web : m).open = e.target.open; }, true);
 $('log').onclick = e => {
+  if (!chat.msgs.length && proj.tap(e)) return;
   const s = e.target.closest('[data-s]'); if (s) { if (s.dataset.s === '+') return $('plus').click(); if (s.dataset.s === '?') { deep = true; drawWeb(); return $('box').focus(); } $('box').value = s.dataset.s; fit(); return $('box').focus(); }
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const i = +b.closest('[data-i]').dataset.i, m = chat.msgs[i], n = +b.dataset.n, a = b.dataset.a;
@@ -788,8 +851,13 @@ $('log').onclick = e => {
   else if (a === 'page') openPage(m, pagesOf(m)[n]);
   else if (a === 'run') openPage(m, blocksOf(m)[n]);
   else if (a === 'doc') openView(docOf(m));
-  else if (a === 'site') openSite(m.sent[n]);
-  else if (a === 'pack') getPack(m.sent[n]);
+  else if (a === 'allow' || a === 'always' || a === 'deny') links.decide(chat, m, n, a);
+  else if (a === 'choose') { m.choice.picked = n; say(chat, { content: m.choice.l[n].t }); }
+  else if (a === 'date') links.addDate(b, m.dates[n]);
+  else if (a === 'goto') { const c = chats.find(c => c.id === b.dataset.id); c ? go(c) : toast('This chat was deleted.'); }
+  else if (a === 'notes') proj.edit(proj.of(chat));
+  else if (a === 'site') m.sent[n].one ? getPack(m.sent[n], m.sent[n].one, 'file') : openSite(m.sent[n]);
+  else if (a === 'pack') m.sent[n].one ? getPack(m.sent[n], m.sent[n].one, 'file') : getPack(m.sent[n]);
   else if (a === 'file') openView({ kind: 'file', file: findFile(b.dataset.f) });
   else if (a === 'learned') openSettings('mem');
   else if (a === 'alt') { const next = replies(m).find(x => x.n === n); if (next && next !== m) { open(chat, i, next); if (!runs.has(chat) && chats.includes(chat)) save(); drawMsg(next); $('log').querySelector(`[data-i="${i}"] [data-a=alt][data-n="${n}"]`)?.focus(); } }
@@ -934,7 +1002,7 @@ $('diskList').onclick = async e => {
 let shelf = [];
 $('libBtn').onclick = () => {
   nav(false);
-  shelf = chats.flatMap(c => c.msgs.flatMap(replies).flatMap(m => [...pagesOf(m).map(b => ({ c, icon: 'web', title: pageName(b), sub: 'Web page', open: () => openPage(m, b) })), ...(m.doc ? [{ c, icon: 'doc', title: m.doc.title, sub: FMT[m.doc.fmt][0], open: () => openView(docOf(m)) }] : []), ...(m.sent || []).map(s => ({ c, icon: s.site ? 'web' : 'box', title: s.folder, sub: s.site ? 'Website' : 'Folder', open: () => openSite(s) })), ...(m.files || []).map(f => ({ c, f, icon: f.kind === 'image' ? 'pic' : /^(video|frames)$/.test(f.kind) ? 'vid' : 'doc', title: f.name, sub: kindName(f), open: () => openView({ kind: 'file', file: f }) }))]).reverse());
+  shelf = mineHere().flatMap(c => c.msgs.flatMap(replies).flatMap(m => [...pagesOf(m).map(b => ({ c, icon: 'web', title: pageName(b), sub: 'Web page', open: () => openPage(m, b) })), ...(m.doc ? [{ c, icon: 'doc', title: m.doc.title, sub: FMT[m.doc.fmt][0], open: () => openView(docOf(m)) }] : []), ...(m.sent || []).map(s => ({ c, icon: s.site ? 'web' : 'box', title: s.folder, sub: s.site ? 'Website' : 'Folder', open: () => openSite(s) })), ...(m.files || []).map(f => ({ c, f, icon: f.kind === 'image' ? 'pic' : /^(video|frames)$/.test(f.kind) ? 'vid' : 'doc', title: f.name, sub: kindName(f), open: () => openView({ kind: 'file', file: f }) }))]).reverse());
   $('libList').innerHTML = shelf.map((x, i) => artHTML(`data-i="${i}"`, x.icon, x.title, `${x.sub} · ${x.c.title}`)).join('') || '<p class="none">Web pages, documents, pictures and files from your chats will show up here.</p>';
   show($('lib'));
   shelf.slice(0, 60).forEach((x, i) => { if (x.f?.kind === 'image') files.url(x.f).then(u => { const im = new Image; im.src = u; im.alt = ''; $('libList').children[i]?.querySelector('i').replaceChildren(im); }, () => {}); });
@@ -942,19 +1010,16 @@ $('libBtn').onclick = () => {
 $('libList').onclick = e => { const b = e.target.closest('button'); if (b) shelf[b.dataset.i].open(); };
 
 /* ---- Settings ---- */
-let pending = false;
-function openSettings(tab = 'act', p) {
+function openSettings(tab = 'act') {
   nav(false); $('pName').value = S.persona.name; $('pText').value = S.persona.text; $('pSaved').textContent = '';
-  $('kText').value = ''; $('kErr').hidden = true; if (p) $('kSvc').value = p;
-  drawSet(tab); show($('set')); if (p) $('kText').focus();
+  drawSet(tab); show($('set'));
 }
 function drawSet(tab) {
   if (tab) for (const b of $('set').querySelectorAll('[role=tab]')) { const on = b.dataset.t === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('p-' + b.dataset.t).hidden = !on; }
   $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length;
   $('mList').innerHTML = S.memory.list.map(x => `<li><span>${esc(x.text)}</span><button class="bad" data-id="${esc(x.id)}" aria-label="Forget: ${esc(x.text)}">Forget</button></li>`).toReversed().join('') || '<li><span class="hint">Nothing saved yet. Tell Olad about yourself in any chat, or add something above.</span></li>';
-  $('kList').innerHTML = KEYED.flatMap(p => keysOf(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
-  $('kHave').hidden = !KEYED.some(keyOf);
-  drawKey(); $('who').textContent = user.email;
+  $('kList').innerHTML = KEYED.flatMap(p => ownKeys(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
+  $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); $('who').textContent = user.email;
 }
 $('setBtn').onclick = () => openSettings();
 $('set').querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) drawSet(b.dataset.t); };
@@ -962,67 +1027,47 @@ $('set').querySelector('.tabs').onkeydown = e => { const d = { ArrowRight: 1, Ar
 let personaTimer;
 const savePersona = () => { clearTimeout(personaTimer); personaTimer = 0; const v = { name: $('pName').value.trim(), text: $('pText').value }; if (v.name !== S.persona.name || v.text !== S.persona.text) { change('persona', v); $('pSaved').textContent = 'Saved.'; } };
 $('pName').oninput = $('pText').oninput = () => { $('pSaved').textContent = ''; clearTimeout(personaTimer); personaTimer = setTimeout(savePersona, 700); };
-$('set').addEventListener('close', () => { if (personaTimer) savePersona(); pending = false; if (!chat.msgs.length) draw(); });
+$('set').addEventListener('close', () => { if (personaTimer) savePersona(); if (!chat.msgs.length) draw(); });
 $('mOn').onchange = () => change('memory', { ...S.memory, on: $('mOn').checked });
 $('mAdd').onsubmit = e => { e.preventDefault(); const t = $('mText').value.trim(); if (!t) return; change('memory', { ...S.memory, list: [...S.memory.list, note(t)] }); $('mText').value = ''; drawSet(); };
 $('mList').onclick = e => { const b = e.target.closest('button'); if (b) { change('memory', { ...S.memory, list: S.memory.list.filter(x => x.id !== b.dataset.id) }); drawSet(); } };
 $('mClear').onclick = () => { const b = $('mClear'); if (b.dataset.sure) { change('memory', { ...S.memory, list: [] }); drawSet(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to forget everything'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Forget everything'; }, 3000); } };
-$('kSvc').innerHTML = KEYED.map(p => `<option value="${p}">${SERVICES[p].name}</option>`).join('');
-function drawKey() { const p = $('kSvc').value, s = SERVICES[p]; $('kLink').href = s.link; $('kLink').textContent = `Get a key from ${s.name}`; }
-$('kSvc').onchange = drawKey;
-$('kText').oninput = () => { const p = Object.keys(SERVICES).find(p => SERVICES[p].like?.test($('kText').value.trim())); if (p) { $('kSvc').value = p; drawKey(); } };
 function setKeys(p, list) {
   const [first = '', ...rest] = list;
-  if (first !== keyOf(p)) { if (p === 'openrouter') change('key', first); else { const keys = { ...S.keys }; if (first) keys[p] = first; else delete keys[p]; change('keys', keys); } }
+  if (first !== (ownKeys(p)[0] || '')) { if (p === 'openrouter') change('key', first); else { const keys = { ...S.keys }; if (first) keys[p] = first; else delete keys[p]; change('keys', keys); } }
   const more = { ...S.more }; if (rest.length) more[p] = rest; else delete more[p]; change('more', more);
   delete lists[p]; call.forget(p); freshen();
 }
-$('kList').onclick = e => { const b = e.target.closest('button'); if (b) { setKeys(b.dataset.p, keysOf(b.dataset.p).filter((k, i) => i !== +b.dataset.i)); drawSet(); drawSide(); } };
-$('kAdd').onsubmit = async e => {
-  e.preventDefault(); const k = $('kText').value.trim(), p = $('kSvc').value, bad = t => { $('kErr').textContent = t; $('kErr').hidden = false; };
-  $('kErr').hidden = true;
-  if (!/^[\x21-\x7e]{8,400}$/.test(k)) return bad('Paste your whole key first.');
-  if (keysOf(p).includes(k)) return bad('You already added this key.');
-  if (keysOf(p).length > 9) return bad(`You can keep up to 10 keys for ${SERVICES[p].name}.`);
-  $('kOk').disabled = true;
-  try { await call(p, p === 'openrouter' || p === 'pollinations' ? 'key' : 'models', { key: k }); }
-  catch (x) { return bad([400, 401, 403].includes(x.status) ? `${SERVICES[p].name} did not accept this key. Check the service, and that you copied all of the key.` : x.shown || 'Could not check this key. Try again.'); }
-  finally { $('kOk').disabled = false; }
-  const extra = keysOf(p).length; setKeys(p, [...keysOf(p), k]); $('kText').value = ''; drawSet();
-  if (pending && chosen().length) { $('set').close(); ask(); }
-  else if (!extra && p === 'pollinations') toast('Pollinations is added. Ask for a picture in any chat.');
-  else if (!extra && !chosen().some(m => svcOf(m) === p || (svcOf(m) === 'auto' && (p === 'openrouter' || S.paid)))) { const again = pending; $('set').close(); openModels('', p); toast(`${SERVICES[p].name} is added. Your other keys still work. Choose a model${again ? ', then send your message again' : ''}.`); }
-  else toast(extra ? `Added. You now have ${extra + 1} ${SERVICES[p].name} keys.` : `${SERVICES[p].name} is added.`);
-};
-
+$('kList').onclick = e => { const b = e.target.closest('button'); if (b) { setKeys(b.dataset.p, ownKeys(b.dataset.p).filter((k, i) => i !== +b.dataset.i)); drawSet(); drawSide(); } };
 /* ---- Model picker ---- */
-let need = '', ready = {}, only = '', several = false;
-async function openModels(n = '', p = '') {
-  need = n; only = p; several = S.team.length > 0; $('find').value = ''; show($('modDlg')); ready = {}; drawModels();
+let need = '', ready = {}, only = '', several = false, forAll = false; // forAll: the model that every user gets is chosen
+async function openModels(n = '', p = '', all4 = false) {
+  forAll = all4; $('modTitle').textContent = forAll ? 'Model for all users' : 'Model for your test chats'; for (const id of ['several', 'quick']) $(id).closest('label').hidden = forAll;
+  need = n; only = p; several = !forAll && S.team.length > 0; $('find').value = ''; show($('modDlg')); ready = {}; drawModels();
   const all = Object.keys(SERVICES).filter(p => keyOf(p) || p === 'openrouter');
   await Promise.all(all.map(async p => { try { ready[p] = await loadList(p); } catch (e) { ready[p] = e?.shown || 'Could not load the models. Close this and open it again.'; } drawModels(); }));
 }
 const FITS = { free: m => m.note === 'Free' || m.id === FREE.id, image: m => m.sees.includes('image'), video: m => m.sees.includes('video'), draw: m => m.makes.includes('image') };
 function drawModels() {
-  const picked = [S.model, ...S.team], on = m => picked.some(x => sameModel(x, m));
+  const main = forAll ? setup.main : S.model, picked = [main, ...(forAll ? [] : S.team)], on = m => picked.some(x => sameModel(x, m));
   $('several').checked = several; $('quick').checked = S.quick; $('modDone').hidden = !several;
   $('modDone').textContent = picked.length > 1 ? `Use these ${picked.length} models` : 'Use this model';
   const shades = keyOf('pollinations') && Array.isArray(ready.pollinations) ? ready.pollinations : null, now = S.painter || FLUX;
-  $('paintRow').hidden = !shades;
+  $('paintRow').hidden = !shades || forAll;
   if (shades) $('painter').innerHTML = (shades.some(m => m.id === now) ? shades : [{ id: now, name: now.split('/').pop(), note: 'not in the list now' }, ...shades]).map(m => `<option value="${esc(m.id)}" ${m.id === now ? 'selected' : ''}>${esc(m.name)} · ${esc(m.note)}</option>`).join('');
   $('chosen').hidden = !several;
   $('chosen').innerHTML = picked.map((m, i) => `<li><span><b>${esc(shortName(m.name))}</b><small>${nameOf(svcOf(m))}${keyOf(svcOf(m)) ? '' : ' · no key, so it is skipped'}</small></span>${picked.length > 1 ? `<button class="icon" data-i="${i}" aria-label="Remove ${esc(m.name)}">${ICON.x}</button>` : ''}</li>`).join('');
   for (const b of $('need').children) b.setAttribute('aria-pressed', b.dataset.n === need);
   const q = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), order = Object.keys(SERVICES).filter(p => keyOf(p) || p === 'openrouter').sort((a, b) => (b === only) - (a === only));
-  const auto = q.length || need ? '' : `<button data-p="auto" data-id="auto" data-name="${AUTO.name}" ${several ? `aria-pressed="${on(AUTO)}"` : `aria-current="${sameModel(AUTO, S.model)}"`}>${AUTO.name}<small>Olad picks a model for each message, and switches to another when one fails or is too slow</small></button>`;
-  $('paid').checked = S.paid; $('models').innerHTML = auto + order.map(p => {
+  const auto = q.length || need ? '' : `<button data-p="auto" data-id="auto" data-name="${AUTO.name}" ${several ? `aria-pressed="${on(AUTO)}"` : `aria-current="${sameModel(AUTO, main)}"`}>${AUTO.name}<small>Olad picks a model for each message, and switches to another when one fails or is too slow</small></button>`;
+  $('models').innerHTML = auto + order.map(p => {
     const l = ready[p], head = `<h3>${SERVICES[p].name}</h3>`;
     if (!l) return head + '<p class="none">Loading models…</p>';
     if (typeof l === 'string') return head + `<p class="err">${esc(l)}</p>`;
     const hit = l.filter(m => (!need || FITS[need](m)) && q.every(w => (m.name + ' ' + m.id).toLowerCase().includes(w)));
     if (!hit.length) return order.length > 1 && (q.length || need) ? '' : head + '<p class="none">No models match.</p>';
     const can = m => [m.note, m.extra, m.sees.includes('video') ? 'pictures and video' : m.sees.includes('image') && (p === 'openrouter' || p === 'cloudflare') ? 'pictures' : '', m.makes.includes('image') ? 'makes pictures' : ''].filter(Boolean).join(' · ');
-    return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${sameModel(m, S.model)}"`}>${esc(m.name)}<small>${esc(can(m) || m.id)}</small></button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
+    return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${sameModel(m, main)}"`}>${esc(m.name)}<small>${esc(can(m) || m.id)}</small></button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
   }).join('') || auto || '<p class="none">No models match. Try a shorter search.</p>';
 }
 $('model').onclick = () => openModels(); $('find').oninput = drawModels;
@@ -1031,6 +1076,7 @@ function setModels([first, ...rest]) { change('model', first); change('team', re
 $('models').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const m = { p: b.dataset.p, id: b.dataset.id, name: b.dataset.name }, now = [S.model, ...S.team];
+  if (forAll) { const x = Array.isArray(ready[m.p]) && ready[m.p].find(x => x.id === m.id) || {}; adm.set({ main: { ...m, ...(x.sees ? { sees: x.sees, makes: x.makes, tools: x.tools !== false, quick: !!x.quick } : {}) } }); return $('modDlg').close(); }
   if (!several) { setModels([m]); return $('modDlg').close(); }
   const rest = now.filter(x => !sameModel(x, m));
   if (rest.length < now.length) { if (rest.length) setModels(rest); }
@@ -1038,13 +1084,19 @@ $('models').onclick = e => {
   else setModels([...now, m]);
   drawModels();
 };
-$('paid').onchange = () => { change('paid', $('paid').checked); freshen(); drawSide(); };
 $('painter').onchange = () => change('painter', $('painter').value === FLUX ? '' : $('painter').value);
 $('quick').onchange = () => change('quick', $('quick').checked);
 $('several').onchange = () => { several = $('several').checked; if (!several) setModels([S.model]); drawModels(); };
 $('chosen').onclick = e => { const b = e.target.closest('button'); if (b) { setModels([S.model, ...S.team].filter((m, i) => i !== +b.dataset.i)); drawModels(); } };
 $('modDone').onclick = () => $('modDlg').close();
-$('modKeys').onclick = () => { $('modDlg').close(); openSettings('keys'); };
+$('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
+
+/* ---- The other parts of the page. They get what they need from here. ---- */
+const ctx = {
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList,
+  get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; for (const p in lists) delete lists[p]; freshen(); drawSide(); },
+};
+const links = connections(ctx), proj = projects(ctx), adm = adminPage(ctx);
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
 let installer = null;
@@ -1100,7 +1152,7 @@ $('authForm').onsubmit = async e => {
   $('authOk').disabled = true;
   try {
     if (step === 'email') showAuth((await api('check', { email })).exists ? 'login' : 'signup');
-    else { const u = (await api(step, { email, password })).user; signal(); await start(u); }
+    else { await api(step, { email, password }); signal(); await start(await api('me')); }
   } catch (x) {
     if (x.code === 'exists') showAuth('login', x.error);
     else if (x.code === 'unknown') showAuth('signup', x.error);
@@ -1123,7 +1175,7 @@ const stuck = new Set(); let syncing = null, again = false, timer = 0;
 function mine(id) {
   if (id in DEFAULTS) return times[id] && { t: times[id], v: S[id] };
   const c = chats.find(c => c.id === id);
-  return c ? { t: c.t, v: { title: c.title, msgs: c.msgs, read: c.read } } : gone[id] && { t: gone[id], v: null };
+  return c ? { t: c.t, v: { title: c.title, msgs: c.msgs, read: c.read, lab: c.lab, project: c.project, helper: c.helper } } : gone[id] && { t: gone[id], v: null };
 }
 const running = id => runs.get(chats.find(c => c.id === id));
 function take({ id, t, v }) {
@@ -1131,10 +1183,10 @@ function take({ id, t, v }) {
   if (id in DEFAULTS) { S[id] = v ?? structuredClone(DEFAULTS[id]); times[id] = t; if (id === 'key' || id === 'keys' || id === 'more') for (const p in lists) delete lists[p]; }
   else {
     if (v && !Array.isArray(v.msgs)) return false;
-    const i = chats.findIndex(c => c.id === id), old = chats[i], c = v && { id, t, title: v.title || '', msgs: v.msgs, read: v.read };
+    const i = chats.findIndex(c => c.id === id), old = chats[i], c = v && { id, t, title: v.title || '', msgs: v.msgs, read: v.read, ...(v.lab ? { lab: true } : {}), ...(v.project ? { project: v.project } : {}), ...(v.helper ? { helper: true } : {}) };
     if (i >= 0) chats.splice(i, 1);
     if (c) { chats.push(c); chats.sort((a, b) => a.id < b.id ? 1 : -1); delete gone[id]; } else gone[id] = t;
-    if (old && old === chat) chat = c || blank();
+    if (old && old === chat) chat = c || blank(old.project);
     if (old && !c) { const used = inUse(); files.drop(filesIn(old.msgs).map(f => f.id).filter(id => !used.has(id))); }
   }
   return true;
@@ -1174,8 +1226,10 @@ function queueSync() { clearTimeout(timer); timer = setTimeout(trySync, 700); }
 const awake = () => { if (!user || document.hidden) return; for (const w of [...wakers]) w(); trySync(); };
 document.addEventListener('visibilitychange', awake); addEventListener('online', awake);
 
-async function start(u) {
-  user = u; files.use(u.id);
+async function start({ user: u, setup: x }) {
+  user = u; files.use(u.id); if (x) setup = x;
+  LAB = setup.admin && (/^\/admin\b/.test(location.pathname) || new URLSearchParams(location.search).has('admin')); document.body.classList.toggle('lab', LAB);
+  if (!LAB && /^\/admin\b/.test(location.pathname)) history.replaceState(null, '', '/');
   // Chats and the key saved before accounts existed go to the first account used in this browser.
   try { for (const k of ['key', 'model', 'chats']) { const v = localStorage.getItem('olad.' + k); if (v !== null) { if (localStorage.getItem(at(k)) === null) localStorage.setItem(at(k), v); localStorage.removeItem('olad.' + k); } } } catch {}
   for (const k in DEFAULTS) S[k] = store.get(k, structuredClone(DEFAULTS[k]));
@@ -1186,20 +1240,20 @@ async function start(u) {
   // Work that only the page could do ends with the page.
   for (const m of chats.flatMap(c => replies(c.msgs.at(-1) || {}))) if (m.role === 'assistant' && !m.run && !m.content && !m.files && !m.err) { m.err = 'This stopped because Olad was closed. Try again.'; delete m.drawing; if (m.doc?.card) delete m.doc; }
   // Without a key here, wait for the account's own keys, so that the first message uses them.
-  const ready = KEYED.some(keyOf), first = ready ? trySync() : sync();
+  const ready = KEYED.some(p => ownKeys(p).length) || setup.has.length > 0 || chats.length > 0, first = ready ? trySync() : sync();
   if (!ready) await first;
   $('pass').value = ''; document.body.classList.add('in');
   chat = blank(); draw(); freshen(); first.finally(() => {
     // "Free models (automatic)" was the first choice before Olad could pick by itself. This changes it once.
     if (!times.paid) { change('paid', false); if (S.model.id === FREE.id) { change('model', AUTO); drawSide(); } freshen(); }
-    resume();
+    resume(); adm.first(); links.back();
   }).catch(() => {});
   // Files left behind by an unfinished message.
   first.then(async () => { const used = inUse(), left = (await files.localIds()).filter(id => !used.has(id) && !todo.includes(id)); if (left.length) files.drop(left); });
 }
 async function boot() {
   $('authOk').disabled = true;
-  try { const u = (await api('me')).user; if (u) await start(u); else showAuth('email'); }
+  try { const me = await api('me'); if (me.user) await start(me); else showAuth('email'); }
   catch (x) { showAuth('offline', x.error || 'Something went wrong. Try again.'); }
   finally { $('authOk').disabled = false; }
 }

@@ -9,6 +9,7 @@ const CORE = {
   'pyodide-lock.json': 'XcL8EZEIvBSMdFfchudnW1yH4cr9QgucNMHq73s2wBA=',
 };
 const FONTS = ['NotoSans_400Regular.ttf', 'NotoSans_700Bold.ttf'];
+const OURS = ['openpyxl', 'et_xmlfile', 'pptx', 'docx', 'xlsxwriter'].map(n => n + '.whl'); // public/vendor/py
 const STORE = 'olad-python-', LIMIT = { python: 90000, javascript: 20000 };
 export const LANGS = { svg: 'svg', python: 'python', py: 'python', python3: 'python', javascript: 'javascript', js: 'javascript', canvas: 'javascript' };
 
@@ -24,7 +25,19 @@ export const tool = pictures => ({ type: 'function', function: {
     replace: { type: 'boolean', description: 'true if this is a better version of the last picture in this same reply, which it then replaces.' },
   } } } });
 
+// Runs code to work something out, to test code, or to make files such as Excel and PowerPoint.
+export const codeTool = names => ({ type: 'function', function: {
+  name: 'run_code',
+  description: 'Run Python or JavaScript and get back what it prints. Use it for calculations, to test code, to work with data and files, and to make files such as .xlsx, .pptx, .docx, .csv or .ics. Python has NumPy, pandas, Matplotlib, SciPy, openpyxl, python-pptx, python-docx and more. There is no internet and no installing. Files that the code saves in the working folder are given to the user as a card. For a picture alone, use draw_picture.'
+    + (names.length ? ` Files from this chat, in the working folder: ${names.join(', ')}.` : ''),
+  parameters: { type: 'object', required: ['language', 'code'], properties: {
+    language: { type: 'string', enum: ['python', 'javascript'], description: 'javascript: "files" holds the text of the files by name, and save(name, text) makes one.' }, code: { type: 'string', description: 'The complete code. Print what you need to know.' },
+    files: { type: 'array', items: { type: 'string' }, description: 'Files from the user’s files that the code needs, such as shop/data.csv, or a folder. They are in the working folder under the same path.' },
+    save_to: { type: 'string', description: 'Folder in the user’s files for what the code saves. Default results.' },
+  } } } });
+
 async function file(name, signal) {
+  if (OURS.includes(name)) { const r = await fetch('/vendor/py/' + name, { signal }); if (!r.ok) throw 0; return r.arrayBuffer(); }
   if (FONTS.includes(name)) return (await fetch('/fonts/' + name, { signal })).arrayBuffer();
   const sum = CORE[name] || (await lock(signal)).get(name);
   if (!sum) throw 0;
@@ -77,7 +90,7 @@ function open(signal) {
     addEventListener('message', hear); signal.addEventListener('abort', stop); document.body.append(frame);
   });
 }
-async function sandbox(lang, code, w, h, pictures, signal, note) {
+async function sandbox(lang, code, w, h, pictures, signal, note, plain, files = []) {
   clearTimeout(rest);
   const { port, frame } = await open(signal);
   return new Promise((ok, no) => {
@@ -92,15 +105,15 @@ async function sandbox(lang, code, w, h, pictures, signal, note) {
         try { const b = await file(String(m.need), signal); port.postMessage({ need: m.need, data: b }, [b]); }
         catch (e) { if (CORE[m.need] && !signal.aborted) done(no, { shown: 'Python could not be downloaded. Check your internet connection and try again.' }); else port.postMessage({ need: m.need }); }
       } else if (m.running) {
-        note('Drawing your picture');
+        note(plain ? 'Running the code' : 'Drawing your picture');
         t = setTimeout(() => done(no, `The code was stopped because it ran for more than ${LIMIT[lang] / 1000} seconds. Make it simpler.`), LIMIT[lang]);
       } else if (m.error !== undefined) done(no, String(m.error).slice(-1500));
       else if (Array.isArray(m.pictures)) {
         const all = m.pictures.slice(0, 6).filter(p => p?.data instanceof ArrayBuffer && p.data.byteLength < 2e7 && /^image\/(png|jpeg|webp|gif)$/.test(p.type));
-        done(ok, { pictures: all.map(p => new Blob([p.data], { type: p.type })), text: String(m.text || '').slice(0, 4000) });
+        done(ok, { pictures: all.map(p => new Blob([p.data], { type: p.type })), text: String(m.text || '').slice(0, plain ? 12000 : 4000), files: (m.files || []).filter(f => f?.data instanceof ArrayBuffer).slice(0, 20).map(f => ({ name: String(f.name), bytes: new Uint8Array(f.data) })) });
       }
     };
-    port.postMessage({ lang, code, w: side(w, 1200), h: side(h, 1200), pictures });
+    port.postMessage({ lang, code, w: side(w, 1200), h: side(h, 1200), pictures, plain, files }, files.map(f => f.data));
   });
 }
 
@@ -124,6 +137,15 @@ export function run({ lang, code, width, height, pictures = [], signal, note = (
   };
   const now = line.then(job, job); line = now.catch(() => {});
   return now;
+}
+
+// The same without a picture. files: [{ name, data }]. Gives { text, pictures, files }.
+export function compute({ lang, code, files, signal, note = () => {} }) {
+  const job = async () => {
+    signal.throwIfAborted(); lang = LANGS[String(lang).toLowerCase()]; if (!/^(python|javascript)$/.test(lang) || typeof code !== 'string' || !code.trim()) throw 'Give the language (python or javascript) and the code.'; if (code.length > 2e5) throw 'The code is too long.';
+    note('Running the code'); try { const out = await sandbox(lang, code, 0, 0, [], signal, note, true, files); rest = setTimeout(close, 60000); return out; } catch (e) { close(); throw e; }
+  };
+  const now = line.then(job, job); line = now.catch(() => {}); return now;
 }
 
 /* ---- Did the user ask for a picture? Is this code that draws one? ---- */

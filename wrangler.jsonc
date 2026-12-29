@@ -4,7 +4,8 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-17",
   "assets": {
-    "directory": "./public"
+    "directory": "./public",
+    "binding": "ASSETS" // /admin shows the same page
   },
   // Takes pictures of websites that the AI is asked to look at. Free accounts get 10 minutes of it a day.
   "browser": { "binding": "BROWSER" },
