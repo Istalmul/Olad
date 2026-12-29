@@ -203,7 +203,10 @@ public class Hands extends AccessibilityService {
       if (n == null) n = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT); if (n == null || !n.isEditable()) return "!Choose the field to type in, by its number."; if (n.isPassword()) return "!This is a password field. Only the user types there.";
       if (Rules.everyTap(pkg) && !Rules.search(meaning(n)) && !ask("Type this in " + name(pkg) + "?", said, "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF;
       n.performAction(AccessibilityNodeInfo.ACTION_FOCUS); Bundle b = new Bundle(); b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, said);
-      if (!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return "!This field does not take text this way."; return "Typed the text. It is not sent yet.";
+      if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return "Typed the text. It is not sent yet.";
+      // Some search boxes only become a real field after a tap.
+      n.performAction(AccessibilityNodeInfo.ACTION_CLICK); SystemClock.sleep(1000); if (!live(mine)) return "!" + OFF; AccessibilityNodeInfo now = root(), f = now == null || !pkg.equals(str(now.getPackageName())) ? null : now.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+      return f != null && f.isEditable() && !f.isPassword() && f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b) ? "Typed the text. It is not sent yet." : "!This field does not take text this way.";
     }
     if (a.equals("enter")) {
       if (n == null) n = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT); if (n == null || !n.isEditable()) return "!Choose the field first, by its number."; String text = n.isPassword() ? "" : str(n.getText());

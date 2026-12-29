@@ -54,10 +54,14 @@ try {
   r = await step('phone_do', { action: 'open_app', app: 'Olad Phone' }); ok('does not open itself', /no app called|does not open/.test(r.text), r.text);
 
   r = await step('phone_do', { action: 'open_app', app: 'Contacts' }); ok('opens Contacts', /Opened Contacts/.test(r.text), r.text); console.log(r.text);
-  for (let i = 0; i < 3 && !item(r.text, /field/); i++) { // past the first questions of Contacts, to a new contact
+  if ((n = item(r.text, /field “Search/))) { // newer phones have a search box on the first page
+    r = await step('phone_do', { action: 'type', item: n, text: 'Ada' }); ok('types in a search box', /Typed/.test(r.text) && /: Ada/.test(r.text), r.text);
+    sh('for p in $(pm list packages contacts | cut -d: -f2); do am force-stop $p; done'); await wait(1000); r = await step('phone_do', { action: 'open_app', app: 'Contacts' });
+  }
+  const form = /field “(?!Search)/; for (let i = 0; i < 4 && !item(r.text, form); i++) { // past the first questions of Contacts, to a new contact
     n = item(r.text, /create|new contact|cancel|skip|don.t allow/i); if (!n) break; p = run('phone_do', { action: 'tap', item: n }); for (let k = 0; k < 6 && !find(ALLOW); k++) await wait(500); if (find(ALLOW)) await press(ALLOW); r = await p; console.log(r.text);
   }
-  n = item(r.text, /field.*(first name|name)/i) || item(r.text, /field/); r = await step('phone_do', { action: 'type', item: n, text: 'Ada Test' }); ok('types', /Typed/.test(r.text) && /Ada Test/.test(r.text), n + ' ' + r.text); pic('6-typed');
+  n = item(r.text, /field.*(first name|name)/i) || item(r.text, form); r = await step('phone_do', { action: 'type', item: n, text: 'Ada Test' }); ok('types', /Typed/.test(r.text) && /Ada Test/.test(r.text), n + ' ' + r.text); pic('6-typed');
 
   words = 'Something else'; r = await step('phone_screen', {}, [ALLOW]); ok('a new message is asked again', /App: /.test(r.text), r.text);
   p = run('phone_do', { action: 'wait' }); await wait(500); await press(STOP); r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !find(STOP)); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
