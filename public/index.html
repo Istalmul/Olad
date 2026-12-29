@@ -50,6 +50,7 @@
   <div class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z"/><circle cx="16" cy="16" r="5"/></svg>Olad</div>
   <button id="new" class="row"></button>
   <button id="libBtn" class="row"></button>
+  <button id="diskBtn" class="row"></button>
   <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats">
   <ul id="chats"></ul>
   <button class="row" data-get hidden></button>
@@ -97,6 +98,12 @@
 <dialog id="lib" class="page" aria-labelledby="libTitle">
   <header><h2 id="libTitle">Library</h2><button class="icon" data-close aria-label="Close"></button></header>
   <div id="libList"></div>
+</dialog>
+
+<dialog id="disk" class="page" aria-labelledby="diskTitle">
+  <header><h2 id="diskTitle">My files</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <p class="hint" id="diskUsed" role="status"></p>
+  <ul id="diskList" class="rows"></ul>
 </dialog>
 
 <dialog id="set" class="page" aria-labelledby="setTitle">

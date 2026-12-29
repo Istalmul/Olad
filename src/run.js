@@ -28,13 +28,14 @@ export class Run {
     return this.watch(key);
   }
   async work(job) {
-    const { keys, ...ask } = job, signal = this.ctl.signal;
+    const { keys, ...ask } = job; ask.drive &&= !!this.files; const signal = this.ctl.signal;
     const call = caller((p, what, key, o) => send(this.env, p, what, key, { ...o, body: o.body && JSON.stringify(o.body) }), p => keys[p] || []);
     let end;
     try {
       end = await talk(ask, this.msg, {
         call, signal, change: () => this.change(), note: t => { this.text = t; this.change(); },
         picture: u => { if (typeof u === 'string' && !this.pics.includes(u)) { this.pics.push(u); this.tell({ pic: u }); } },
+        files: this.files && (async (op, x) => { const r = await this.files(op, x); if (op !== 'stop') signal.throwIfAborted(); return r; }),
         read: async (url, o) => { const x = await this.read(url, o); signal.throwIfAborted(); if (x.error) throw x.error; return x; },
       });
     } catch (e) {
