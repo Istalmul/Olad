@@ -91,7 +91,7 @@ Every later push to the production branch updates the site.
 
 ## Accounts
 
-Visitors enter their email first. A new email gets "Create your account"; an email that already has an account gets "Log in to your email". Both use a password.
+Visitors enter their email first. A new email gets "Create your account"; an email that already has an account gets "Log in to your email". Both use a password. The eye of the big logo follows the typing and closes for a hidden password (`look` in `public/app.js`).
 
 - Accounts are stored in a Cloudflare Durable Object, which the first deploy creates. Passwords are stored only as salted scrypt hashes.
 - Each account keeps its own API keys, model, instructions, memory, chats and files, so they appear on every device after login. They are encrypted with a key that only the user's password or a current login can open. If a password is lost, that data cannot be recovered.
