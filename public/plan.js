@@ -1,9 +1,10 @@
 // Tools for bigger work: a list of steps the user can follow, a question with buttons, skills, and what belongs to projects.
 // They only fill in the reply (msg), so they work on the server while the page is closed.
 import { DAYS, good, next, clock } from './when.js';
+import { choiceOf, join, parts } from './question.js';
 const text = d => ({ type: 'string', description: d }), tool = (name, description, properties, required) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const STEPS = tool('show_steps', 'Show the user the steps of a bigger task, and how far you are. Call it at the start, and again with all steps when some are done. Not for simple questions.', { steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['done', 'now', 'next'] } }, required: ['text', 'state'] } } }, ['steps']);
-const ASK = tool('ask_choice', 'Ask the user one question with buttons to pick from, when only they can decide and the answer changes the result. Then stop and wait. The recommended option comes first.', { question: text('One short question'), options: { type: 'array', items: { type: 'object', properties: { label: text('A few words'), about: text('What happens then, in one short sentence') }, required: ['label'] } } }, ['question', 'options']);
+const ASK = tool('ask_choice', 'Ask the user something before you go on. They see each question with answers to tap, and a field for their own words. Whenever you need to know something from the user, such as what they want, a style or which parts, ask with this tool and not in the text of your reply. Put everything you need to know in one call, then stop and wait.', { questions: { type: 'array', description: '1 to 4 questions, the most important first', items: { type: 'object', properties: { question: text('One short question about one thing'), options: { type: 'array', description: '2 to 6 answers, the best one first. Leave out "Other".', items: { type: 'object', properties: { label: text('A few words'), about: text('Only if needed: what it means, in one short sentence') }, required: ['label'] } }, many: { type: 'boolean', description: 'True when the user may choose several answers' } }, required: ['question', 'options'] } } }, ['questions']);
 const NOTE = tool('save_note', 'Save something that later chats of this project need to know: a decision, a fact, how the user wants things. One or two sentences.', { note: text('The note') }, ['note']);
 const CHAT = tool('start_chat', 'Start another chat in this project that works on its own on one part of the task, at the same time as this one. It knows the project but not this chat, so give it everything it needs. At most 3 for each message. Only for parts that do not depend on each other.', { title: text('A short name'), task: text('The complete task') }, ['title', 'task']);
 const DATE = tool('add_to_calendar', 'Give the user a card that puts an event in their own calendar with one tap.', { title: text('Name of the event'), start: text('Local time, such as 2027-01-15T14:30, or only the day for the whole day'), end: text('Default one hour later'), place: text('Where'), notes: text('More about it') }, ['title', 'start']);
@@ -12,17 +13,17 @@ const LINK = names => tool('connect_app', `Give the user a button to connect one
 const ADD = tool('add_skill', 'Look up skills on GitHub that the user wants you to have, and give them a card to add them. The link is a repository or a folder with a SKILL.md.', { link: text('The GitHub link that the user gave') }, ['link']);
 const cut = (s, n) => String(s ?? '').trim().slice(0, n);
 
-// skills: [{ id, name, when, text }]. work: this is a bigger task. project: the chat is in a project. helper: it was started by another chat.
-export function plan({ msg, skills = [], work, project, helper, dates, plans, zone, offers = [], skill, change }) {
+// skills: [{ id, name, when, text }]. work: this is a bigger task. ask: the user is there to answer questions. project: the chat is in a project. helper: it was started by another chat.
+export function plan({ msg, skills = [], work, ask, project, helper, dates, plans, zone, offers = [], skill, change }) {
   const SKILL = tool('use_skill', `Read know-how for a kind of task before you start on it. Use it when one of these fits:\n${skills.map(s => `- ${s.id}: ${s.when}`).join('\n')}`, { skill: { type: 'string', enum: skills.map(s => s.id) }, ...(skills.some(s => s.files?.length) ? { file: text('Only to open one of the files that belong to the skill') } : {}) }, ['skill']);
   const DO = {
     show_steps({ steps }) {
       const l = (Array.isArray(steps) ? steps : []).slice(0, 20).map(s => ({ t: cut(s?.text ?? s, 160), s: ['done', 'now'].includes(s?.state) ? s.state : 'next' })).filter(s => s.t); if (!l.length) return 'Give the list of steps.';
       msg.steps = l; change(); return 'The user sees the steps. Go on with the work.';
     },
-    ask_choice({ question, options }) {
-      const l = (Array.isArray(options) ? options : []).slice(0, 5).map(o => ({ t: cut(o?.label ?? o, 80), a: cut(o?.about, 200) })).filter(o => o.t); if (!cut(question, 300) || l.length < 2) return 'Give a question and at least two options.';
-      msg.choice = { q: cut(question, 300), l }; change(); return { stop: true, text: 'The user sees the question with buttons. Stop here. Do not repeat the question or the options.' };
+    ask_choice(x) {
+      const c = choiceOf(x); if (!c) return 'Give each question at least two options.';
+      msg.choice = join([...(msg.choice ? parts(msg.choice) : []), ...parts(c)].slice(0, 4)); change(); return { stop: true, text: 'The user sees the questions with buttons. Stop here. Do not repeat the questions or the options.' };
     },
     add_to_calendar({ title, start, end, place, notes }) {
       const ok = s => /^\d{4}-\d\d-\d\d(T\d\d:\d\d)?/.exec(String(s || ''))?.[0]; if (!cut(title, 200) || !ok(start)) return 'Give a title, and the start as 2027-01-15T14:30.';
@@ -45,5 +46,5 @@ export function plan({ msg, skills = [], work, project, helper, dates, plans, zo
     },
     use_skill({ skill, file }) { const s = skills.find(s => s.id === skill || s.name === skill); if (!s) return 'There is no such skill. There are: ' + skills.map(s => s.id).join(', '); if (!(msg.used ||= []).includes(s.name)) msg.used.push(s.name); change(); if (file) return s.files?.find(f => f.path === file)?.text || 'There is no such file in this skill.'; return s.text + (s.files?.length ? `\n\n[Files of this skill, which use_skill opens with "file": ${s.files.map(f => f.path).join(', ')}. To run a script, open it and give it to run_code.]` : ''); },
   };
-  return { tools: [...(skills.length ? [SKILL] : []), ...(work ? [STEPS, ASK] : []), ...(dates ? [DATE] : []), ...(plans ? [TASK(clock(zone))] : []), ...(offers.length ? [LINK(offers)] : []), ...(skill ? [ADD] : []), ...(project ? [NOTE, ...(helper ? [] : [CHAT])] : [])], run: (name, x) => Object.hasOwn(DO, name) ? DO[name](x || {}) : '' };
+  return { tools: [...(skills.length ? [SKILL] : []), ...(work ? [STEPS] : []), ...(work || ask ? [ASK] : []), ...(dates ? [DATE] : []), ...(plans ? [TASK(clock(zone))] : []), ...(offers.length ? [LINK(offers)] : []), ...(skill ? [ADD] : []), ...(project ? [NOTE, ...(helper ? [] : [CHAT])] : [])], run: (name, x) => Object.hasOwn(DO, name) ? DO[name](x || {}) : '' };
 }
