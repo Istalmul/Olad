@@ -7,7 +7,7 @@ import { newKeys } from './push.js';
 
 // The page sends this word in place of a key when the owner's key should be used.
 export const SHARE = 'olad-shared';
-const START = { instructions: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' }, github: null, vapid: null };
+const START = { instructions: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], skills: [], google: { id: '', secret: '' }, github: null, vapid: null, limits: {} };
 const FREE = /^[^:]+:free$|^openrouter\/free$/, CHEAP = /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/;
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 
@@ -32,13 +32,15 @@ export class Shared {
     const has = Object.keys(keys).filter(p => keys[p].length && (admin || p === 'openrouter' || p === main.p || (p === 'pollinations' ? paint : paid)));
     return { admin, has, main, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, github: this.get('github')?.slug || '', ...(admin ? { fresh: !this.has('instructions') } : {}) };
   }
+  // The last time a service refused the owner's key or had no more to give: { "openrouter chat": { status, day, why, t } }.
+  limit(k, x) { const { [k]: old, ...rest } = this.get('limits'); if (x || old) this.put('limits', x ? { ...rest, [k]: x } : rest); }
   // What the server needs to write a reply.
-  forRun(admin) { return { admin, instructions: this.get('instructions'), keys: this.get('keys'), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text, files }) => ({ id, name, when, text, files })) }; }
+  forRun(admin) { return { admin, limits: Object.keys(this.get('limits')), instructions: this.get('instructions'), keys: this.get('keys'), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text, files }) => ({ id, name, when, text, files })) }; }
   async vapid() { let k = this.get('vapid'); if (!k) { k = await newKeys(); const was = this.get('vapid'); if (was) return was; this.put('vapid', k); } return k; }
   // The same for the admin page, where keys show only their last letters.
   show() {
     const g = this.get('google');
-    return { instructions: this.get('instructions'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills().map(({ files, ...s }) => ({ ...s, files: files?.length || 0 })), github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret } };
+    return { limits: this.get('limits'), instructions: this.get('instructions'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills().map(({ files, ...s }) => ({ ...s, files: files?.length || 0 })), github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret } };
   }
   set(x) {
     if (str(x.instructions, 40000) && !(x.first && this.has('instructions'))) this.put('instructions', x.instructions);

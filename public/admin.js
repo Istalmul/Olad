@@ -15,10 +15,20 @@ export function adminPage(x) {
   $('admTabs').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const all = [...e.currentTarget.children], b = all[(all.indexOf(document.activeElement) + d + all.length) % all.length]; b.focus(); b.click(); };
   const link = () => { const s = SERVICES[$('kSvc').value]; $('kLink').href = s.link; $('kLink').textContent = `Get a key from ${s.name}`; };
   const sw = (k, on, name, about) => `<label class="switch"><input type="checkbox" role="switch" data-k="${k}" ${on ? 'checked' : ''}><span><b>${name}</b><small>${about}</small></span></label>`;
+  // Which limits were reached lately, and when they end.
+  function limits() {
+    const now = Date.now(), day = 864e5, clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), end = Math.ceil(now / day) * day;
+    const all = Object.entries(A.limits || {}); if (A.stats.spent >= 1 && !all.some(([k, x]) => k.startsWith('cloudflare') && x.t > end - day)) all.push(['cloudflare chat', { status: 429, day: true, t: now }]);
+    const rows = all.filter(([k, x], i) => !(x.day && k.startsWith('cloudflare') && all.findIndex(([o, y]) => y.day && o.startsWith('cloudflare')) < i) && (x.day ? x.t > end - day : x.status === 429 ? x.t > now - 36e5 : x.t > now - 7 * day)).sort((a, b) => b[1].t - a[1].t).map(([k, x]) => {
+      const [p, what] = k.split(' '), n = SERVICES[p]?.name.replace(', free', '') || p;
+      const text = x.day ? `Today’s ${p === 'openrouter' ? 'free messages are' : 'free amount is'} used up. It starts again at ${clock(end)}.` : x.status === 429 ? 'Too many requests at once. This is usually over in a minute.' : x.status === 402 ? `There was not enough credit on your ${n} account. Add credit there to use it again.` : `${n} refused the key. Check it under API keys.`;
+      return `<li><span><b>${n}, ${p === 'cloudflare' && x.day ? 'chat and pictures' : what === 'images' ? 'pictures' : 'chat'}</b><small>${text}</small><small>Last time: ${new Date(x.t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small></span></li>`; });
+    return rows.length ? `<h3>Limits reached</h3><ul class="rows">${rows.join('')}</ul>` : '';
+  }
   const VIEW = {
     over() {
       const s = A.stats, n = Object.values(A.keys).flat().length;
-      return `<div class="stats"><div><b>${s.users}</b><small>${s.users === 1 ? 'account' : 'accounts'}${s.week ? `, ${s.week} new this week` : ''}</small></div><div><b>${s.messages}</b><small>messages today from ${count(s.today, 'user', 'users')}</small></div><div><b>${Math.round(s.spent * 100)}%</b><small>of today’s free Cloudflare amount is used</small></div></div>
+      return `<div class="stats"><div><b>${s.users}</b><small>${s.users === 1 ? 'account' : 'accounts'}${s.week ? `, ${s.week} new this week` : ''}</small></div><div><b>${s.messages}</b><small>messages today from ${count(s.today, 'user', 'users')}</small></div><div><b>${Math.round(s.spent * 100)}%</b><small>of today’s free Cloudflare amount is used</small></div></div>${limits()}
         <ul class="rows">${[['keys', 'API keys', n ? count(n, 'key', 'keys') + ' for all users' : 'None yet. Users get Cloudflare’s free models.'], ['models', 'Model for users', A.main.name + (A.paid ? ', with paid models' : '')], ['train', 'Training', A.instructions.trim() ? 'Your overall instructions are on' : 'No overall instructions yet'], ['skills', 'Skills', `${A.skills.filter(s => s.on).length} of ${A.skills.length} are on`], ['apps', 'Connections', A.google.id ? 'Google is set up' : 'Google is not set up yet']].map(([t, a, b]) => `<li><button data-go="${t}"><b>${a}</b><small>${esc(b)}</small></button></li>`).join('')}</ul>
         <p class="hint">Users see none of this. To try Olad, close this and write in a test chat. Test chats show the model, its thoughts and the cost, and stay out of the user page.</p>`;
     },
