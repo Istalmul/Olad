@@ -105,7 +105,7 @@ export function adminPage(x) {
     if (b.id === 'kNew') { adding = {}; fresh = ''; draw(); $('kSvc').focus(); }
     else if (b.id === 'kNo') { adding = null; draw(); }
     else if (d.edit) { adding = { id: d.edit }; fresh = ''; draw(); $('adm').scrollTop = 0; $('kName').focus(); }
-    else if (d.try) { $('adm').close(); x.openModels('', d.try); }
+    else if (d.try) { if (!x.lab) { try { sessionStorage.setItem('olad.try', d.try); } catch {} location.href = '/admin'; return; } $('adm').close(); x.openModels('', d.try); }
     else if (d.go) { flush(); tab = d.go; tabs(); draw(); $('adm').scrollTop = 0; }
     else if (d.see) x.openModels('', d.see, true); else if (b.id === 'mPick') x.openModels('', '', true);
     else if (d.drop) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Remove'; }, 3000); } else if (await run('unkey', { p: d.drop, i: +d.i })) toast('Removed.'); }
@@ -163,6 +163,8 @@ export function adminPage(x) {
     // without showing them, and the owner's own chats go on following them.
     async first() {
       $('toAdmin').hidden = !x.setup.admin || x.lab; $('admBtn').hidden = $('toUser').hidden = !x.lab;
+      // "Try in a test chat" was tapped on the user page. Test chats are here.
+      if (x.lab) try { const p = sessionStorage.getItem('olad.try'); sessionStorage.removeItem('olad.try'); if (SERVICES[p]) x.openModels('', p); } catch {}
       if (!x.setup.admin || !x.setup.fresh) return; const text = S.persona.text;
       try { A = await api('admin/set', { instructions: text, first: true }); x.setup = { ...A.setup, admin: true }; if (text.trim() && A.instructions === text) x.change('persona', { ...S.persona, text: '' }); } catch (e) { console.error(e?.error || 'not saved'); }
     },

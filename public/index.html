@@ -161,6 +161,11 @@
   <section role="tabpanel" id="p-acc" aria-labelledby="t-acc">
     <p>You are logged in as <b id="who"></b>.</p>
     <div data-notify></div>
+    <div id="accApi" hidden>
+      <h3>APIs for all users</h3>
+      <p class="hint">Add any service with a base URL and a key. Only you see this, because you are the admin.</p>
+      <div class="btns"><button id="accAdd" class="solid">Add API</button><button id="accAll" class="line">See all APIs</button></div>
+    </div>
     <div id="ownKeys">
       <h3>Your own API keys</h3>
       <p class="hint">You added these earlier, and your messages still use them first. Once removed, they can’t be added again here.</p>
