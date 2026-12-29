@@ -13,6 +13,7 @@ import { connections } from './links.js';
 import { adminPage } from './admin.js';
 import { projects } from './projects.js';
 import { schedule } from './tasks.js';
+import { questions, asText } from './question.js';
 import { device } from './device.js';
 import { notify } from './notify.js';
 import { ownSkills } from './skills.js';
@@ -260,7 +261,7 @@ const act = (a, icon, label, more = '') => `<button class="icon" data-a="${a}" a
 function msgHTML(m, i) {
   const run = runs.get(chat), busy = !!run?.live.has(m), last = i === chat.msgs.length - 1, media = m.files?.length ? `<div class="media">${m.files.map(fileHTML).join('')}</div>` : '';
   if (m.auto) return `<details class="did"><summary>${ICON.ok}<span>${esc(m.auto)}</span></summary><div>${esc(m.content)}</div></details>` + media + (last && !run ? `<div class="acts">${act('retry', 'again', 'Send again')}</div>` : '');
-  if (m.role === 'user') return media + (m.content ? `<div class="txt">${esc(m.content)}</div>` : '') + `<div class="acts">${last && !run ? act('retry', 'again', 'Send again') : ''}${act('edit', 'edit', 'Edit', run ? 'disabled' : '')}${m.content ? act('copy', 'copy', 'Copy') : ''}</div>`;
+  if (m.role === 'user') return media + (m.content ? `<div class="txt">${esc(m.picked && chat.msgs[i - 1]?.choice?.said?.join('\n') || m.content)}</div>` : '') + `<div class="acts">${last && !run ? act('retry', 'again', 'Send again') : ''}${act('edit', 'edit', 'Edit', run ? 'disabled' : '')}${m.content ? act('copy', 'copy', 'Copy') : ''}</div>`;
   const card = !!m.doc?.card, blocks = card ? [] : blocksOf(m), pages = blocks.filter(isPage); // a document that was asked for shows as a file, not as text in the chat
   const code = b => {
     const p = pages.indexOf(b), writing = busy && b.open;
@@ -289,7 +290,7 @@ const stepsHTML = (m, busy) => (m.steps ? `<ol class="steps" aria-label="Steps">
 // What waits for the user: things to allow in a connected app, a question with buttons, dates for the calendar.
 function asksHTML(m, open) {
   return (m.asks || []).map((q, n) => q.state ? `<p class="hint">${q.state === 'no' ? 'Not allowed: ' : 'Allowed: '}${esc(q.what)}</p>` : `<div class="ask"><b>${esc(q.what)}?</b>${q.detail ? `<details><summary>See exactly what</summary><pre>${esc(q.detail)}</pre></details>` : ''}${open ? `<div class="btns"><button class="solid" data-a="allow" data-n="${n}">Allow</button><button class="line" data-a="always" data-n="${n}">Always for ${esc(q.app)}</button><button class="line" data-a="deny" data-n="${n}">Don’t allow</button></div>` : '<p class="hint">Not done.</p>'}</div>`).join('')
-    + (m.choice ? `<div class="ask"><b>${esc(m.choice.q)}</b><div class="opts">${m.choice.l.map((o, n) => `<button data-a="choose" data-n="${n}" ${open ? '' : 'disabled'} aria-pressed="${m.choice.picked === n}"><b>${esc(o.t)}</b>${o.a ? `<small>${esc(o.a)}</small>` : ''}</button>`).join('')}</div>${open ? '<p class="hint">Or write your own answer.</p>' : ''}</div>` : '')
+    + (m.choice ? quiz.html(m, open) : '')
     + (m.dates || []).map((d, n) => `<div class="pack">${artHTML(`data-a="date" data-n="${n}"`, 'cal', d.title, links.dateText(d))}</div>`).join('')
     + (m.connect || []).map((n, i) => { const has = S.links.some(l => l.name === n || n === 'GitHub' && l.k === 'github'); return `<div class="pack">${artHTML(`data-a="connect" data-n="${i}"`, has ? 'ok' : 'plug', has ? `${n} is connected` : `Connect ${n}`, has ? 'Tap to go on' : 'Sign in and allow Olad to use it')}</div>`; }).join('')
     + (m.found || []).map((f, n) => `<div class="pack">${artHTML(`data-a="found" data-n="${n}"`, 'mind', f.names.length === 1 ? f.names[0] : count(f.names.length, 'skill', 'skills'), 'Look at it and add it')}</div>`).join('')
@@ -434,7 +435,7 @@ function system(research, guarded, sketch, past = '', project = '') {
 async function build(msgs, a) {
   const out = []; let made = [];
   for (const m of msgs) {
-    if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.doc?.own ? `${m.content}\n\n[The text of the file "${m.doc.title}":]\n\n${m.doc.md}` : m.content + (m.sent?.length ? `\n\n[In the user's files, with a card in the chat: ${m.sent.map(s => `the folder "${s.folder}", ${s.files} files`).join('; ')}]` : '') }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
+    if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.doc?.own ? `${m.content}\n\n[The text of the file "${m.doc.title}":]\n\n${m.doc.md}` : m.content + (m.sent?.length ? `\n\n[In the user's files, with a card in the chat: ${m.sent.map(s => `the folder "${s.folder}", ${s.files} files`).join('; ')}]` : '') + (m.choice ? '\n\n' + asText(m.choice) : '') }); else if (m.choice) out.push({ role: 'assistant', content: asText(m.choice) }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
     const parts = [], text = t => parts.push({ type: 'text', text: t }), see = url => parts.push({ type: 'image_url', image_url: { url } });
     for (const f of made.slice(-2)) try {
       if (f.code) { const q = fence(f.code); text(`The picture "${f.name}" you made earlier, drawn with this ${f.lang} code:\n${q}\n${f.code}\n${q}`); } else text(`The picture you made earlier${f.from ? `, from the description "${f.from}"` : ''}${a.sees.includes('image') ? '' : ' (the user can see it, but this model can’t)'}${a.sees.includes('image') ? ':' : '.'}`);
@@ -493,7 +494,8 @@ function tellModel(messages, t) {
 }
 /* The server writes the reply (src/run.js), so it goes on when this page is closed. msg.run names it there. */
 const runId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12), BIG = 15e6;
-const said = history => history.findLast(m => m.role === 'user' && !m.auto && m.content)?.content || ''; // the user's own last words
+// The user's own last words. Tapped answers complete the message that was asked about, so that one comes along.
+const said = history => { const i = history.findLastIndex(m => m.role === 'user' && !m.auto && m.content), m = history[i]; return !m ? '' : m.picked ? [said(history.slice(0, i)), m.content].filter(Boolean).join('\n\n') : m.content; };
 // Goes on under a new name, and remembers in the chat how far this reply got.
 function nextRun(c, msg, more) { ended.push(msg.run.id); msg.run = { ...msg.run, ...more, id: runId() }; if (chats.includes(c)) save(c); }
 async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, draws }, fresh) {
@@ -537,7 +539,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: !!msg.run.fast, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : []), ...(byHand ? dev.tools() : [])],
       title: c.title, chat: c.id, skills: own.forJob(), offers,
-      lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, ask: !msg.run.pack && !!last?.content, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive: !msg.n && !fmt && !draws, folders: [...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
       msg: Object.fromEntries(['content', 'think', ...MADE].filter(k => msg[k] !== undefined).map(k => [k, msg[k]])),
@@ -686,7 +688,7 @@ function resume() {
 // Waits for the replies at the end of a chat, and shows and saves them.
 async function finish(c, msgs, fresh) {
   const history = c.msgs.slice(0, -1), user = history.findLast(m => m.role === 'user'), ctl = new AbortController(), live = new Map(msgs.map(m => [m, '']));
-  const last = user?.auto ? { ...user, content: '' } : user; // the app wrote it, so it is not searched for wishes
+  const last = user?.auto ? { ...user, content: '' } : user?.picked ? { ...user, content: said(history) } : user; // the app wrote it, so it is not searched for wishes
   runs.set(c, { ctl, live });
   if (fresh) save(c); // with the names of the replies in it, so that they can be found again
   if (c === chat) draw(); else drawSide();
@@ -766,7 +768,7 @@ async function fileCard(c, msg, fmt, history, last, again) {
     await again();
   }
   if (!fmt) return;
-  if (!msg.content || conv.asksBack(msg.content) || conv.onlyRefuses(msg.content)) return void delete msg.doc; // a question, not a document
+  if (msg.choice || !msg.content || conv.asksBack(msg.content) || conv.onlyRefuses(msg.content)) return void delete msg.doc; // a question, not a document
   const md = conv.clean(msg.content), old = conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) && history.findLast(m => m.role === 'assistant').doc.look;
   msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true, ...(old && !docs.front(md).meta.look ? { look: old } : {}) };
 }
@@ -892,6 +894,13 @@ $('chats').onclick = e => {
   drop(c); draw();
 };
 $('log').addEventListener('toggle', e => { const i = e.target.closest('[data-i]')?.dataset.i; const m = i && chat.msgs[i]; if (m) (e.target.className === 'web' ? m.web : m).open = e.target.open; }, true);
+// Questions with answers to tap.
+const quiz = questions({ esc, ok: ICON.ok, send: (m, content) => say(chat, { content, picked: true }), redraw(m, n) {
+  drawMsg(m); const el = $('log').querySelector(`[data-i="${chat.msgs.indexOf(m)}"] .ask[role=group]`); (n === undefined ? el : el?.querySelector(`[data-n="${n}"]`))?.focus({ preventScroll: true });
+  if (n === undefined) el?.scrollIntoView({ block: 'nearest' });
+} });
+$('log').addEventListener('input', e => { if (e.target.matches('[data-own]')) quiz.type(chat.msgs[+e.target.closest('[data-i]').dataset.i], e.target); });
+$('log').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.matches('[data-own]')) { e.preventDefault(); quiz.tap(chat.msgs[+e.target.closest('[data-i]').dataset.i], 'qnext'); } });
 $('log').onclick = e => {
   if (!chat.msgs.length && proj.tap(e)) return;
   const s = e.target.closest('[data-s]'); if (s) { if (s.dataset.s === '+') return $('plus').click(); if (s.dataset.s === '?') { deep = true; drawWeb(); return $('box').focus(); } $('box').value = s.dataset.s; fit(); return $('box').focus(); }
@@ -904,7 +913,7 @@ $('log').onclick = e => {
   else if (a === 'doc') openView(docOf(m));
   else if (a === 'allow' || a === 'always' || a === 'deny') links.decide(chat, m, n, a);
   else if (a === 'dev') dev.decide(m, b.dataset.h);
-  else if (a === 'choose') { m.choice.picked = n; say(chat, { content: m.choice.l[n].t }); }
+  else if (a === 'choose' || a[0] === 'q') quiz.tap(m, a, n);
   else if (a === 'date') links.addDate(b, m.dates[n]);
   else if (a === 'connect') links.connect(chat, m.connect[n], b);
   else if (a === 'found') { openSettings('skill'); own.find(m.found[n].link); }
