@@ -15,6 +15,36 @@ export function adminPage(x) {
   const tabs = () => { for (const b of $('adm').querySelectorAll('[role=tab]')) { const on = b.dataset.t === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; } };
   $('admTabs').onclick = e => { const b = e.target.closest('button'); if (b) { flush(); tab = b.dataset.t; skill = adding = null; fresh = ''; tabs(); if (A) draw(); $('adm').scrollTop = 0; } };
   $('admTabs').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const all = [...e.currentTarget.children], b = all[(all.indexOf(document.activeElement) + d + all.length) % all.length]; b.focus(); b.click(); };
+  // Lists often hold models that a key may not use. This sends each one a tiny message, and keeps those that answer.
+  let testing = null, tested = null; // { p, n, all, good } while it runs, { p, all, good, why } after
+  const progress = () => testing ? `Checking ${testing.n} of ${testing.all}, ${testing.good} work` : 'Find the models that work';
+  async function test(p) {
+    if (testing) return; const a = apiOf(p); if (!a) return; tested = null; fresh = ''; testing = { p, n: 0, all: 0, good: 0 }; const paint = () => { const b = $('admBody').querySelector('[data-test].on'); if (b) b.textContent = progress(); };
+    draw(); const good = [], whys = {}; let over = '';
+    try {
+      const l = (await x.loadList(p)).slice(0, 100), todo = l.map(m => m.id); testing.all = l.length; paint(); let pause = null;
+      const one = async id => {
+        for (let i = 0; ; i++) {
+          await pause;
+          try { await (await x.call(p, 'chat', { signal: AbortSignal.timeout(25e3), body: { model: id, max_tokens: 16, messages: [{ role: 'user', content: 'Say hi' }] } })).text(); return good.push(id); }
+          catch (e) {
+            if (e?.status === 429 && i < 3) { pause ??= new Promise(ok => setTimeout(ok, 20e3)).then(() => { pause = null; }); continue; } // the limit for a minute
+            if (e?.code === 'many') { over = e.shown; todo.length = 0; return; }
+            const why = e?.shown || 'No answer came.', k = why.replace(/[\w-]*\d[\w-]*/g, '#'); (whys[k] ||= { why, n: 0 }).n++; return;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 5 }, async () => { while (todo.length) { await one(todo.shift()); testing.n++; testing.good = good.length; paint(); } }));
+      good.sort((a, b) => l.findIndex(m => m.id === a) - l.findIndex(m => m.id === b));
+      const why = over || Object.values(whys).sort((a, b) => b.n - a.n)[0]?.why || ''; tested = { p, all: l.length, good: good.length, why, over: !!over };
+      // A test that was cut short does not hide what it did not reach.
+      if (good.length && good.length < l.length && !over) { A = await api('admin/api', { id: p, name: a.name, url: a.url, models: good.join('\n') }); x.setup = { ...A.setup, admin: true }; x.loadList(p).catch(() => {}); }
+    } catch (e) { tested = { p, all: 0, good: 0, why: e?.shown || e?.error || 'The test did not work. Try again.' }; }
+    testing = null; if ($('adm').open && !timer && tab === 'keys' && !adding) { draw(); $('adm').scrollTop = 0; }
+  }
+  const result = () => { if (!tested || !SERVICES[tested.p]) return ''; const t = tested, n = esc(SERVICES[t.p].name);
+    return t.good ? `<div class="ask"><b>${n}: ${t.good} of ${t.all} models work</b><p>${t.over ? 'The test stopped early, so the list still shows all of them.' : t.good < t.all ? 'The model list now shows only these. To see all again, tap Change and empty the model names.' : 'All of them answered.'}</p><div class="btns"><button class="solid" data-see="${t.p}">Choose for all users</button><button class="line" data-try="${t.p}">Try in a test chat</button></div></div>`
+      : `<div class="ask"><b>${n}: no model answered</b><p>${esc(t.why)}</p><p class="hint">Olad reached the service, so this has to be solved in your account there. Check that the account is verified and that the key may use the models.</p></div>`; };
   const apiOf = p => A.apis.find(a => a.id === p), OTHER = 'other';
   // Shows the fields that fit the chosen service. What was typed stays.
   const link = () => {
@@ -60,9 +90,10 @@ export function adminPage(x) {
       const own = KEYED.filter(p => ownKeys(p).length), move = own.flatMap(p => ownKeys(p)).length, list = Object.entries(A.keys).filter(([p]) => SERVICES[p]);
       return `<p>These keys answer every user, so their use is charged to you. Free models cost nothing. Paid models, web search and pictures stay off for users until you turn them on under Models.</p>
         ${move ? `<div class="ask"><b>${move === 1 ? 'A key is' : `${move} keys are`} still only in your own account</b><p>${own.map(p => SERVICES[p].name).join(', ')}. Move ${move === 1 ? 'it' : 'them'} here to let ${move === 1 ? 'it' : 'them'} answer all users.</p><button class="solid" id="kMove">Move ${move === 1 ? 'the key' : 'the keys'} here</button></div>` : ''}
-        ${SERVICES[fresh] && A.main.p !== fresh ? `<div class="ask"><b>${esc(SERVICES[fresh].name)} is added</b><p>Choose one of its models to let it answer all users, or try one in a test chat first.</p><div class="btns"><button class="solid" data-see="${fresh}">Choose for all users</button><button class="line" data-try="${fresh}">Try in a test chat</button></div></div>` : ''}
+        ${SERVICES[fresh] && A.main.p !== fresh ? `<div class="ask"><b>${esc(SERVICES[fresh].name)} is added</b><p>Choose one of its models to let it answer all users, or try one in a test chat first. If a model gives an error, tap “Find the models that work” below.</p><div class="btns"><button class="solid" data-see="${fresh}">Choose for all users</button><button class="line" data-try="${fresh}">Try in a test chat</button></div></div>` : ''}
+        ${result()}
         ${adding ? apiForm() : `<button class="solid" id="kNew">${ICON.plus}<span>Add API</span></button>`}
-        ${list.length ? `<h3>APIs for all users</h3><ul class="rows apis">${list.flatMap(([p, l]) => l.map((k, i) => `<li><span><b>${esc(SERVICES[p].name)}</b><small>${esc((apiOf(p)?.url || A.bases[p] || '').replace('https://', ''))}</small><small>Key ends in ${esc(k)}${i ? ' · used when the one above can’t be' : ''}</small></span>${apiOf(p) && !i ? `<button class="line" data-edit="${p}">Change</button>` : ''}<button class="line" data-see="${p}">Models</button><button class="bad" data-drop="${p}" data-i="${i}" aria-label="Remove ${esc(SERVICES[p].name)} key ending in ${esc(k)}">Remove</button></li>`)).join('')}</ul>` : ''}
+        ${list.length ? `<h3>APIs for all users</h3><ul class="rows apis">${list.flatMap(([p, l]) => l.map((k, i) => `<li><span><b>${esc(SERVICES[p].name)}</b><small>${esc((apiOf(p)?.url || A.bases[p] || '').replace('https://', ''))}</small><small>Key ends in ${esc(k)}${i ? ' · used when the one above can’t be' : ''}</small></span>${apiOf(p) && !i ? `<button class="line" data-edit="${p}">Change</button>` : ''}<button class="line" data-see="${p}">Models</button><button class="bad" data-drop="${p}" data-i="${i}" aria-label="Remove ${esc(SERVICES[p].name)} key ending in ${esc(k)}">Remove</button>${apiOf(p) && !i ? `<button class="line${testing?.p === p ? ' on' : ''}" data-test="${p}" ${testing ? 'disabled' : ''}>${testing?.p === p ? progress() : 'Find the models that work'}</button>` : ''}</li>`)).join('')}</ul>` : ''}
         ${helpers()}
         <p class="hint">The keys are stored on this Olad’s server, where only this Cloudflare account can reach them. They are never sent to a user, and here you see only the last letters.</p>`;
     },
@@ -105,6 +136,7 @@ export function adminPage(x) {
     if (b.id === 'kNew') { adding = {}; fresh = ''; draw(); $('kSvc').focus(); }
     else if (b.id === 'kNo') { adding = null; draw(); }
     else if (d.edit) { adding = { id: d.edit }; fresh = ''; draw(); $('adm').scrollTop = 0; $('kName').focus(); }
+    else if (d.test) test(d.test);
     else if (d.try) { if (!x.lab) { try { sessionStorage.setItem('olad.try', d.try); } catch {} location.href = '/admin'; return; } $('adm').close(); x.openModels('', d.try); }
     else if (d.go) { flush(); tab = d.go; tabs(); draw(); $('adm').scrollTop = 0; }
     else if (d.see) x.openModels('', d.see, true); else if (b.id === 'mPick') x.openModels('', '', true);
