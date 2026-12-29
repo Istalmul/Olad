@@ -26,7 +26,7 @@ export function adminPage(x) {
     try { await go(p === 'openai' ? 'max_completion_tokens' : 'max_tokens'); }
     catch (e) { if (e?.status !== 400 || !/max_(completion_)?tokens|output limit/i.test(e.shown)) throw e; if (!/reached|could not finish/i.test(e.shown)) await go(p === 'openai' ? 'max_tokens' : 'max_completion_tokens'); }
   }
-  const entry = (m, on) => ({ id: m.id, name: m.name, sees: m.sees, tools: m.tools !== false, quick: !!m.quick, pay: m.p === 'openrouter' ? m.note !== 'Free' : m.p !== 'cloudflare' && !SERVICES[m.p].own, on });
+  const entry = (m, on) => ({ id: m.id, name: m.name, sees: m.sees, tools: m.tools !== false, quick: !!m.quick, ...(m.ms ? { ms: m.ms } : {}), pay: m.p === 'openrouter' ? m.note !== 'Free' : m.p !== 'cloudflare' && !SERVICES[m.p].own, on });
   const keep = async (p, list, full) => { A = await api('admin/set', { works: { p, list, full } }); x.setup = { ...A.setup, admin: true }; };
   function test(...ps) { for (const p of ps) if (canTest(p) && testing?.p !== p && !queue.includes(p)) queue.push(p); if (!testing) nextTest(); else if ($('adm').open) draw(); }
   async function nextTest() {
@@ -43,7 +43,7 @@ export function adminPage(x) {
       const one = async m => {
         for (let i = 0; ; i++) {
           await pause; if (over) return;
-          try { await hello(p, m.id); return good.push(m); }
+          const t = Date.now(); try { await hello(p, m.id); m.ms = Date.now() - t; return good.push(m); }
           catch (e) {
             if (e?.status === 429 && i < 3) { pause ??= new Promise(ok => setTimeout(ok, 20e3)).then(() => { pause = null; }); continue; } // the limit for a minute
             if (e?.code === 'many' || e?.status === 429 && ++tired >= (good.length ? 3 : 1)) { over = e.shown; todo.length = 0; return; }

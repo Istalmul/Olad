@@ -9,6 +9,9 @@ final class Rules {
   private static final Pattern NEVER = Pattern.compile("bank|wallet|opay|palmpay|moniepoint|kuda|paystack|flutterwave|paypal|venmo|cashapp|revolut|monzo|chime|coinbase|binance|bybit|luno|metamask|crypto|trustwallet|authenticator|authy|1password|onepassword|bitwarden|lastpass|dashlane|keepass|packageinstaller|permissioncontroller|credentialmanager|keyguard|firstbank|gtbank|gtworld|zenith|accessmobile|ubamobile|fcmb|fidelity|stanbic|sterling|wema|alat|carbon|piggyvest|cowrywise", Pattern.CASE_INSENSITIVE);
   // Buttons that send, pay, delete or agree to something.
   private static final Pattern ASK = Pattern.compile("\\b(send|sent?d|pay|buy|purchase|order|checkout|check out|place|book|reserve|transfer|withdraw|top ?up|subscribe|donate|bid|post|publish|share|tweet|reply|submit|confirm|accept|agree|allow|approve|authori[sz]e|delete|remove|clear|erase|discard|reset|format|uninstall|install|block|report|leave|unfollow|call|dial|video call|voice call|log ?out|sign ?out|deactivate|turn off|save password|continue|finish|done|yes|ok|envoyer|payer|supprimer|enviar|pagar|eliminar|senden|kaufen)\\b", Pattern.CASE_INSENSITIVE);
+  // Of those, the ones that cost money or take something away. Someone who wants fewer questions is still asked about these.
+  private static final Pattern BIG = Pattern.compile("\\b(pay|buy|purchase|order|checkout|check out|transfer|withdraw|top ?up|subscribe|donate|bid|delete|remove|clear|erase|reset|format|uninstall|install|deactivate|payer|supprimer|pagar|eliminar|kaufen)\\b", Pattern.CASE_INSENSITIVE);
+  private static final Pattern LOOK = Pattern.compile("^https://[^/?#]+/([\\w-]+/){0,2}(search|results|maps|watch)\\b", Pattern.CASE_INSENSITIVE);
   private static final Pattern FIND = Pattern.compile("search|find|url|address|query|zoek|cherch|buscar", Pattern.CASE_INSENSITIVE);
 
   static boolean never(String pkg, String own) { return pkg == null || pkg.isEmpty() || pkg.equals(own) || NEVER.matcher(pkg).find(); }
@@ -16,6 +19,9 @@ final class Rules {
   static boolean everyTap(String pkg) { return pkg != null && (pkg.contains("settings") || pkg.equals("com.android.systemui")); }
   /** A button without a name could be anything, so it counts as one to ask about. */
   static boolean ask(String label) { String s = plain(label); return s.isEmpty() || ASK.matcher(s).find(); }
+  static boolean big(String label) { return BIG.matcher(plain(label)).find(); }
+  /** An address that only looks something up. */
+  static boolean find(String url) { return LOOK.matcher(url).find(); }
   static boolean search(String label) { return FIND.matcher(plain(label)).find(); }
   /** "com.whatsapp:id/send_btn" and "sendButton" become words. */
   static String plain(String s) { return s == null ? "" : s.replaceAll("^.*:id/", "").replaceAll("([a-z])([A-Z])", "$1 $2").replaceAll("[_\\-./]+", " ").trim(); }

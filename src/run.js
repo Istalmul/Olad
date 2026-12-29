@@ -60,7 +60,7 @@ export class Run {
       for (const k of ['tools', 'plain']) ask.sys[k] = ask.sys[k].map(s => [mine, ask.code && (k === 'tools' ? CODER : PLAIN), s].filter(Boolean).join('\n\n'));
     }
     const links = connect(apps, { files: this.files, bridge: this.bridge, self: this.self, zone, signal, chat, words: ask.words, sees: ask.sees?.includes('image') });
-    let end;
+    this.links = links; this.phoned = !!ask.state?.phone; let end;
     try {
       end = await talk(ask, this.msg, {
         call, signal, change: () => this.change(), note: t => { this.text = !this.lab && /^(Trying another model|The model stopped)/.test(t) ? '' : t; // users do not see how the models are switched
@@ -75,6 +75,7 @@ export class Run {
       end = { error: e?.shown || 'The reply stopped because of a problem. Try again.' };
     }
     if (this.over) return;
+    if (end.done || end.error) links.finish(end.error ? 'Olad could not finish this. Your chat says why.' : this.shown().content, this.phoned).catch(e => console.error(e));
     if (!this.lab && end.error) end.error = plainly(end.error, zone) + (cfg.admin && this.hit ? ' To see which limit it was, open Admin.' : '');
     this.flush();
     try {
@@ -136,7 +137,7 @@ export class Run {
     return new Response(Buffer.concat([line({ content, think, m, note: '', pics }), line({ end })]), { headers: HEADERS });
   }
   // Stops the reply if it is still being written, and forgets it.
-  async stop() { this.over = true; this.ctl?.abort(); this.close(); await this.storage.deleteAlarm(); await this.storage.deleteAll(); }
+  async stop() { if (this.live && !this.over) this.links?.finish('You stopped it.', this.phoned).catch(() => {}); this.over = true; this.ctl?.abort(); this.close(); await this.storage.deleteAlarm(); await this.storage.deleteAll(); }
   async alarm() {
     if (this.live) return this.storage.setAlarm(Date.now() + BEAT);
     if (await this.storage.get('live')) { await this.storage.put('cut', 1); await this.storage.delete('live'); return this.storage.setAlarm(Date.now() + KEEP); }
