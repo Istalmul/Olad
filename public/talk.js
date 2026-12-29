@@ -89,6 +89,8 @@ async function hear(p, body, msg, io, state, signal, head, wait) {
       if (!c || (t.id && c.id && t.id !== c.id)) calls.push(c = { type: 'function', index: t.index, function: { name: '', arguments: '' } });
       const { index, function: f, ...rest } = t; // some services add fields of their own, and want them back
       Object.assign(c, rest); c.function.name ||= f?.name || ''; c.function.arguments += f?.arguments || '';
+      // A whole file can take minutes to write, so the user sees how far it is.
+      if (c.function.name === 'write_file') { const a = c.function.arguments, file = a.match(/"path"\s*:\s*"([^"\\]{1,120})"/)?.[1]; if (file) io.note(`Writing ${file}: ${a.split('\\n').length} lines`); }
     }
     // Some models need their own thinking back together with the results.
     for (const t of d.reasoning_details || []) {
@@ -287,7 +289,7 @@ export async function talk(job, msg, io) {
     if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
     const system = sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0];
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
-    io.note(w.steps.length ? 'Thinking about what was found' : '');
+    io.note(!w.steps.length ? '' : w.steps.at(-1).k === 'file' ? 'Working on the files' : 'Thinking about what was found');
     let got; const from = msg.content.length;
     try { got = await ask(from); }
     catch (e) {
