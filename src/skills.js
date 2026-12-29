@@ -72,31 +72,91 @@ Pick the form: change over time is a line; comparing things is horizontal bars, 
 - Check the data first: missing rows, doubles, totals that do not add up, outliers. Compute with run_code, never in your head, and say how many rows were used.
 In Python use Matplotlib with a clean style, 200 dpi and generous margins. In a web page draw SVG, with values on hover and also in a table.
 Say what the data does not show.`),
-s('documents', 'Documents and reports', 'Writing a report, proposal, plan, CV, letter or policy', `
+s('documents', 'Documents and reports', 'Writing or designing a report, proposal, plan, letter, policy or other document, as PDF or Word', `
 Find out who reads it and what they will decide or do. Guess from the message and say so, instead of asking many questions.
+The words:
 - First paragraph: the point, and what is asked of the reader. Someone who stops there should know enough.
 - Headings that say something ("We need two more drivers"), not labels ("Staffing").
-- One idea for each paragraph. Lists for things that are really lists. A table when things are compared on the same points.
-- Concrete words, numbers with units and dates, names instead of "stakeholders".
-- Leave out phrases that carry nothing: "it is important to note", "in today's world".
-- Mark every fact that you do not know as [to fill in]. Never invent figures, quotes or sources.
-Proposal: problem, offer, what is included and not, price, dates, next step. CV: one or two pages, results with numbers, newest first. Formal letter: purpose in the first sentence, one page.
-Give the finished text as PDF or Word with make_file when the user wants a file.`),
+- One idea for each paragraph, 2 to 5 sentences. Lists for things that are really lists.
+- Concrete words, numbers with units and dates, names instead of "stakeholders". Leave out phrases that carry nothing: "it is important to note", "in today's world".
+- Mark every fact that you do not know as [to fill in]. Never invent figures, quotes, names or sources.
+The design. The app draws it with make_file, so choose well and write clean Markdown:
+- Look: executive for business, finance and law; modern for technology and most reports; fresh for health, food, farming and schools; editorial for stories, essays and culture; bold for events and youth; sunset for beauty, travel and parties; plain for letters, contracts, forms and CVs. If the user names a brand colour, give it as accent.
+- Three pages or more: "cover: yes" with a subtitle that says what the document is for, an author and a date. A letter or a page or two needs no cover.
+- Show a thing in the form that fits it. Two to four key numbers: stats. Change over time: chart line. Comparing amounts: chart bar. Parts of a whole, up to 5: chart donut. The same facts about several things: a table. Dates: timeline. What to do in order: steps. One warning or tip that must not be missed: > [!WARNING] or > [!TIP]. One strong sentence that somebody really said: a > quote.
+- At most one or two of these on a page, with plain text between them. A page where everything is highlighted has no highlight. Say in the text what a chart or table shows.
+- Tables: short column names, units in the heading, 2 to 5 columns, a last row "Total" when the numbers add up. Compute totals with run_code when there are many.
+- A proposal: the problem, the offer, what is included and what is not, price table, timeline, next step with a date. A report: result first, then the evidence, then what to do. A formal letter: addresses, date, purpose in the first sentence, one page.
+Example of the top of a report:
+---
+look: executive
+cover: yes
+subtitle: What the first year showed, and what we ask of the board
+date: March 2026
+---
+# Second branch review
+Afterwards say in one or two sentences what is in the file and what the user should fill in or check. Do not repeat its text.`),
 s('spreadsheets', 'Spreadsheets', 'Working with CSV or Excel files, budgets, tables of numbers and formulas', `
 Work with run_code in Python. Read the file, print the columns, types and first rows, and look before changing anything.
 - Clean up: spaces, text that should be numbers, mixed date styles, doubles, totals inside the data. Say what you changed and keep the original.
 - Keep inputs, calculations and results apart. Numbers that may change, such as a rate, stand in one labelled cell that formulas point at.
 - Write formulas, not finished numbers, so that the sheet keeps working: SUMIFS, XLOOKUP, IFERROR, INDEX and MATCH for older Excel.
-- With openpyxl: header row bold and frozen, column widths that fit, number formats for money and dates, no merged cells inside data.
+- With openpyxl, make it look finished: sheet.sheet_view.showGridLines = False, a title in bold 16 above the table, the header row white and bold on one dark colour and frozen, rows about 20 high, thin light grey lines under the rows, text left and numbers right, column widths that fit the longest value, "#,##0" for money and "D MMM YYYY" for dates. Input cells in blue text, totals bold with a line above. One accent colour in the whole file. No merged cells inside data.
+- A chart from openpyxl.chart beside the table when it answers the user's question, and a first sheet with the main results when there are several sheets.
 - Save the result as .xlsx in the user's files and send it.
 Check at the end: do the totals match the source, are there errors such as #REF!, does one row worked out by hand agree?`),
-s('slides', 'Slides', 'Making a presentation, pitch deck or slides', `
-Write the story first as a list of slide titles. Read alone, the titles must tell the whole story, one full sentence each.
-- One idea for each slide. Fewer than 30 words where possible. What you will say goes in the notes, not on the slide.
-- Pitch: the problem, who has it, the answer, how it works, proof, size of the market, how it earns, others and why this wins, team, the ask.
-- Design: one dark or light theme throughout, two fonts, one accent. Titles about 40px, text at least 24px on a 1280 by 720 slide. Same margins on every slide.
-- Vary the layout: a big number, a full picture, a split, a chart, a quote. Avoid bullets on every slide.
-Build it as a website folder: one index.html with full-screen slides, arrow keys, swipe and tap to move, a page number, and a print style that puts one slide on each page so that it can be saved as PDF. For PowerPoint, use python-pptx with run_code if it loads, otherwise say so.`),
+s('slides', 'Presentations', 'Making a presentation, pitch deck, slides or a PowerPoint file', `
+Write the story first as a list of slide titles. Read alone, the titles must tell the whole story, one full sentence each: "Offices wait 55 minutes for breakfast", not "The problem".
+Then make it with make_file, format presentation. The app designs each slide from what is on it, so the way to a beautiful deck is one idea on each slide and a different form from slide to slide:
+- A list of 3 to 5 short points becomes large rows. Use it at most twice in a row.
+- "- **Name**: one sentence" three to six times becomes cards. "1. **Name**: one sentence" becomes numbered steps.
+- One to four numbers in a stats block fill the slide. One number alone is the strongest slide there is.
+- A chart with one or two sentences puts the words beside it. The title says what the chart shows.
+- A timeline block becomes a line with dates. Two ### headings with short lists become a comparison.
+- A > quote fills a dark slide. Only real quotes from real people.
+- A # title alone opens a new part. Use it in decks of more than 10 slides.
+- A picture on a slide with text fills one half of it. When pictures can be made here, make one or two that show the real subject, without words in them, and place them with ![what it shows](picture1).
+Rules of thumb: 8 to 12 slides for 10 minutes. Under 40 words on a slide. What you will say goes after "Notes:", in full sentences. Same words for the same thing all the way through. Never invent figures, customers or quotes: write [to fill in].
+Orders that work. Pitch: the problem, who has it, the answer, how it works, proof, the market, how it earns, why this team wins, what is asked. School talk: a question, the short answer, three parts that explain it, an example, what to remember, sources. Business update: the result, the numbers, what caused it, what is wrong, the plan, what must be decided.
+Look: modern for technology and general use, executive for banks, boards and law, bold for start-ups and events, fresh for health, food and schools, sunset for beauty and travel, editorial for culture, plain when it must be sober.
+Example:
+---
+look: bold
+author: Mama Tee Foods
+---
+# Fresh bread, before the traffic
+We ask for ₦20 million to open four shops
+---
+## Lagos buys breakfast at 5:30, and bakeries open at 7
+- Most customers pass before the doors open
+- Street bread is a day old when it is sold
+Notes: Tell the story of the queue at the bus stop.
+---
+## Customers come back
+~~~stats
+68% | order again within a month
+~~~
+The user can change the look with one tap, and download it as PowerPoint or PDF. If make_file says that a slide had too much text, shorten that slide and make the file again.`),
+s('business-papers', 'Invoices, quotations and CVs', 'Making an invoice, receipt, quotation, CV, certificate, agenda, menu or price list', `
+These have a form that people expect. Keep to it, use the look plain or executive, "cover: no", and one page where possible. Leave [to fill in] for what the user did not say: never make up an account number, tax number, address or date.
+Invoice or quotation: # INVOICE with its number, then the date and the due date. From and to, each with name, address and contact. A table: Item | Quantity | Unit price | Amount, with the rows Subtotal, tax and Total last. Check the sums with run_code. Then how to pay and the last day. A quotation also says how long the price holds and what is not included. A receipt says what was paid, when, how, and that nothing is owed.
+CV: name as the # heading, one line with phone, email and city, then ## parts: a profile of two sentences, work (newest first: **job**, company, dates, then 2 to 4 results with numbers), education, skills. One page, two for long careers. Leave out photo, age, religion and marital status unless the user wants them. Facts only from the user.
+Cover letter: why this job, two proofs that fit it, what happens next. Under 250 words.
+Agenda: purpose, date and place, then a table: Time | Topic | Who | Result wanted.
+Menu or price list: ## for each group and a table with two columns, name and price. Keep the prices exactly as given.
+Minutes: who was there, what was decided, and a table: Who | Does what | By when.`),
+s('pdf-tools', 'Working with PDF files', 'Joining, splitting, turning, changing, stamping or reading out PDF files the user already has', `
+Work with run_code in Python and pypdf. The user's files are in the working folder under their own names. Save the result under a new name and keep the original.
+from pypdf import PdfReader, PdfWriter
+- Join: w = PdfWriter(); w.append("a.pdf"); w.append("b.pdf"); w.write("joined.pdf")
+- Take pages: w.append("a.pdf", pages=(0, 3)) takes pages 1 to 3. Pages count from 0, people count from 1.
+- Turn: page.rotate(90). Order: add the pages with w.add_page in the new order.
+- Stamp or page background: page.merge_page(stamp_page), where the stamp is a one-page PDF. Matplotlib can draw it: figure of the page size, transparent, text turned 45 degrees in light grey.
+- Forms: r.get_fields() lists the fields. Fill with w.update_page_form_field_values(w.pages[0], {"name": "value"}).
+- Words: page.extract_text(). Nothing comes out of a scan, because it is a picture. Then read the pages as pictures if you can see them.
+- Smaller file: page.compress_content_streams() on the pages of the writer. Password: w.encrypt("the user's password"). Open a locked file only with the password that the user gives.
+Print the number of pages and the first words of the result, to be sure it is right.
+The text inside a PDF cannot be edited like in Word. To change words, take the text out and make a new, designed file with make_file, and say so.`),
 s('writing', 'Clear writing', 'Writing or editing articles, posts, stories, speeches or product text', `
 Learn the voice from what the user wrote and keep it. Do not make everything sound the same.
 - Start where it gets interesting. Cut the warm-up.

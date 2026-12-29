@@ -1,6 +1,9 @@
 Copies of open source work used by Olad. Each keeps its own license.
 
 pdfmake.min.js            pdfmake 0.3.16        MIT         https://github.com/bpampuch/pdfmake
+                          (one change: letters without a width, such as tone marks, are kept in drawings:
+                          "r.hidden||isEqual(r.width,0)" became "r.hidden")
+pptxgen.bundle.js         PptxGenJS 4.0.1       MIT         https://github.com/gitbrent/PptxGenJS
 docx.min.js               docx 9.21.0           MIT         https://github.com/dolanmiu/docx
 pdf.min.mjs               pdfjs-dist 6.5.438    Apache-2.0  https://github.com/mozilla/pdf.js
 pdf.worker.min.mjs        pdfjs-dist 6.5.438    Apache-2.0  https://github.com/mozilla/pdf.js
@@ -8,9 +11,15 @@ mammoth.browser.min.js    mammoth 1.13.1        BSD-2       https://github.com/m
 fonts/hanken-grotesk-*    Hanken Grotesk        OFL-1.1     https://github.com/marcologous/hanken-grotesk
 fonts/jetbrains-mono-*    JetBrains Mono        OFL-1.1     https://github.com/JetBrains/JetBrainsMono
 fonts/NotoSans_*          Noto Sans             OFL-1.1     https://github.com/notofonts
+fonts/doc/Inter*          Inter                 OFL-1.1     https://github.com/rsms/inter
+fonts/doc/Serif*          Noto Serif, Noto Serif Display  OFL-1.1  https://github.com/notofonts
+fonts/doc/Jakarta.ttf     Plus Jakarta Sans     OFL-1.1     https://github.com/tokotype/PlusJakartaSans
+fonts/doc/Grotesk.ttf     Space Grotesk         OFL-1.1     https://github.com/floriankarsten/space-grotesk
+                          (the fonts in fonts/doc are cut down to Latin, Greek and Cyrillic letters)
 fonts/DejaVuSansMono.ttf  DejaVu Sans Mono      Bitstream Vera / public domain  https://dejavu-fonts.github.io
 py/openpyxl.whl           openpyxl              MIT         https://foss.heptapod.net/openpyxl/openpyxl
 py/et_xmlfile.whl         et_xmlfile            MIT         https://foss.heptapod.net/openpyxl/et_xmlfile
 py/docx.whl               python-docx           MIT         https://github.com/python-openxml/python-docx
 py/pptx.whl               python-pptx           MIT         https://github.com/scanny/python-pptx
+py/pypdf.whl              pypdf 7.4.2           BSD-3       https://github.com/py-pdf/pypdf
 py/xlsxwriter.whl         XlsxWriter            BSD-2       https://github.com/jmcnamara/XlsxWriter

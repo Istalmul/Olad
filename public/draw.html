@@ -97,7 +97,7 @@ def _run(code, plain=False):
     finally: sys.stdout, sys.stderr = old
 `;
 // Libraries that Pyodide does not have. They come from Olad itself, in public/vendor/py.
-const MORE = [[/openpyxl|_excel\(|ExcelWriter|\.xlsx/, ['et_xmlfile', 'openpyxl'], []], [/xlsxwriter/, ['xlsxwriter'], []], [/\bpptx\b/, ['xlsxwriter', 'pptx'], ['pillow', 'lxml', 'typing-extensions']], [/\bdocx\b/, ['docx'], ['lxml', 'typing-extensions']]], have = new Set;
+const MORE = [[/openpyxl|_excel\(|ExcelWriter|\.xlsx/, ['et_xmlfile', 'openpyxl'], []], [/xlsxwriter/, ['xlsxwriter'], []], [/\bpptx\b/, ['xlsxwriter', 'pptx'], ['pillow', 'lxml', 'typing-extensions']], [/\bdocx\b/, ['docx'], ['lxml', 'typing-extensions']], [/\bpypdf\b/i, ['pypdf'], []]], have = new Set;
 async function python(code, pictures, files, plain) {
   if (!py) {
     const [main, core, lock] = await Promise.all(['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide-lock.json'].map(need));
