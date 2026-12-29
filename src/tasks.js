@@ -58,6 +58,7 @@ export class Tasks {
     // The model cannot know the date, or that nobody is there to answer.
     const m = job.messages?.findLast(m => m.role === 'user'), line = `[This is the scheduled task "${t.name}". It is now ${clock(t.when.zone, now)} (${t.when.zone}). The user is not here and reads the answer later, so do not wait for a reply.]`;
     if (m) { m.content = typeof m.content === 'string' ? `${m.content}\n\n${line}` : [...m.content, { type: 'text', text: line }]; }
+    job.title = t.name; job.chat = now.toString(36) + id.slice(-4);
     await this.begin({ user, id, key, locked: lock(this.fact('pub'), key), job, reach: t.reach || '', site: this.fact('site') });
     this.sql.exec('INSERT INTO done VALUES(?,?,?)', id, now, JSON.stringify({ task: t.id, name: t.name, text: t.text, project: t.project, p: job.p, m: job.model }));
     this.sql.exec('DELETE FROM done WHERE id NOT IN (SELECT id FROM done ORDER BY t DESC LIMIT 60) OR t<?', now - AWAY);
