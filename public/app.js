@@ -5,6 +5,7 @@ import * as web from './web.js';
 import * as art from './draw.js';
 import * as video from './video.js';
 import * as conv from './convert.js';
+import { wantsPicker, saveFolder } from './folder.js';
 import { AUTO, kindOf, choose } from './pick.js';
 import { recall, PAST } from './recall.js';
 import { talk, caller, cheapest, NAMES, SPENT, CLOUD_PAINTER } from './talk.js';
@@ -19,6 +20,7 @@ const ICON = {
   copy: P('<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/>'), ok: P('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   edit: P('<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>'), again: P('<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>'), save: P('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
   pic: P('<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M5 17l5-4 3 2 3-3 4 4"/>'), vid: P('<rect x="3.5" y="6" width="12" height="12" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3"/>'),
+  box: P('<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h4l2 2.5h7A1.5 1.5 0 0 1 20 10v7.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/>'),
   doc: P('<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V4.5a1 1 0 0 1 1-1zM14 3.5V8h4M9 12h6M9 16h4"/>'), web: P('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17M6.5 7.300h.01M9 7.300h.01"/>'),
   globe: P('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>'), dig: P('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5M11 8.5v5"/>'),
   phone: P('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'), mind: P('<path d="M12 4v16M12 6a3 3 0 0 0-5.5 1.5A3.5 3.5 0 0 0 5 14a3.5 3.5 0 0 0 7 3M12 6a3 3 0 0 1 5.5 1.5A3.5 3.5 0 0 1 19 14a3.5 3.5 0 0 1-7 3"/>'), go: P('<path d="M9 6l6 6-6 6"/>'),
@@ -120,6 +122,8 @@ const SERVICES = {
 };
 const svcOf = m => m.p || 'openrouter', svc = () => svcOf(S.model), TEAM = 3;
 // Cloudflare's models run on the account that Olad itself runs on. This word only stands in for a key.
+// Writes a website's files much faster than the backups, and shows them while it writes, but cannot see pictures.
+const BUILDER = { p: 'cloudflare', m: '@cf/zai-org/glm-4.7-flash' };
 const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
 const keyOf = p => p === 'cloudflare' || p === 'auto' ? CLOUD : p === 'openrouter' ? S.key : S.keys[p] || '';
 const nameOf = p => SERVICES[p]?.name || 'Free models, unless you allow paid ones';
@@ -235,6 +239,7 @@ function msgHTML(m, i) {
     + (card && busy && m.content ? artHTML('aria-disabled="true"', 'doc', docs.titleOf(m.content, `Your ${FMT[m.doc.fmt][0]}`), `Writing… ${count(m.content.split(/\s+/).length, 'word', 'words')}`, true) : '')
     + (media && m.content ? media.replace('"media"', '"media after"') : media)
     + (m.doc && !busy ? artHTML('data-a="doc"', 'doc', m.doc.title, `${FMT[m.doc.fmt][0]} · Tap to preview or download`) : '')
+    + (busy ? '' : (m.sent || []).map((s, n) => `<div class="pack">${artHTML(`data-a="site" data-n="${n}"`, s.site ? 'web' : 'box', s.folder, `${s.site ? 'Website' : 'Folder'} · ${count(s.files, 'file', 'files')} · ${s.fmt.toUpperCase()}`)}<button class="solid" data-a="pack" data-n="${n}" aria-label="Download ${esc(s.folder)} as ${s.fmt}">${ICON.save}<span>Download</span></button></div>`).join(''))
     + (busy && m.drawing ? `<div class="wait" role="status">${MARK}${esc(m.drawing)}</div>` : '')
     + (busy && !m.drawing && !m.content && !m.think && !m.web?.steps.length ? `<div class="wait" role="status">${MARK}${esc(run.live.get(m) || 'Thinking')}</div>` : '')
     + (m.err ? `<p class="err" role="alert">${esc(m.err)}</p>` : '')
@@ -246,9 +251,11 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // What was searched and read for this reply, and what it cost.
 function webHTML(m, busy) {
   const w = m.web; if (!w?.steps.length) return '';
-  const s = w.steps.filter(x => x.k === 'search').length, o = w.steps.length - s;
-  const now = busy && runs.get(chat).live.get(m), sum = now ? now + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ');
+  const s = w.steps.filter(x => x.k === 'search').length, o = w.steps.filter(x => x.k === 'page').length, f = w.steps.filter(x => x.k === 'file').length, d = w.steps.filter(x => x.k === 'site').reduce((n, x) => n + (x.n || 0), 0);
+  const now = busy && runs.get(chat).live.get(m), sum = now ? now + '…' : [s && count(s, 'search', 'searches'), o && count(o, 'page opened', 'pages opened'), d && count(d, 'file downloaded', 'files downloaded'), f && count(f, 'file written', 'files written'), w.cost > 0 && `$${w.cost < 0.01 ? w.cost.toFixed(4) : w.cost.toFixed(2)} in total`].filter(Boolean).join(' · ') || 'Website not downloaded';
   const row = x => x.k === 'search' ? `<li>${ICON.dig}<span>${esc(x.q)}<small>${esc(x.err || count(x.n ?? 0, 'result', 'results'))}</small></span></li>`
+    : x.k === 'file' ? `<li>${ICON.doc}<span>${esc(x.path)}<small>${size(x.n)}</small></span></li>`
+    : x.k === 'site' ? `<li>${ICON.save}<span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(host(x.url))}</a><small>${esc(x.err || count(x.n || 0, 'file', 'files'))}</small></span></li>`
     : `<li>${ICON.web}<span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || host(x.url))}</a><small>${esc(x.err || host(x.url))}</small></span></li>`;
   return `<details class="web" ${w.open ? 'open' : ''}><summary>${ICON.globe}<span>${esc(sum)}</span></summary><ul>${w.steps.map(row).join('')}</ul></details>` + (w.note ? `<p class="err">${esc(w.note)}</p>` : '');
 }
@@ -362,7 +369,7 @@ function system(research, guarded, sketch, past = '') {
 async function build(msgs, a) {
   const out = []; let made = [];
   for (const m of msgs) {
-    if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.doc?.own ? `${m.content}\n\n[The text of the file "${m.doc.title}":]\n\n${m.doc.md}` : m.content }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
+    if (m.role === 'assistant') { if (m.content) out.push({ role: 'assistant', content: m.doc?.own ? `${m.content}\n\n[The text of the file "${m.doc.title}":]\n\n${m.doc.md}` : m.content + (m.sent?.length ? `\n\n[In the user's files, with a card in the chat: ${m.sent.map(s => `the folder "${s.folder}", ${s.files} files`).join('; ')}]` : '') }); if (m.files) made.push(...m.files.filter(f => f.kind === 'image')); continue; }
     const parts = [], text = t => parts.push({ type: 'text', text: t }), see = url => parts.push({ type: 'image_url', image_url: { url } });
     for (const f of made.slice(-2)) try {
       if (f.code) { const q = fence(f.code); text(`The picture "${f.name}" you made earlier, drawn with this ${f.lang} code:\n${q}\n${f.code}\n${q}`); } else text(`The picture you made earlier${f.from ? `, from the description "${f.from}"` : ''}${a.sees.includes('image') ? '' : ' (the user can see it, but this model can’t)'}${a.sees.includes('image') ? ':' : '.'}`);
@@ -459,8 +466,9 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: !!S.key, cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, words: last?.content || '',
       texts: [S.persona.text, ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.TOOL])],
+      drive: !msg.n && !fmt && !draws, folders: sentIn(history).map(s => s.folder), got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
-      msg: { content: msg.content, think: msg.think, web: msg.web },
+      msg: { content: msg.content, think: msg.think, web: msg.web, sent: msg.sent },
     };
   }
   async function tool(call) {
@@ -482,7 +490,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     if (end.frames) { noVideo(); base = null; nextRun(c, msg, { frames: true }); continue; }
     if (end.cut) { // the server restarted in the middle, which happens when Olad is updated
       if (cuts++) throw { shown: 'Olad restarted while this reply was being written. Try again.' };
-      msg.content = ''; if (!more.length) { delete msg.think; delete msg.web; } nextRun(c, msg); continue;
+      msg.content = ''; if (!more.length) { delete msg.think; delete msg.web; delete msg.sent; } nextRun(c, msg); continue;
     }
     if (!end.calls) return end.done;
     // Drawing and making files need this page. After that the server goes on.
@@ -493,6 +501,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     nextRun(c, msg);
   }
 }
+const sentIn = msgs => msgs.flatMap(replies).flatMap(m => m.sent || []);
 async function begin(c, msg, r, job) {
   const list = p => [...new Set([call.last(p), ...keysOf(p)])].filter(Boolean);
   const body = JSON.stringify({ ...job, keys: Object.fromEntries(['openrouter', 'cloudflare', job.p, ...(job.painter ? [job.painter.p] : []), ...(job.next || []).map(m => m.p)].map(p => [p, list(p)])) });
@@ -505,7 +514,7 @@ async function begin(c, msg, r, job) {
     return x;
   };
   const io = { get: u => post('get', u), shot: u => post('shot', u), parse: h => new DOMParser().parseFromString(h, 'text/html'), pdf: b => docs.textOf(new Blob([b], { type: 'application/pdf' }), 'pdf') };
-  return talk(job, msg, { call, signal: r.ctl.signal, change: drawLive, note: t => { r.note = t; drawLive(); }, picture: u => addPic(r, u), read: (url, o) => web.read(url, o, io) });
+  return talk(job, msg, { call, signal: r.ctl.signal, change: drawLive, note: t => { r.note = t; drawLive(); }, picture: u => addPic(r, u), files: drive, read: (url, o) => web.read(url, o, io) });
 }
 const addPic = (r, u) => { if (u && !r.pics.includes(u)) r.pics.push(u); };
 const wakers = new Set; // called when the page is looked at again, or the internet is back
@@ -516,7 +525,7 @@ async function follow(msg, r, body) {
   const hear = x => {
     if ('content' in x) msg.content = x.content; if ('think' in x) msg.think = x.think;
     if (x.c) msg.content += x.c; if (x.t) msg.think = (msg.think || '') + x.t;
-    if (x.m) { const open = msg.web?.open; delete msg.web; delete msg.model; delete msg.err; delete msg.drawing; Object.assign(msg, x.m); if (msg.web) msg.web.open = open; r.note = x.note; }
+    if (x.m) { const open = msg.web?.open; delete msg.web; delete msg.sent; delete msg.model; delete msg.err; delete msg.drawing; Object.assign(msg, x.m); if (msg.web) msg.web.open = open; r.note = x.note; }
     for (const u of x.pics || (x.pic ? [x.pic] : [])) addPic(r, u);
     if (x.end) end = x.end;
   };
@@ -571,8 +580,9 @@ function pickFor(m) {
   const all = l.map(x => ({ p: x.p, m: x.id }));
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
   const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
-  if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...BACKUP); if (S.key) all.push({ p: 'openrouter', m: FREE.id }); }
-  return { ...all[0], next: all.slice(1), sees };
+  const build = kind === 'site' && !kinds.some(k => /^(image|video|frames)$/.test(k)) && !web.typed(last.content).length;
+  if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...(build ? [BUILDER] : []), ...BACKUP); if (S.key) all.push({ p: 'openrouter', m: FREE.id }); }
+  return { ...all[0], next: all.slice(1), sees: build && !l.length ? ['text'] : sees };
 }
 // Sends the chat to every chosen model at the same time.
 async function ask() {
@@ -608,7 +618,9 @@ async function finish(c, msgs, fresh) {
   if (msg.err) return;
   // Code that makes a web page opens full screen by itself.
   const page = pagesOf(msg).at(-1);
-  if (page && !msg.files && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
+  const made = msg.sent?.findLast(s => s.site);
+  if (made && c === chat && !layers.length && !document.hidden) openSite(made);
+  else if (page && !msg.files && !page.open && c === chat && !layers.length && !document.hidden) openPage(msg, page);
   const by = asked.get(msg); if (last?.content && by) learn(c, msg, { p: by.p, id: by.m, next: by.next }).catch(() => {});
 }
 // Puts another model's answer in the chat in place of the one on screen.
@@ -636,12 +648,13 @@ async function answer(c, msg, history, last, r, fresh) {
     for (const [i, u] of r.pics.entries()) { const n = msg.files?.length || 0; await addPicture(msg, u); if (msg.files?.length > n && msg.painted?.[i]) msg.files.at(-1).from = msg.painted[i].split('\n\nWhat was said before')[0]; }
     delete msg.painted;
     // Some models answer with the code for a picture instead of drawing it. Then the app draws it.
-    if (done && !msg.files && !msg.err && !draws && !fmt && art.wanted(last?.content || '')) {
+    if (done && !msg.files && !msg.sent?.length && !msg.err && !draws && !fmt && art.wanted(last?.content || '')) {
       const b = blocksOf(msg).findLast(art.drawsIn);
       if (b) await drawBlock(c, msg, b, filesIn(history).filter(f => f.kind === 'image').slice(-4), r);
     }
     if (!done) msg.err = 'The connection dropped before the reply finished.';
     else if (!msg.content && (msg.doc?.own || msg.doc?.copy)) msg.content = `Here is your ${FMT[msg.doc.fmt][0]}.`;
+    else if (!msg.content && msg.sent?.length && !msg.err) msg.content = msg.sent.some(s => s.site) ? 'Your website is ready.' : 'Your files are ready.';
     else if (!msg.content && !msg.files && !msg.err) msg.err = 'The model sent back an empty reply.';
     if (done && !msg.err && !draws) await fileCard(c, msg, fmt, history, last, async () => {
       if (again) return;
@@ -658,7 +671,7 @@ async function answer(c, msg, history, last, r, fresh) {
 
 // Turns the finished reply into the file that the user asked for. again() asks the model once more, without naming the file type.
 async function fileCard(c, msg, fmt, history, last, again) {
-  if (msg.doc?.own || msg.doc?.copy) return;
+  if (msg.doc?.own || msg.doc?.copy || msg.sent?.length) return;
   if (conv.onlyRefuses(msg.content) && (fmt || conv.mentions(last?.content || ''))) { // it says it has no tools for files, but the app does
     const from = !fmt && conv.source(history.slice(0, -1));
     if (from) { msg.doc = copyOf(from, conv.fmtOf(last.content), c); msg.content = `Here is your ${FMT[msg.doc.fmt][0]}.`; return; }
@@ -775,6 +788,8 @@ $('log').onclick = e => {
   else if (a === 'page') openPage(m, pagesOf(m)[n]);
   else if (a === 'run') openPage(m, blocksOf(m)[n]);
   else if (a === 'doc') openView(docOf(m));
+  else if (a === 'site') openSite(m.sent[n]);
+  else if (a === 'pack') getPack(m.sent[n]);
   else if (a === 'file') openView({ kind: 'file', file: findFile(b.dataset.f) });
   else if (a === 'learned') openSettings('mem');
   else if (a === 'alt') { const next = replies(m).find(x => x.n === n); if (next && next !== m) { open(chat, i, next); if (!runs.has(chat) && chats.includes(chat)) save(); drawMsg(next); $('log').querySelector(`[data-i="${i}"] [data-a=alt][data-n="${n}"]`)?.focus(); } }
@@ -799,9 +814,10 @@ function openView(v) {
   if (v.kind === 'file' && !v.file) return;
   view = v; v.tab = 'run';
   const page = v.kind === 'page';
+  const site = v.kind === 'site';
   $('viewTitle').textContent = v.file?.name || v.title;
-  $('viewSub').textContent = v.file ? `${kindName(v.file)} · ${size(v.file.size)}` : page ? 'Preview' : FMT[v.fmt][0];
-  $('viewSize').hidden = $('viewAgain').hidden = !page; $('viewSeg').hidden = !page && !v.file?.code; $('viewSave').hidden = v.file?.kind === 'frames';
+  $('viewSub').textContent = v.file ? `${kindName(v.file)} · ${size(v.file.size)}` : page ? 'Preview' : site ? `${v.sent.site ? 'Website' : 'Folder'} · ${count(v.sent.files, 'file', 'files')} · ${size(v.sent.bytes)}` : FMT[v.fmt][0];
+  $('viewSize').hidden = $('viewAgain').hidden = !page && !(site && v.sent.site); $('viewSeg').hidden = !page && !v.file?.code && !(site && v.sent.site); $('viewSeg').lastElementChild.textContent = site ? 'Files' : 'Code'; if (site && !v.sent.site) v.tab = 'code'; $('viewSave').hidden = v.file?.kind === 'frames';
   $('viewCopy').hidden = !(page || v.kind === 'doc' || ['text', 'word', 'pdf'].includes(v.file?.kind));
   show($('view')); drawView();
 }
@@ -810,6 +826,7 @@ async function drawView() {
   const v = view, stage = $('stage'); clearView();
   for (const b of $('viewSeg').children) b.setAttribute('aria-pressed', b.dataset.v === v.tab);
   const fail = t => { if (view === v) stage.innerHTML = `<p class="none">${esc(t)}</p>`; }, el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+  if (v.kind === 'site') return v.tab === 'code' ? showFiles(v, stage, fail) : showSite(v, stage, fail);
   if (v.tab === 'code') { const pre = el('pre'), c = el('code'); c.textContent = v.code || v.file.code; pre.append(c); return stage.append(pre); }
   if (v.kind === 'page') {
     frame = el('iframe'); frame.title = v.title; frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock'); frame.allow = 'fullscreen';
@@ -840,9 +857,10 @@ addEventListener('message', e => {
   if (e.data?.oladReady && !frame.sent) { frame.sent = true; frame.contentWindow.postMessage({ olad: watched(view.html) }, '*'); }
   else if (typeof e.data?.oladError === 'string' && $('oops').hidden) { view.error = e.data.oladError.slice(0, 400); $('oops').firstElementChild.textContent = 'This page has an error: ' + view.error; $('oops').hidden = false; }
 });
-$('fix').onclick = () => { $('box').value = `The page shows this error: ${view.error}\nPlease fix it and give me the whole page again.`; $('view').close(); fit(); $('box').focus(); };
+$('fix').onclick = () => { $('box').value = view.sent ? `The website in the folder "${view.sent.folder}" shows this error: ${view.error}\nPlease fix it.` : `The page shows this error: ${view.error}\nPlease fix it and give me the whole page again.`; $('view').close(); fit(); $('box').focus(); };
 $('viewSave').onclick = () => {
   const v = view, f = v.file, name = slug(f ? bare(f.name) : v.title);
+  if (v.sent) return menu($('viewSave'), [...['zip', 'tar', 'tar.gz'].sort((a, b) => (b === v.sent.fmt) - (a === v.sent.fmt)).map(fmt => ['save', 'Download .' + fmt, () => getPack({ ...v.sent, fmt })]), ...(wantsPicker ? [['box', 'Save as a folder', () => saveFolder(v.sent.folder, drive, linkTo, toast)]] : [])]);
   const go = fn => async () => { try { await fn(); } catch (e) { console.error(e); toast(e?.shown || e?.error || 'Could not make this file. Check your internet connection and try again.'); } };
   if (v.kind === 'page') return files.save(new Blob([v.code], { type: v.ext === 'js' ? 'text/javascript' : 'text/html' }), name + '.' + v.ext);
   const orig = f && ['save', `Download ${kindName(f).replace(/^(?!PDF|Word)./, c => c.toLowerCase())}`, go(async () => files.save(await files.get(f), f.name))];
@@ -852,11 +870,71 @@ $('viewSave').onclick = () => {
   menu($('viewSave'), [conv(v.fmt), conv(v.fmt === 'pdf' ? 'word' : 'pdf'), ['doc', 'Download Markdown', () => files.save(new Blob([v.md], { type: 'text/markdown' }), name + '.md')]]);
 };
 
+/* ---- Folders in the user's files: websites and what the AI made. src/drive.js keeps them. ---- */
+async function drive(op, x = {}) {
+  if (x.bytes) { let s = ''; for (let i = 0; i < x.bytes.length; i += 32768) s += String.fromCharCode(...x.bytes.subarray(i, i + 32768)); x = { ...x, bytes: btoa(s) }; }
+  return api(`drive/${op}?` + new URLSearchParams({ user: user.id }), x);
+}
+const linkTo = (path, fmt) => '/api/drive/get?' + new URLSearchParams({ user: user.id, path, fmt });
+const openSite = s => openView({ kind: 'site', title: s.folder.split('/').pop(), sent: s });
+// The browser downloads it by itself, so the size of the archive does not matter for this page.
+async function getPack(s, path = s.folder, fmt = s.fmt) {
+  try { const r = fmt === 'file' ? {} : await drive('info', { folder: path }); if (r.error) return toast(r.error); if (r.busy) toast('This folder is still being downloaded, so the archive holds what is there now.'); }
+  catch (e) { return toast(e.error); }
+  const a = document.createElement('a'); a.href = linkTo(path, fmt); a.download = ''; document.body.append(a); a.click(); a.remove();
+}
+async function showSite(v, stage, fail) {
+  stage.innerHTML = '<p class="none">Opening…</p>';
+  try {
+    const r = await drive('see', { folder: v.sent.folder, watch: v.sent.own }); if (view !== v || v.tab !== 'run') return; if (r.error) return fail(r.error); if (!r.site) { v.sent = { ...v.sent, site: false }; return openView(v); }
+    v.at = r.url; frame = document.createElement('iframe'); frame.title = v.title; frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock'); frame.allow = 'fullscreen'; frame.sent = true;
+    frame.classList.toggle('phone', $('viewSize').getAttribute('aria-pressed') === 'true'); frame.src = r.url + r.home.split('/').map(encodeURIComponent).join('/'); stage.replaceChildren(frame);
+  } catch (e) { fail(e?.error || 'This could not be opened. Try again.'); }
+}
+async function showFiles(v, stage, fail) {
+  stage.innerHTML = '<p class="none">Opening…</p>';
+  let r; try { r = await drive('list', { folder: v.sent.folder, max: 6000 }); } catch (e) { return fail(e.error); }
+  if (view !== v || v.tab !== 'code') return; if (r.error) return fail('This folder is no longer in your files.');
+  const root = v.sent.folder; let at = v.dir || root;
+  const box = document.createElement('div'); box.className = 'tree'; stage.replaceChildren(box);
+  const list = () => {
+    v.dir = at; const dirs = new Map, here = [];
+    for (const f of r.list) if (f.path.startsWith(at + '/')) { const rest = f.path.slice(at.length + 1), k = rest.indexOf('/'); if (k < 0) here.push(f); else { const d = rest.slice(0, k); dirs.set(d, (dirs.get(d) || 0) + 1); } }
+    box.innerHTML = (at === root ? '' : `<button data-up>${ICON.go}<span><b>Back</b><small>${esc(at)}</small></span></button>`) + [...dirs].map(([d, n]) => `<button data-d="${esc(d)}">${ICON.box}<span><b>${esc(d)}</b><small>${count(n, 'file', 'files')}</small></span></button>`).join('')
+      + here.map(f => `<button data-f="${esc(f.path)}">${ICON[/\.(png|jpe?g|webp|avif|gif|svg|ico)$/i.test(f.path) ? 'pic' : 'doc']}<span><b>${esc(f.path.split('/').pop())}</b><small>${size(f.size)}</small></span></button>`).join(''); stage.scrollTop = 0;
+  };
+  box.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if ('up' in b.dataset) { at = at.slice(0, at.lastIndexOf('/')); return list(); }
+    if (b.dataset.d) { at += '/' + b.dataset.d; return list(); }
+    if (b.dataset.b !== undefined) return list(); if (b.dataset.get) return getPack(v.sent, b.dataset.get, 'file'); if (!b.dataset.f) return;
+    const path = b.dataset.f, bar = `<button data-b>${ICON.go}<span><b>Back</b><small>${esc(path)}</small></span></button><button data-get="${esc(path)}">${ICON.save}<span><b>Download this file</b></span></button>`; box.innerHTML = bar; stage.scrollTop = 0;
+    if (/\.(png|jpe?g|webp|avif|gif|svg|ico)$/i.test(path)) { const i = new Image; i.alt = path; if (!v.at) try { v.at = (await drive('see', { folder: root })).url; } catch {} i.src = v.at + path.slice(root.length + 1).split('/').map(encodeURIComponent).join('/'); return box.append(i); }
+    try { const t = await drive('read', { path, max: 200000 }); if (t.error) return; const pre = document.createElement('pre'); pre.textContent = t.text + (t.length > t.text.length ? '\n… The rest is in the download.' : ''); if (box.querySelector('[data-get]')?.dataset.get === path) box.append(pre); } catch (e) { toast(e.error); }
+  };
+  list();
+}
+async function drawDisk() {
+  let r; try { r = await drive('tops'); } catch (e) { $('diskList').innerHTML = `<p class="none">${esc(e.error)}</p>`; return; }
+  $('diskUsed').textContent = r.error || `${size(r.used)} of ${size(r.max)} used`;
+  $('diskList').innerHTML = (r.folders || []).map(f => `<li>${artHTML(`data-o="${esc(f.folder)}"`, f.site ? 'web' : 'box', f.folder, `${f.site ? 'Website' : 'Folder'} · ${count(f.files, 'file', 'files')} · ${size(f.bytes)}`)}<button class="bad" data-x="${esc(f.folder)}" aria-label="Delete ${esc(f.folder)}">Delete</button></li>`).join('') || '<li><p class="none">Websites that Olad downloads or builds, and other files it makes, are kept here. Try “Download example.com as a zip”.</p></li>';
+}
+$('diskBtn').innerHTML = ICON.box + 'My files';
+$('diskBtn').onclick = () => { nav(false); $('diskList').innerHTML = '<li><p class="none">Opening…</p></li>'; $('diskUsed').textContent = ''; show($('disk')); drawDisk(); };
+$('diskList').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  try {
+    if (b.dataset.o) { const r = await drive('info', { folder: b.dataset.o }); return r.error ? toast(r.error) : openSite({ ...r, fmt: 'zip' }); }
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Delete for good?'; setTimeout(() => { if (b.isConnected) { b.classList.remove('armed'); b.textContent = 'Delete'; } }, 3000); return; }
+    const r = await drive('delete', { paths: [b.dataset.x] }); if (r.error) toast(r.error); drawDisk();
+  } catch (x) { toast(x?.error || 'Something went wrong. Try again.'); }
+};
+
 /* ---- Library: everything made or added, from every chat ---- */
 let shelf = [];
 $('libBtn').onclick = () => {
   nav(false);
-  shelf = chats.flatMap(c => c.msgs.flatMap(replies).flatMap(m => [...pagesOf(m).map(b => ({ c, icon: 'web', title: pageName(b), sub: 'Web page', open: () => openPage(m, b) })), ...(m.doc ? [{ c, icon: 'doc', title: m.doc.title, sub: FMT[m.doc.fmt][0], open: () => openView(docOf(m)) }] : []), ...(m.files || []).map(f => ({ c, f, icon: f.kind === 'image' ? 'pic' : /^(video|frames)$/.test(f.kind) ? 'vid' : 'doc', title: f.name, sub: kindName(f), open: () => openView({ kind: 'file', file: f }) }))]).reverse());
+  shelf = chats.flatMap(c => c.msgs.flatMap(replies).flatMap(m => [...pagesOf(m).map(b => ({ c, icon: 'web', title: pageName(b), sub: 'Web page', open: () => openPage(m, b) })), ...(m.doc ? [{ c, icon: 'doc', title: m.doc.title, sub: FMT[m.doc.fmt][0], open: () => openView(docOf(m)) }] : []), ...(m.sent || []).map(s => ({ c, icon: s.site ? 'web' : 'box', title: s.folder, sub: s.site ? 'Website' : 'Folder', open: () => openSite(s) })), ...(m.files || []).map(f => ({ c, f, icon: f.kind === 'image' ? 'pic' : /^(video|frames)$/.test(f.kind) ? 'vid' : 'doc', title: f.name, sub: kindName(f), open: () => openView({ kind: 'file', file: f }) }))]).reverse());
   $('libList').innerHTML = shelf.map((x, i) => artHTML(`data-i="${i}"`, x.icon, x.title, `${x.sub} · ${x.c.title}`)).join('') || '<p class="none">Web pages, documents, pictures and files from your chats will show up here.</p>';
   show($('lib'));
   shelf.slice(0, 60).forEach((x, i) => { if (x.f?.kind === 'image') files.url(x.f).then(u => { const im = new Image; im.src = u; im.alt = ''; $('libList').children[i]?.querySelector('i').replaceChildren(im); }, () => {}); });

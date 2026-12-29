@@ -10,22 +10,27 @@ import { Run } from './run.js';
 import { picks } from './picks.js';
 import { SERVICES, goodKey, send, can } from './services.js';
 import { seal, unseal } from './seal.js';
+import { Drive } from './drive.js';
 
 const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
 const SCRYPT = { N: 16384, r: 8, p: 5, maxmem: 64 << 20 };
-const MAX_PART = 1.6e6, MAX_PARTS = 20, MAX_FILES = 150e6, MAX_RELAY = 45e6, MAX_RUN = 16e6;
+const MAX_PART = 1.6e6, MAX_PARTS = 20, MAX_FILES = 150e6, MAX_RELAY = 45e6, MAX_RUN = 16e6, MAX_DRIVE = 8e6;
 const MAX_ITEM = 1.8e6, MAX_USER = 30e6, MAX_ITEMS = 3000, MAX_REPLY = 4e6;
 const sha = s => createHash('sha256').update(s).digest('hex');
 // The first half of the result is stored to check the password; the second half unlocks the data key.
 const stretch = (password, salt) => { const k = scryptSync(password, salt, 64, SCRYPT); return [k.subarray(0, 32), k.subarray(32)]; };
 const lockOf = token => createHash('sha256').update('data key ' + token).digest();
 
+// The name of that object ends up in the address of a preview, so it does not show who the user is.
+const boxOf = s => ({ name: createHash('sha256').update('drive ' + s.user).digest('hex'), key: createHash('sha256').update('drive').update(s.dek).digest() });
+const boxAt = (env, name) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('drive ' + name));
+
 export class Accounts extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     // Objects that only write a reply or read websites keep no tables.
-    if (/^(run|web) /.test(ctx.id.name || '')) return;
+    if (/^(run|web|drive) /.test(ctx.id.name || '')) return;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, created TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -151,24 +156,36 @@ export class Accounts extends DurableObject {
     const s = this.session(token, claimed);
     if (!s) return { error: 'session' };
     if (fresh && !this.allow('run ' + s.user, 600, 60 * MIN)) return { error: 'many' };
-    return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest() };
+    return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) };
   }
+  // The user's files and folders (src/drive.js): which object holds them, and the key that opens them.
+  driveKey(token, claimed) { const s = this.session(token, claimed); return s && boxOf(s); }
+  get box() { return this.drive ??= new Drive(this.ctx.storage, this.site); }
+  async files(op, key, x, site) { this.site ||= site; this.box.self ||= site; return this.box.ask(op, key, x); }
   get run() {
     return this.reply ??= new Run(this.env, this.ctx.storage, (url, o) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web ' + this.ctx.id.name.split(' ')[1])).readSite(url, o, this.site));
   }
   async fetch(req) {
-    const what = new URL(req.url).pathname.slice(1), key = Buffer.from(req.headers.get('X-Key') || '', 'base64');
+    const at = new URL(req.url), what = at.pathname.slice(1), key = Buffer.from(req.headers.get('X-Key') || '', 'base64');
+    if (/^drive /.test(this.ctx.id.name)) {
+      this.site ||= req.headers.get('X-Site');
+      if (what === 'send') return this.box.send(key, at.searchParams.get('path') || '', at.searchParams.get('fmt') || '') || new Response(null, { status: 404 });
+      const r = await this.box.see(req.headers.get('X-Token') || '', at.searchParams.get('path') || '', req.headers.get('Range'));
+      return !r ? new Response(null, { status: 404 }) : r.go ? new Response(null, { status: 302, headers: { Location: r.go } }) : new Response(r.bytes, { status: r.status, headers: r.headers });
+    }
     if (what === 'stop') { await this.run.stop(); return json({}); }
     let r;
     if (what === 'start') {
       this.site = req.headers.get('X-Site');
+      const [name, open] = (req.headers.get('X-Drive') || '').split(' ');
+      if (open) this.run.files = (op, x) => boxAt(this.env, name).files(op, Buffer.from(open, 'base64'), x, this.site);
       const raw = await req.arrayBuffer(); if (raw.byteLength > MAX_RUN) return fail('heavy');
       let job; try { job = JSON.parse(new TextDecoder().decode(raw)); } catch { return fail('request'); }
       r = await this.run.start(key, job); if (!r) return fail('request');
     } else r = await this.run.watch(key);
     return r || fail('lost');
   }
-  alarm() { return this.run.alarm(); }
+  alarm() { return Drive.in(this.sql) ? this.box.alarm() : this.run.alarm(); }
   picks() { return this.sorting ??= picks(this.ctx.storage).finally(() => { this.sorting = null; }); }
   // Reads one website for a reply. This is an object of its own, so that big pages do not slow the reply down.
   async readSite(url, options, site) {
@@ -248,14 +265,33 @@ async function relay(req, env, service, what) {
   return new Response(r.body, { status: r.status < 300 || r.status > 399 ? r.status : 502, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Service': service } });
 }
 
+// Shows a folder of the user's files as a website. The AI or a stranger made these pages, so they run in a sandbox:
+// no cookies, no access to the account or the chats. The secret in the address opens only this folder, for some hours.
+async function see(req, env, url) {
+  const m = url.pathname.match(/^\/see\/([0-9a-f]{64})\/([0-9a-f]{48})\/(.*)$/s);
+  const r = m && /^(GET|HEAD)$/.test(req.method) && await boxAt(env, m[1]).fetch('https://drive/see?' + new URLSearchParams({ path: m[3] }), { headers: { 'X-Token': m[2], ...(req.headers.get('Range') ? { Range: req.headers.get('Range') } : {}) } });
+  const h = new Headers(r ? r.headers : {});
+  h.set('Content-Security-Policy', "sandbox allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock; frame-ancestors 'self'"); h.set('Access-Control-Allow-Origin', '*'); // the sandbox counts as another site
+  h.set('X-Content-Type-Options', 'nosniff'); h.set('Referrer-Policy', 'no-referrer'); h.set('X-Robots-Tag', 'noindex'); h.set('Cache-Control', r && r.ok ? 'private, max-age=600' : 'no-store');
+  if (!r || r.status === 404) { h.set('Content-Type', 'text/html; charset=utf-8'); return new Response('<!doctype html><meta name=viewport content="width=device-width"><p style="font:16px system-ui;padding:24px">This page is not in the folder, or the preview has ended. Open it again from the chat.</p>', { status: 404, headers: h }); }
+  return new Response(r.body, { status: r.status, headers: h });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname;
+    if (path.startsWith('/see/')) return see(req, env, url);
     if (!path.startsWith('/api/')) return new Response('Not found', { status: 404 });
     const db = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
     const token = (req.headers.get('Cookie') || '').match(/(?:^|;\s*)__Host-olad=([0-9a-f]{64})(?:;|$)/)?.[1];
 
     if (path === '/api/me' && req.method === 'GET') return json({ user: token ? await db.me(token) : null });
+    if (path === '/api/drive/get' && req.method === 'GET') { // a link, so that the browser saves big archives while they arrive
+      const s = token && await db.driveKey(token, url.searchParams.get('user')); if (!s) return fail('session');
+      const r = await boxAt(env, s.name).fetch('https://drive/send?' + url.searchParams, { headers: { 'X-Key': Buffer.from(s.key).toString('base64') } });
+      if (!r.ok) return fail('gone');
+      const h = new Headers(r.headers); h.set('Cache-Control', 'no-store'); h.set('X-Content-Type-Options', 'nosniff'); h.set('Content-Security-Policy', "sandbox; default-src 'none'"); return new Response(r.body, { headers: h });
+    }
     if (req.method !== 'POST') return json({ error: 'Not found' }, 404);
     // Other sites cannot send these requests in a visitor's name.
     if (req.headers.get('Origin') !== url.origin) return fail('request');
@@ -275,6 +311,16 @@ export default {
       if (typeof link !== 'string') return fail('request');
       return shot ? web.shot(link, url.hostname, env.BROWSER) : web.get(link, url.hostname);
     }
+    const op = path.match(/^\/api\/drive\/(tops|list|info|read|write|put|move|delete|crawl|wait|stop|see)$/)?.[1];
+    if (op) {
+      if (+(req.headers.get('Content-Length') || 0) > MAX_DRIVE) return fail('heavy');
+      const s = token && await db.driveKey(token, url.searchParams.get('user')); if (!s) return fail('session');
+      const raw = await req.arrayBuffer(); if (raw.byteLength > MAX_DRIVE) return fail('heavy');
+      let x; try { x = JSON.parse(new TextDecoder().decode(raw)); } catch { return fail('request'); }
+      if (op === 'put' && typeof x?.bytes === 'string') x.bytes = Buffer.from(x.bytes, 'base64'); else if (op === 'put') return fail('request');
+      const r = await boxAt(env, s.name).files(op, s.key, x, url.hostname);
+      return json(op === 'see' && r.token ? { ...r, token: undefined, url: `/see/${s.name}/${r.token}/` } : r);
+    }
     const reply = path.match(/^\/api\/run\/(start|watch|stop)$/)?.[1];
     if (reply) {
       const ids = (url.searchParams.get('id') || '').split(',').filter(x => /^[\w-]{8,40}$/.test(x)).slice(0, reply === 'stop' ? 40 : 1);
@@ -282,7 +328,7 @@ export default {
       if (+(req.headers.get('Content-Length') || 0) > MAX_RUN) return fail('heavy');
       const s = token ? await db.runKey(token, url.searchParams.get('user'), reply === 'start') : { error: 'session' };
       if (s.error) return fail(s.error);
-      const tell = (id, body) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${id}`)).fetch(`https://run/${reply}`, { method: 'POST', body, headers: { 'X-Key': Buffer.from(s.key).toString('base64'), 'X-Site': url.hostname } });
+      const tell = (id, body) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${id}`)).fetch(`https://run/${reply}`, { method: 'POST', body, headers: { 'X-Key': Buffer.from(s.key).toString('base64'), 'X-Site': url.hostname, 'X-Drive': `${s.box.name} ${Buffer.from(s.box.key).toString('base64')}` } });
       if (reply === 'stop') { await Promise.all(ids.map(id => tell(id))); return json({}); }
       return tell(ids[0], reply === 'start' ? req.body : undefined);
     }

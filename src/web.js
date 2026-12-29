@@ -3,6 +3,7 @@
 // The user's cookies and keys are never sent to the site, and private addresses are refused.
 const MAX_GET = 3e6, MAX_PDF = 12e6, HOPS = 5;
 const TYPES = /^(text\/|application\/(xhtml\+xml|xml|json|ld\+json|rss\+xml|atom\+xml|pdf)\b)/i;
+export const AGENT = 'Mozilla/5.0 (compatible; Olad/1.0)';
 const no = (error, status = 400) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
 
 // Is this address on the open internet? Takes what DNS answers, as text.
@@ -27,7 +28,7 @@ export function publicUrl(text, self) {
   u.hash = '';
   return u;
 }
-async function resolves(host, signal) {
+export async function resolves(host, signal) {
   const ask = async type => {
     const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`, { headers: { Accept: 'application/dns-json' }, signal });
     return ((await r.json()).Answer || []).filter(a => a.type === 1 || a.type === 28).map(a => a.data);
@@ -40,7 +41,7 @@ async function open(text, self, signal) {
   let u = publicUrl(text, self);
   for (let i = 0; u && i <= HOPS; i++) {
     if (!await resolves(u.hostname, signal)) return null;
-    const r = await fetch(u.href, { redirect: 'manual', signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Olad/1.0)', Accept: 'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8', 'Accept-Language': 'en;q=0.9,*;q=0.5' } });
+    const r = await fetch(u.href, { redirect: 'manual', signal, headers: { 'User-Agent': AGENT, Accept: 'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8', 'Accept-Language': 'en;q=0.9,*;q=0.5' } });
     const to = r.status >= 300 && r.status < 400 && r.headers.get('Location');
     if (!to) return { r, u };
     await r.body?.cancel();

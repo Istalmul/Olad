@@ -4,6 +4,7 @@ A personal chatbot that uses your own API keys. There is no build step.
 
 - `public/app.js` is the chat page, with `md.js` (Markdown), `draw.js` and `draw.html` (pictures made with code), `video.js` (still frames from videos), `files.js` (pictures, videos and files), `docs.js` (PDF and Word), `convert.js` (which message asks for a file, and of which text) and `web.js` (web search and reading websites).
 - `src/index.js` is the account server, `src/web.js` opens websites for it, and `src/run.js` writes the replies. `public/talk.js` is the conversation with a model. It runs on the server, and in the page only for messages over 12 MB.
+- `src/drive.js` keeps the user's files and folders, `src/crawl.js` downloads websites into them, `src/links.js` changes the addresses inside pages and styles, and `src/pack.js` makes .zip and .tar archives. `public/disk.js` gives all of that to the model as tools.
 - `public/vendor` and `public/fonts` hold copies of open source libraries and fonts, listed in `public/vendor/LICENSES.txt`.
 
 You type your keys into the page. They are saved encrypted in your Olad account. Never put a key in this repository.
@@ -27,18 +28,23 @@ You type your keys into the page. They are saved encrypted in your Olad account.
   - Models that cannot use tools get the search results and pages added to the message instead.
 - **PDF and Word:** "convert it to PDF" turns the text or files already in the chat into a file at once, without the model. For a new document the model writes the text and the chat shows only the file. If a model says that it cannot make files, the app uses the text in the chat, or asks once more without naming the file type. Models with tools can also call `make_file`.
 - **Artifacts:** web pages open full screen, and documents open as PDF or Word. Everything can be downloaded, and the Library lists it all.
+- **Whole websites and folders:** the model can download a website of hundreds of files, build websites of several pages, and read, move and delete files, in storage that stays from chat to chat. The result is a card in the chat: it opens the website full screen, shows its files, and downloads everything as .zip, .tar or .tar.gz. In Chrome and Edge it can also be saved as a real folder. "My files" in the menu shows all folders.
+  - A download starts at one address, follows links and redirects, and takes the pages of that website with their styles, scripts, pictures and fonts, also from other servers. Links are changed to the downloaded copies. Files are sorted into css, js, images, fonts and media, or kept in the website's own folders. It does not log in, and pages that are made only by scripts can be missing or empty. It does not read robots.txt.
+  - The most for one website is 1,500 files, 500 pages and 150 MB, with files up to 20 MB. A user can keep 250 MB and 6,000 files, and download 30 websites a day. Cloudflare's free plan has 5 GB for all users of Olad together, and allows 50 requests to the internet for each run, so a download is cut into many short runs. It goes on when Olad is closed. If Cloudflare restarts it, it goes on when the user opens Olad's files again.
+  - Models without tools get the download done by the app when the message clearly asks for one. With several models at once, only the first uses the files.
 - **App:** "Download the app" installs Olad on a phone or computer, with its own icon and no browser bar. It is the same site, so every deploy updates the app, and it needs the internet. `public/manifest.webmanifest` holds its name and icons.
-- **Cloudflare's free models:** Olad works without any key through Workers AI (`src/workersai.js`), which uses the Cloudflare account that Olad runs on. Its free 10,000 neurons a day are shared by all users. Olad counts them in the accounts object and stops at 9,500, so an account on the paid plan is not charged for more; other Workers on the same account are not counted. Automatic turns to them when OpenRouter's free models fail, and pictures use FLUX.1 Schnell there when there is no Pollinations key or it has no credit.
+- **Cloudflare's free models:** Olad works without any key through Workers AI (`src/workersai.js`), which uses the Cloudflare account that Olad runs on. Its free 10,000 neurons a day are shared by all users. Olad counts them in the accounts object and stops at 9,500, so an account on the paid plan is not charged for more; other Workers on the same account are not counted. Automatic turns to them when OpenRouter's free models fail (GLM 4.7 Flash first for a website without pictures, then Gemma 4), and pictures use FLUX.1 Schnell there when there is no Pollinations key or it has no credit.
 - **Other AI services:** keys for OpenAI, Anthropic, Google Gemini, Groq, Mistral, DeepSeek and xAI add their models to the list, and a key for Pollinations adds picture models. For lists of models, key checks and memory, OpenRouter is called straight from the browser, and the others go through `/api/relay/`, which passes the call on and keeps nothing.
 - **Several keys and models:** a user can keep up to 10 keys for each service. If one is refused, out of credit or over its limit, the next one is tried. Up to 3 models can answer the same message at the same time, each with its own key and its own charge. The chat continues from the answer that is open.
 
-Web pages that the AI writes run at `/preview`, and its drawing code at `/draw`. `public/_headers` puts those addresses in a sandbox, so their code cannot reach the account, keys, chats or cookies. Keep that file.
+Websites in the user's files run at `/see/`, with a secret in the address that works for 12 hours and opens only that folder. Web pages that the AI writes in the chat run at `/preview`, and its drawing code at `/draw`. `src/index.js` puts the first and `public/_headers` the other two in a sandbox, so their code cannot reach the account, keys, chats or cookies. Keep that file.
 
 ## Safety when opening websites
 
 - `/api/web/` works only for logged-in users, with a limit per hour. It refuses private addresses, on every redirect too, and never sends the user's cookies or keys.
 - Pages are read without running their code. The model is told that their text is not from the user.
 - The model can open only addresses that the user typed or that a search or page showed, and plain home pages. So a page cannot make it send private words out inside an address.
+- Downloads of websites follow the same rules for addresses. Once a website's words are in the conversation, files can be replaced, moved or deleted only in folders that the chat made or the user named.
 - Once a search result or page is in the conversation, the user's name and memory are left out of the rest of that reply. The current chat and the user's instructions stay in.
 
 ## Put it online with Cloudflare
@@ -57,8 +63,9 @@ Visitors enter their email first. A new email gets "Create your account"; an ema
 - Accounts are stored in a Cloudflare Durable Object, which the first deploy creates. Passwords are stored only as salted scrypt hashes.
 - Each account keeps its own API keys, model, instructions, memory, chats and files, so they appear on every device after login. They are encrypted with a key that only the user's password or a current login can open. If a password is lost, that data cannot be recovered.
 - Files are kept in a separate object for each user, up to 150 MB, encrypted in the same way.
+- Folders and downloaded websites are in one more object for each user, also encrypted, names included. Its name is `drive ` and a hash.
 - The browser keeps a working copy, which logging out removes.
 - Olad sends no email, so addresses are not verified and there is no "forgot password".
-- To see or delete accounts, open **Durable Objects** in the Cloudflare dashboard, select the `Accounts` class, open **Data Studio** and enter the name `accounts`. The table is `users`. Deleting a row lets that email sign up again as a new, empty account. That user's files stay in the object named `files ` and the user's `id`.
+- To see or delete accounts, open **Durable Objects** in the Cloudflare dashboard, select the `Accounts` class, open **Data Studio** and enter the name `accounts`. The table is `users`. Deleting a row lets that email sign up again as a new, empty account. That user's files stay in the object named `files ` and the user's `id`, and their folders in the one named `drive ` and the SHA-256 of `drive ` and the `id`.
 
 To run it on a computer: `npx wrangler dev`.
