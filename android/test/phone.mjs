@@ -29,15 +29,15 @@ const run = async (name, x) => { const r = await link().run(name, { goal: 'Testi
 async function step(name, x, cards = []) { const p = run(name, x); for (const c of cards) if (!await press(c)) ok(`card for ${JSON.stringify(x)}`, false, 'did not show'); return p; }
 const item = (t, re) => +t.split('\n').find(l => /^\[\d+\]/.test(l) && re.test(l))?.match(/\d+/)[0] || 0;
 async function own(label) { // a button of the app's own screen, found by its words
-  for (let i = 0; i < 8; i++) { const m = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml 2>/dev/null; true').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`)); if (m) { sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
+  for (let i = 0; i < 8; i++) { const m = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml 2>/dev/null; true').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`)); if (m) { await wait(5000); /* uiautomator pauses the app's service for a moment */ sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
 }
-async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = await own('Turn on'); for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); return yes && !!code && at(code).state().on; }
+async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = await own('Turn on'); for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); const good = yes && !!code && at(code).state().on; if (!good) pic('0-not-on'); return good; }
 
 try {
   adb('install', '-r', '-g', apk); sh(`settings put secure enabled_accessibility_services ${me}`); sh('settings put secure accessibility_enabled 1'); sh('settings put system screen_off_timeout 1800000'); sh('input keyevent 82');
   sh(`am start -W -n ${PKG}/.Main`); await wait(3000); pic('1-app'); ok('the app opens', /ng\.olad\.phone/.test(sh('dumpsys activity activities | grep -i resumed')));
   ok('Connect', await own('Connect')); await wait(4000);
-  ok('turns on', await turnOn(), sh('logcat -d -t 80 *:E')); await wait(800); pic('2-on'); ok('the red Stop button shows', !!find(STOP));
+  ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the red Stop button shows', !!find(STOP));
   ok('says which phone', /Android/.test(at(code).state().about), at(code).state().about);
 
   let r = await step('phone_screen', {}, [DENY]); ok('“Don’t allow” stops the task', /did not allow/.test(r.text), r.text);

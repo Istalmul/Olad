@@ -24,7 +24,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - name: Build
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq aapt zipalign apksigner >/dev/null
+          sudo apt-get update -q && sudo apt-get install -yq aapt zipalign apksigner python3-pil >/dev/null
           mkdir /tmp/rules && javac -d /tmp/rules android/src/ng/olad/phone/Rules.java android/test/RulesTest.java && java -cp /tmp/rules ng.olad.phone.RulesTest
           keytool -genkeypair -keystore /tmp/k.jks -storepass throwaway -alias a -keyalg RSA -dname CN=Test -validity 30
           KEYSTORE=/tmp/k.jks KEYPASS=throwaway SITE=http://10.0.2.2:9000 TEST=1 sh android/build.sh /tmp/test.apk
@@ -41,3 +41,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'pictures-${{ matrix.api }}', path: /tmp/pictures, if-no-files-found: ignore }
+      - name: Small copies of the pictures, in the log
+        if: always()
+        run: |
+          for f in /tmp/pictures/*; do [ -f "$f" ] && echo "PICTURE $(basename "$f") $(/usr/bin/python3 -c 'import sys,io,base64; from PIL import Image; i=Image.open(sys.argv[1]).convert("RGB"); i.thumbnail((540,1200)); b=io.BytesIO(); i.save(b,"JPEG",quality=60); print(base64.b64encode(b.getvalue()).decode())' "$f")"; done; true
