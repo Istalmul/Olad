@@ -6,6 +6,7 @@ A chatbot, coding agent and AI agent that you run on your own Cloudflare account
 - `src/index.js` is the account server, `src/web.js` opens websites for it, and `src/run.js` writes the replies. `public/talk.js` is the conversation with a model. It runs on the server, and in the page only for messages over 12 MB.
 - `src/drive.js` keeps the user's files and folders, `src/crawl.js` downloads websites into them, `src/links.js` changes the addresses inside pages and styles, and `src/pack.js` makes .zip and .tar archives. `public/disk.js` gives all of that to the model as tools.
 - `src/shared.js` keeps the admin's settings and shared keys, `src/skills.js` the built-in skills, `src/connect.js` works in the user's other apps, `src/ical.js` reads calendars and `src/bridge.js` talks to Blender.
+- `src/tasks.js` runs scheduled tasks, `public/tasks.js` is their page, and `public/when.js` works out their times.
 - `public/admin.js` is the admin page, `public/projects.js` the projects, `public/links.js` the connections, and `public/plan.js` the tools for steps, choices, notes and helper chats. `public/olad-blender.py` is the Blender add-on.
 - `public/vendor` and `public/fonts` hold copies of open source libraries and fonts, listed in `public/vendor/LICENSES.txt`.
 
@@ -29,6 +30,10 @@ Users see no model names, keys or overall instructions. They have their own inst
 
 - **Projects:** chats that share instructions, files and notes. The model saves decisions as notes, shows its steps, asks with buttons, and can start helper chats that work at the same time.
 - **Coding:** the model writes, edits and searches files in folders, runs JavaScript and Python in the page's sandbox, builds websites, looks at the result in a real browser on phone and computer size, and fixes what it sees. A new website is checked like that once by itself. There is no Linux server behind it, so it cannot run programs such as npm or Docker; Cloudflare Containers need the paid plan.
+- **Scheduled tasks:** a user can have 10, once or every hour, day, weekday, week or month. They run on the server (`src/tasks.js`, started by a Durable Object alarm) while Olad is closed, and each answer waits for up to 14 days and opens as a new chat. The model can offer a task in a chat; the user turns it on.
+  - The user's data opens only with their login, so a task keeps its own copy of its words, the user's instructions and those of its project. This copy is not locked with the password. The user's name and memory stay out of it. Only if the user turns it on for a task, the keys to their files and connected apps are kept there too.
+  - The answers are locked: only the user's login opens them.
+  - A run counts as one message. Tasks pause when the user has not opened Olad for 14 days. Tools that need the page, such as Python and drawing, finish when Olad is opened. Tasks use the admin's keys and Cloudflare's models, not a user's own keys.
 - **Connections:** GitHub (repositories, files, branches, pull requests, issues), calendars by their secret iCal address, Blender on the user's computer, and apps with a remote MCP server, such as Notion or Linear. Olad asks before it changes something in an app, unless the user chose "Always". That choice does not count once words from a website or an app are in the conversation. Tokens are in the user's encrypted account.
   - Google's own services need an OAuth client that the admin makes in Google Cloud and adds under Connections.
   - Blender: `public/olad-blender.py` asks Olad for work every few seconds while it is connected, and asks the user before each script. It works from Blender 4.2.

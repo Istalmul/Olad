@@ -1,15 +1,17 @@
 // Tools for bigger work: a list of steps the user can follow, a question with buttons, skills, and what belongs to projects.
 // They only fill in the reply (msg), so they work on the server while the page is closed.
+import { DAYS, good, next, clock } from './when.js';
 const text = d => ({ type: 'string', description: d }), tool = (name, description, properties, required) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const STEPS = tool('show_steps', 'Show the user the steps of a bigger task, and how far you are. Call it at the start, and again with all steps when some are done. Not for simple questions.', { steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['done', 'now', 'next'] } }, required: ['text', 'state'] } } }, ['steps']);
 const ASK = tool('ask_choice', 'Ask the user one question with buttons to pick from, when only they can decide and the answer changes the result. Then stop and wait. The recommended option comes first.', { question: text('One short question'), options: { type: 'array', items: { type: 'object', properties: { label: text('A few words'), about: text('What happens then, in one short sentence') }, required: ['label'] } } }, ['question', 'options']);
 const NOTE = tool('save_note', 'Save something that later chats of this project need to know: a decision, a fact, how the user wants things. One or two sentences.', { note: text('The note') }, ['note']);
 const CHAT = tool('start_chat', 'Start another chat in this project that works on its own on one part of the task, at the same time as this one. It knows the project but not this chat, so give it everything it needs. At most 3 for each message. Only for parts that do not depend on each other.', { title: text('A short name'), task: text('The complete task') }, ['title', 'task']);
 const DATE = tool('add_to_calendar', 'Give the user a card that puts an event in their own calendar with one tap.', { title: text('Name of the event'), start: text('Local time, such as 2027-01-15T14:30, or only the day for the whole day'), end: text('Default one hour later'), place: text('Where'), notes: text('More about it') }, ['title', 'start']);
+const TASK = now => tool('schedule_task', `Give the user a card that sets up a task you do by yourself later or again and again, while they are away. It is now ${now}.`, { name: text('A few words'), task: text('The complete task, as a message to you. You will not know this chat then.'), every: { type: 'string', enum: ['once', 'hour', 'day', 'work', 'week', 'month'], description: 'work: Monday to Friday' }, time: text('Local time, such as 08:00'), date: text('Only for once: the day, such as 2027-01-15'), day: text('For week: the name of the day. For month: 1 to 31') }, ['name', 'task', 'every', 'time']);
 const cut = (s, n) => String(s ?? '').trim().slice(0, n);
 
 // skills: [{ id, name, when, text }]. work: this is a bigger task. project: the chat is in a project. helper: it was started by another chat.
-export function plan({ msg, skills = [], work, project, helper, dates, change }) {
+export function plan({ msg, skills = [], work, project, helper, dates, plans, zone, change }) {
   const SKILL = tool('use_skill', `Read know-how for a kind of task before you start on it. Use it when one of these fits:\n${skills.map(s => `- ${s.id}: ${s.when}`).join('\n')}`, { skill: { type: 'string', enum: skills.map(s => s.id) } }, ['skill']);
   const DO = {
     show_steps({ steps }) {
@@ -24,6 +26,11 @@ export function plan({ msg, skills = [], work, project, helper, dates, change })
       const ok = s => /^\d{4}-\d\d-\d\d(T\d\d:\d\d)?/.exec(String(s || ''))?.[0]; if (!cut(title, 200) || !ok(start)) return 'Give a title, and the start as 2027-01-15T14:30.';
       if ((msg.dates ||= []).length > 9) return 'That is enough for one reply.'; msg.dates.push({ title: cut(title, 200), start: ok(start), end: ok(end) || '', place: cut(place, 300), notes: cut(notes, 1500) }); change(); return 'The user has a card for it. It is in the calendar only after they tap it.';
     },
+    schedule_task({ name, task, every, time, date, day }) {
+      const at = /^\d:/.test(time) ? '0' + time : String(time || ''), d = every === 'week' ? DAYS.findIndex(n => n.slice(0, 3).toLowerCase() === cut(day, 3).toLowerCase()) : parseInt(day), when = { every, at: at.slice(0, 5), zone, ...(every === 'week' || every === 'month' ? { day: d } : {}), ...(every === 'once' ? { date: cut(date, 10) } : {}) };
+      if (!cut(name, 60) || !cut(task, 1)) return 'Give a name and the task.'; if (!good(when)) return 'Give the time as 08:00, with the date as 2027-01-15 for once, or the day for week and month.'; if (!next(when)) return 'That time has already passed.';
+      if ((msg.tasks ||= []).length > 4) return 'That is enough for one reply.'; msg.tasks.push({ name: cut(name, 60), text: cut(task, 12000), when }); change(); return 'The user has a card for it. The task is on only after they tap it and save. Tell them so in a few words.';
+    },
     save_note({ note }) { if (!cut(note, 500)) return 'Write the note.'; (msg.notes ||= []).push(cut(note, 500)); change(); return 'Saved for all chats of this project.'; },
     start_chat({ title, task }) {
       if (!cut(task, 1)) return 'Write the task.'; if ((msg.spawn ||= []).length > 2) return 'No more chats can be started for this message.';
@@ -31,5 +38,5 @@ export function plan({ msg, skills = [], work, project, helper, dates, change })
     },
     use_skill({ skill }) { const s = skills.find(s => s.id === skill || s.name === skill); if (!s) return 'There is no such skill. There are: ' + skills.map(s => s.id).join(', '); if (!(msg.used ||= []).includes(s.name)) msg.used.push(s.name); change(); return s.text; },
   };
-  return { tools: [...(skills.length ? [SKILL] : []), ...(work ? [STEPS, ASK] : []), ...(dates ? [DATE] : []), ...(project ? [NOTE, ...(helper ? [] : [CHAT])] : [])], run: (name, x) => Object.hasOwn(DO, name) ? DO[name](x || {}) : '' };
+  return { tools: [...(skills.length ? [SKILL] : []), ...(work ? [STEPS, ASK] : []), ...(dates ? [DATE] : []), ...(plans ? [TASK(clock(zone))] : []), ...(project ? [NOTE, ...(helper ? [] : [CHAT])] : [])], run: (name, x) => Object.hasOwn(DO, name) ? DO[name](x || {}) : '' };
 }

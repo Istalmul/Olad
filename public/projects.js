@@ -60,7 +60,7 @@ export function projects(x) {
     drive('delete', { paths: [p.folder] }).catch(() => {});
   };
   return {
-    of, home, side, edit,
+    of, home, side, edit, has: id => !!find(id),
     tap(e) {
       const b = e.target.closest('[data-p],[data-c]'), p = of(x.chat); if (!b || !p) return false;
       if (b.dataset.c) { const c = x.chats.find(c => c.id === b.dataset.c); if (c) x.go(c); } else edit(p, b.dataset.p); return true;
