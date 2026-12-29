@@ -212,6 +212,7 @@ export function oldScreens(messages) {
      sys                        the system message with tools and without, each before and after a website's words came in
      able, on, research         may use tools, may use the web, is deep research
      canSearch, cheap           has an OpenRouter key, and the model to search with
+     fast                       a phone task with an automatic model: when a model is slow, a quicker one goes on
      quick                      asks a model that thinks first to think less
      next                       models that take over, in order, when one fails: [{ p, model, quick }]
      words, texts, links        the user's message, and what decides which addresses may be opened
@@ -300,7 +301,7 @@ export async function talk(job, msg, io) {
   // Uses a tool of a connected app. What changes something there waits for the user's tap.
   async function useApp(name, x) {
     const phone = name.startsWith('phone_');
-    if (phone) { if (state.tapped === state.round) return 'Not done: only one step on the phone at a time, because each one changes the screen. Look at the result of the first step, then go on.'; state.tapped = state.round; state.phone = true; }
+    if (phone) { if (state.tapped === state.round) return 'Not done: only one call for the phone at a time, because each one changes the screen. Look at the result of the first one, then go on.'; state.tapped = state.round; state.phone = true; }
     const q = apps.asks(name, x, state.guarded);
     if (q) { if ((msg.asks ||= []).length > 5) return 'Too many things wait for the user. Stop here.'; msg.asks.push({ ...q, name, args: x || {} }); io.change(); return { stop: true, text: 'This waits for the user, who sees a card with what you want to do and the buttons Allow and Don’t allow. It has not happened yet. Stop here, and say in one short sentence what you are about to do.' }; }
     const s = step({ k: 'app', q: phone ? 'Phone: ' + (typeof x?.goal === 'string' && x.goal.trim() || name.slice(6)).slice(0, 90) : name.replace(/__/g, ': ').replace(/_/g, ' ') }, phone ? 'Using your phone' : name === 'blender_run' ? 'Working in Blender' : `Using ${name.split('_')[0]}`);
@@ -321,7 +322,7 @@ export async function talk(job, msg, io) {
       const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
       body.messages = said ? [...base, { role: 'assistant', content: said }, { role: 'user', content: CONTINUE }] : base;
       try {
-        const got = await listen(p, body, msg, io, state, next.length ? 30e3 : free ? 60e3 : 240e3, free ? 60e3 : 240e3);
+        const got = await listen(p, body, msg, io, state, next.length ? state.phone || job.fast ? 15e3 : 30e3 : free ? 60e3 : 240e3, free ? 60e3 : 240e3);
         if (!got.cut || got.calls.length) return got;
         if (msg.content.length - from - said.length < 200 || ++cuts > 3) { msg.err = 'The reply was cut off at the model’s length limit. Ask it to go on, or pick a model that can write longer replies.'; return got; }
         io.note('Writing the rest');
@@ -344,6 +345,13 @@ export async function talk(job, msg, io) {
       }
     }
   }
+  // A task on the phone takes several answers. After a slow one the next model tries, twice at most, and then the quickest of them stays.
+  function quicker(ms) {
+    const me = { p, model: body.model, quick: !!body.reasoning }, seen = state.pace ||= [], had = seen.find(m => m.p === me.p && m.model === me.model); if (had) had.ms = ms; else seen.push({ ...me, ms });
+    if (ms < 8000) return; const fresh = seen.length < 3 && next.find(m => m.model !== 'openrouter/free' && !seen.some(s => s.p === m.p && s.model === m.model)), to = fresh || [...seen].sort((a, b) => a.ms - b.ms)[0];
+    if (to.p === me.p && to.model === me.model) return;
+    next = [...next.filter(m => m !== to), me]; use(to); state.use = { p, model: body.model, quick: !!body.reasoning }; state.next = next;
+  }
   // A model that asks in plain text, without the tool for it: its questions become buttons too. If that fails, the text stays.
   async function buttons() {
     const t = msg.content.trim(); if (!job.ask || job.draws || msg.err || msg.choice || msg.asks || msg.connect || msg.sent || msg.spawn || !asksUser(t)) return;
@@ -363,7 +371,8 @@ export async function talk(job, msg, io) {
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
     io.note(!w.steps.length ? '' : /^(file|look)$/.test(w.steps.at(-1).k) ? 'Working on the files' : w.steps.at(-1).k === 'app' ? 'Thinking' : 'Thinking about what was found');
     let got; const from = msg.content.length;
-    try { got = await ask(from); }
+    const began = Date.now();
+    try { got = await ask(from); if (job.fast) quicker(Date.now() - began); }
     catch (e) {
       if (state.final && !signal.aborted) { msg.content = state.final; delete msg.err; await box?.finish(); return { done: true }; } // the website is finished, only the check was not
       const refused = !state.round && [400, 404, 413, 415, 422].includes(e?.status);
