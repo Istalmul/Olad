@@ -4,10 +4,10 @@
 // found only with its secret code. Nothing is stored: a job waits in memory until the program takes it.
 const FRESH = 15e3, WAIT = 170e3, HOLD = 20e3;
 export class Bridge {
-  constructor() { this.seen = 0; this.about = ''; this.jobs = []; this.open = new Map; this.held = null; }
-  state() { return { on: !!this.held || Date.now() - this.seen < FRESH, about: this.about }; }
-  poll({ about, wait, off }) {
-    this.seen = Date.now(); this.about = String(about || '').slice(0, 80); this.held?.({});
+  constructor() { this.seen = 0; this.about = ''; this.v = 1; this.jobs = []; this.open = new Map; this.held = null; }
+  state() { return { on: !!this.held || Date.now() - this.seen < FRESH, about: this.about, v: this.v }; }
+  poll({ about, wait, off, v }) {
+    this.seen = Date.now(); this.about = String(about || '').slice(0, 80); this.held?.({}); this.v = Number.isInteger(v) ? v : 1;
     this.gone = off; if (off) { this.seen = 0; this.jobs = []; this.fail('off'); return {}; }
     // The phone does one job at a time and answers before it asks again, so a job that it still has was lost on the way.
     if (wait) this.fail('lost', id => !this.jobs.some(j => j.id === id));

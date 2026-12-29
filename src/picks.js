@@ -3,12 +3,13 @@
 import { SERVICES } from './services.js';
 import { plain } from '../public/pick.js';
 
-export const KINDS = ['chat', 'code', 'site', 'hard', 'draw'];
+export const KINDS = ['chat', 'code', 'site', 'hard', 'phone', 'draw'];
 const FRESH = 6 * 3600e3;
 // good: how much good answers count against quick ones. arena: the kinds of Design Arena votes that tell. cap: the most
 // dollars that a million tokens of reply may cost.
 const RULES = {
   chat: { good: .6, arena: ['codecategories'], cap: 3 }, code: { good: .75, arena: ['codecategories', 'fullstack'], cap: 20 }, site: { good: .8, arena: ['website', 'fullstack'], cap: 20 },
+  phone: { good: .4, arena: ['codecategories'], cap: 3 }, // many short steps, so quick answers count more
   hard: { good: .8, arena: ['codecategories'], cap: 20 }, draw: { good: .8, arena: ['image'], cap: 60 },
 };
 // Models that do not hold a conversation: safety filters, search helpers, and one that only picks tools.
@@ -27,7 +28,7 @@ export function rank(all, fast, now = Date.now()) {
   const top = Math.max(1, ...all.map(m => score(m, 'intelligence_index') || 0));
   // How good the answers are, from 0 to 1. Many models have no scores. Then what the paid version costs is a hint, but never beats a good score.
   const quality = (m, kind) => {
-    const smart = score(m, 'intelligence_index'), v = votes(m, RULES[kind].arena), think = kind === 'chat' || kind === 'hard';
+    const smart = score(m, 'intelligence_index'), v = votes(m, RULES[kind].arena), think = /^(chat|hard|phone)$/.test(kind);
     if (think && smart !== null) return smart / top;
     if (v !== null) return think ? v * .7 : v;
     if (smart !== null && kind !== 'draw') return smart / top;
@@ -45,7 +46,7 @@ export function rank(all, fast, now = Date.now()) {
       if (pay === 'free' ? a !== 0 || b !== 0 : !(b > 0 && b * 1e6 <= cap)) return false;
       if (draw) return makes;
       const most = m.top_provider?.max_completion_tokens;
-      return !makes && m.supported_parameters?.includes('tools') && m.context_length >= 32000 && !(kind !== 'chat' && most && most < 8000);
+      return !makes && m.supported_parameters?.includes('tools') && m.context_length >= 32000 && !(!/^(chat|phone)$/.test(kind) && most && most < 8000);
     }).map(m => ({ score: good * quality(m, kind) + (1 - good) * (speed.get(m.id) ?? .3), m })).sort((x, y) => y.score - x.score).slice(0, pay === 'free' ? 12 : 30).map(({ m }) => {
       const r = m.reasoning;
       return { id: m.id, name: m.name || m.id, sees: m.architecture?.input_modalities || ['text'], makes: m.architecture?.output_modalities || ['text'], tools: !draw && true, quick: !!r && r.default_enabled !== false && (r.supported_efforts === null || !!r.supported_efforts?.includes('low')) };
@@ -55,11 +56,11 @@ export function rank(all, fast, now = Date.now()) {
 }
 // Keeps the answer for some hours. An old answer is better than none.
 export async function picks(storage) {
-  const had = await storage.get('picks3');
+  const had = await storage.get('picks4');
   if (had && Date.now() - had.at < FRESH) return had.picks;
   try {
     const list = async q => { const r = await fetch(SERVICES.openrouter + '/models?limit=1000&' + q, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('models ' + r.status); return (await r.json()).data; };
     const [all, fast] = await Promise.all([list('output_modalities=all'), list('sort=latency-low-to-high').then(l => l.map(m => m.id), () => [])]);
-    const now = { at: Date.now(), picks: rank(all, fast) }; await storage.put('picks3', now); return now.picks;
+    const now = { at: Date.now(), picks: rank(all, fast) }; await storage.put('picks4', now); return now.picks;
   } catch (e) { console.error(e); return had?.picks || null; }
 }

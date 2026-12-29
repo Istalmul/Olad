@@ -35,7 +35,7 @@ export class Shared {
   open() { const keys = this.get('keys'), w = this.get('works'); return Object.keys(w).filter(p => p === 'cloudflare' || keys[p]?.length).flatMap(p => w[p].list.filter(m => m.on && !m.down).map(({ on, down, ...m }) => ({ ...m, p, makes: ['text'] }))); }
   putWorks({ p, full, list }) {
     if (!known(p, this.get('apis')) || !Array.isArray(list) || list.length > 200 || !list.every(m => m && str(m.id, 200) && m.id && str(m.name, 200))) return { error: 'request' };
-    const all = { ...this.get('works'), [p]: { t: Date.now(), full: full === true, list: list.map(m => ({ id: m.id, name: m.name || m.id, sees: ['text', 'image', 'video'].filter(k => k === 'text' || m.sees?.includes?.(k)), tools: m.tools !== false, quick: !!m.quick, pay: !!m.pay, on: !!m.on })) } };
+    const all = { ...this.get('works'), [p]: { t: Date.now(), full: full === true, list: list.map(m => ({ id: m.id, name: m.name || m.id, sees: ['text', 'image', 'video'].filter(k => k === 'text' || m.sees?.includes?.(k)), tools: m.tools !== false, quick: !!m.quick, ...(m.ms > 0 && m.ms < 1e6 ? { ms: Math.round(m.ms) } : {}), pay: !!m.pay, on: !!m.on })) } };
     if (JSON.stringify(all).length > 4e5) return { error: 'request' };
     this.put('works', all); return {};
   }

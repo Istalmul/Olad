@@ -370,7 +370,7 @@ const bridgeAt = (env, code) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('bridge
 async function bridge(req, env, what) {
   const code = req.headers.get('X-Olad-Code') || ''; if (!/^[a-z0-9]{24,64}$/.test(code) || +(req.headers.get('Content-Length') || 0) > 8e6) return fail('request');
   const x = await req.json().catch(() => null); if (!x) return fail('request');
-  return json(what === 'poll' ? await bridgeAt(env, code).polled({ about: x.about, wait: x.wait === true, off: x.off === true }) : await bridgeAt(env, code).finished(x));
+  return json(what === 'poll' ? await bridgeAt(env, code).polled({ about: x.about, wait: x.wait === true, off: x.off === true, v: x.v }) : await bridgeAt(env, code).finished(x));
 }
 // Connections of the user to other systems (src/connect.js). The tokens in them are used and not kept.
 async function link(op, x, env, url, s, db) {

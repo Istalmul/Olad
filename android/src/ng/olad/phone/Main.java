@@ -21,7 +21,8 @@ import android.widget.Toast;
 
 /** The only screen: connect this phone to an Olad account, give the right, and turn it on or off. */
 public class Main extends Activity {
-  private TextView state; private Button go, link, right; private final Handler clock = new Handler(Looper.getMainLooper());
+  private TextView state; private Button go, link, right; private final Button[] asks = new Button[3];
+  private static final String[] ASKS = { "Before each task, and before Send, Pay or Delete", "Only before paying, deleting or changing settings", "Never. Just do what I ask" }; private final Handler clock = new Handler(Looper.getMainLooper());
   private final Runnable tick = new Runnable() { public void run() { show(); clock.postDelayed(this, 1000); } };
 
   private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -51,12 +52,19 @@ public class Main extends Activity {
     box.addView(text("Android calls it Accessibility. Choose Olad Phone and turn it on. If Android says “Restricted setting”, open App info below, tap the three dots, choose Allow restricted settings, and try again.", 16, false));
     box.addView(right = button("Open Accessibility", v -> rights()));
     box.addView(button("App info", v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
+    box.addView(text("3. When should it ask you?", 19, true));
+    for (int i = 0; i < 3; i++) { int n = i; box.addView(asks[i] = button(ASKS[i], v -> choose(n))); }
     box.addView(text("What it does", 19, true));
-    box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou allow each task first. It asks again before it taps things like Send, Pay or Delete.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nIt turns off when you tap Stop, when the screen locks, and after 20 minutes without work.", 16, false));
+    box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou choose above when it asks you first.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nA small blue eye shows at the top while it is on. It turns off when you tap the eye, when the screen locks, and after 20 minutes without work.", 16, false));
     box.addView(button("Disconnect: make a new code", v -> { if (Hands.me != null) Hands.me.off("Disconnected"); Code.forget(this); Toast.makeText(this, "The old code no longer works.", Toast.LENGTH_LONG).show(); show(); }));
     paint(go, true); ScrollView s = new ScrollView(this); s.setBackgroundColor(dark() ? 0xFF0F1120 : 0xFFFFFFFF); s.addView(box); s.setFitsSystemWindows(true);
     s.setOnApplyWindowInsetsListener((v, i) -> { android.graphics.Insets n = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()); v.setPadding(n.left, n.top, n.right, n.bottom); return i; });
     setContentView(s);
+  }
+  private void choose(int n) {
+    if (n == Code.level(this)) return; if (n != Code.NEVER) { Code.level(this, n); show(); return; }
+    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA small blue eye stays at the top of the screen. Tap it to stop Olad. Olad still stays out of the bank, money and password apps that it knows.")
+      .setPositiveButton("Work without asking", (d, w) -> { Code.level(this, n); show(); }).setNegativeButton("Keep asking", null).show();
   }
   private void rights() {
     Toast.makeText(this, "Choose Olad Phone and turn it on.", Toast.LENGTH_LONG).show(); startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -65,6 +73,7 @@ public class Main extends Activity {
   private void show() {
     boolean ready = Hands.me != null, linked = Code.kept(this), on = ready && Hands.me.on();
     put(state, on ? "On. " + Hands.me.note() : !linked ? "Off. Connect your Olad account first." : !ready ? "Off. Give the right in step 2." : "Off. Olad can’t see or do anything on this phone.");
+    for (int i = 0; i < 3; i++) { boolean me = i == Code.level(this); if (!Boolean.valueOf(me).equals(asks[i].getTag())) { asks[i].setTag(me); asks[i].setSelected(me); paint(asks[i], me); asks[i].setText((me ? "✓  " : "") + ASKS[i]); } }
     put(go, on ? "Turn off" : "Turn on"); go.setEnabled(on || (ready && linked)); go.setAlpha(go.isEnabled() ? 1 : .45f); put(link, linked ? "Connect again" : "Connect"); put(right, ready ? "Right given. Open Accessibility" : "Open Accessibility");
   }
   @Override protected void onResume() { super.onResume(); tick.run(); }

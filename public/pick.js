@@ -6,8 +6,9 @@ const CODE = /```|\b(code|coding|program(ming)?|python|javascript|typescript|jav
 const HARD = /\b(prove|solve|calculate|equation|integral|derivative|physics|chemistry|analy[sz]e|compare|strategy|business plan|essay|thesis|step by step|research|report|presentation|slides|power ?point|pitch deck|proposal)\b/i;
 const PHOTO = /\b(photos?|photograph|realistic|pictures?|images?|pics?|paintings?|wallpapers?|art|artwork|portrait)\b/i, EXACT = /\b(charts?|graphs?|diagrams?|logos?|icons?|svg|python|code|text|flyers?|banners?)\b/i;
 
-// page: the last reply had a web page in it. picture: the user asks for a picture.
-export function kindOf(text, { deep, page, picture } = {}) {
+// phone: a task on the user's phone. page: the last reply had a web page in it. picture: the user asks for a picture.
+export function kindOf(text, { deep, page, picture, phone } = {}) {
+  if (phone && !deep) return 'phone';
   if (deep) return 'hard';
   if (picture) return PHOTO.test(text) && !EXACT.test(text) ? 'draw' : 'code';
   if (SITE.test(text) && MAKE.test(text)) return 'site';
@@ -15,6 +16,9 @@ export function kindOf(text, { deep, page, picture } = {}) {
   if (page && MAKE.test(text)) return 'site';
   return HARD.test(text) || text.length > 1500 ? 'hard' : 'chat';
 }
+// Work on the user's phone, for those who connected it: many small steps, where a quick model matters most.
+const PHONE = /\b(phone|screen|android|apps?|whats ?app|youtube|tik ?tok|instagram|facebook|messenger|telegram|snapchat|twitter|spotify|gmail|chrome|maps|play ?store|contacts|camera|gallery|settings|alarm|clock|sms|jumia)\b/i, DO = /\b(open|launch|start|go to|use|tap|click|press|scroll|swipe|type|send|call|play|search|find|check|look|read|reply|message|turn (on|off)|set|close|stop|go back)\b/i;
+export const onPhone = text => PHONE.test(text) && DO.test(text) && !/\b(build|create|design|code|develop|websites?|web ?pages?|web ?apps?|html|logo|write me)\b/i.test(text);
 // Services with models that are free with a key, checked 2026-12-29, best first. sees: understands pictures.
 // always: these models cost nothing in any account. The others are free only while the account has no billing, so the owner turns them on.
 export const SPARE = {
@@ -32,16 +36,17 @@ export const plain = id => id.toLowerCase().replace(/^.*\//, '').replace(/:.*$/,
 // Sorts the models that the owner tested, best first for this kind of message. A model without scores comes after the
 // others: the ones made for code first when code is asked, then the bigger ones, as far as the names tell.
 export function best(models, picks, kind, need = '') {
-  const l = picks?.order?.[kind] || [], big = id => Math.max(0, ...[...id.matchAll(/(\d+(?:\.\d+)?)b\b/gi)].map(m => +m[1]));
+  const l = picks?.order?.[kind] || picks?.order?.[kind === 'phone' ? 'chat' : kind] || [], big = id => Math.max(0, ...[...id.matchAll(/(\d+(?:\.\d+)?)b\b/gi)].map(m => +m[1]));
+  const slow = m => kind === 'phone' && m.ms > 5000 ? 2e4 : kind === 'phone' && m.tools === false ? 4e4 : 0;
   const at = m => { const i = l.indexOf(plain(m.id)); return i >= 0 ? i : 1e4 - Math.min(big(m.id), 2000) - (/^(code|site)$/.test(kind) && /cod(e|er|ing)\b/i.test(m.id) ? 3000 : 0); };
-  return models.filter(m => !need || m.sees.includes(need)).map(m => [at(m), m]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  return models.filter(m => !need || m.sees.includes(need)).map(m => [at(m) + slow(m), m]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }
 
 /* picks: from /api/picks. need: 'image' or 'video' when the chat has them. paid: may cost credit.
    router: has an OpenRouter key. others: { service: its models } for the user's other keys, used only when paid is on. */
 export function choose(picks, kind, { need = '', paid, router, others = {} }) {
   const fits = m => !need || m.sees.includes(need), out = [], add = (p, m) => { if (!out.some(x => x.p === p && x.id === m.id)) out.push({ ...m, p }); };
-  const from = (pay, k) => (picks?.[pay]?.[k] || []).filter(fits);
+  const from = (pay, k) => (picks?.[pay]?.[k] || picks?.[pay]?.[k === 'phone' ? 'chat' : k] || []).filter(fits);
   const collect = (pay, k) => { for (const m of from(pay, k)) {
     if (pay === 'paid') for (const p in others) { const same = others[p].find(x => plain(x.id) === plain(m.id)); if (same) add(p, { ...m, ...same, sees: same.sees, tools: m.tools, quick: false }); }
     if (router) add('openrouter', m);
