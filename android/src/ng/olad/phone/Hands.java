@@ -1,0 +1,271 @@
+package ng.olad.phone;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.HardwareBuffer;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Base64;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Asks Olad for work while the user has it turned on, and does it on the screen, one step at a time.
+ * The user allows each task here on the phone, so nothing that Olad or a website says can skip that.
+ */
+public class Hands extends AccessibilityService {
+  static volatile Hands me;
+  private static final long IDLE = 20 * 60_000L, TASK = 10 * 60_000L, ANSWER = 70_000L;
+  private final Handler ui = new Handler(Looper.getMainLooper());
+  private volatile boolean on; private volatile int turn; private volatile String note = "Connecting"; private volatile long last;
+  private volatile HttpURLConnection line; private volatile CountDownLatch asking;
+  private volatile String code = ""; private String task = ""; private long until; // the chat that the user allowed, and how long that counts
+  private List<AccessibilityNodeInfo> items = new ArrayList<>(); private String itemsOf = "";
+  private View stop, card;
+  private final BroadcastReceiver dark = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { off("The screen was locked"); } };
+
+  @Override protected void onServiceConnected() { me = this; registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); }
+  @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+  @Override public void onInterrupt() {}
+  @Override public boolean onUnbind(Intent i) { off(""); if (me == this) { me = null; try { unregisterReceiver(dark); } catch (IllegalArgumentException ignored) {} } return super.onUnbind(i); }
+  @Override public void onDestroy() { off(""); if (me == this) me = null; super.onDestroy(); }
+
+  boolean on() { return on; }
+  String note() { return note; }
+
+  /* ---- On and off. Both run on the main thread. ---- */
+  synchronized boolean turnOn() {
+    if (on) return true; if (!Code.kept(this)) return false;
+    on = true; code = Code.of(this); task = ""; note = "Connecting"; last = SystemClock.elapsedRealtime(); int mine = ++turn; showStop(); new Thread(() -> listen(mine), "olad").start(); return true;
+  }
+  synchronized void off(String why) {
+    if (!on) return; on = false; turn++; note = why; task = ""; CountDownLatch a = asking; if (a != null) a.countDown(); HttpURLConnection c = line;
+    // Olad is told, so that a chat does not wait for a phone that is off.
+    new Thread(() -> { if (c != null) c.disconnect(); if (on) return; try { post("poll", new JSONObject().put("off", true), 10_000); } catch (IOException | JSONException ignored) {} }).start(); ui.post(() -> { drop(stop); stop = null; drop(card); card = null; });
+  }
+
+  /* ---- Talking to Olad ---- */
+  private JSONObject post(String what, JSONObject body, int wait) throws IOException, JSONException {
+    HttpURLConnection c = (HttpURLConnection) new URL(Site.URL + "/api/bridge/" + what).openConnection(); line = c;
+    try {
+      c.setRequestMethod("POST"); c.setConnectTimeout(15_000); c.setReadTimeout(wait); c.setInstanceFollowRedirects(false); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Olad-Code", code); c.setRequestProperty("User-Agent", "Olad-Phone/1.0");
+      byte[] b = body.toString().getBytes(StandardCharsets.UTF_8); c.setFixedLengthStreamingMode(b.length); try (OutputStream o = c.getOutputStream()) { o.write(b); }
+      if (c.getResponseCode() != 200) throw new IOException("Olad answered with error " + c.getResponseCode());
+      ByteArrayOutputStream all = new ByteArrayOutputStream(); try (InputStream i = c.getInputStream()) { byte[] part = new byte[8192]; for (int n; (n = i.read(part)) > 0;) { all.write(part, 0, n); if (all.size() > 400_000) throw new IOException("Too long"); } }
+      return new JSONObject(all.toString("UTF-8"));
+    } finally { line = null; c.disconnect(); }
+  }
+  private boolean live(int mine) { return on && turn == mine; }
+  private void listen(int mine) {
+    int bad = 0; JSONObject hello = new JSONObject(); try { hello.put("about", Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE).put("wait", true); } catch (JSONException ignored) {}
+    while (live(mine)) {
+      try {
+        JSONObject job = post("poll", hello, 40_000); bad = 0; if (!live(mine)) return; note = "Waiting for a task from your chats.";
+        if (job.has("code")) {
+          JSONObject said; try { said = work(new JSONObject(job.getString("code")), mine); } catch (Exception e) { said = new JSONObject().put("error", "This step did not work: " + e.getClass().getSimpleName()); }
+          said.put("id", job.getString("id")); last = SystemClock.elapsedRealtime();
+          if (!live(mine)) said = new JSONObject().put("id", job.getString("id")).put("error", OFF); // nothing more leaves the phone after Stop
+          for (int i = 0; i < 3; i++) try { post("done", said, 30_000); break; } catch (IOException e) { if (i == 2) throw e; SystemClock.sleep(800); }
+        }
+      } catch (IOException | JSONException e) { if (!live(mine)) return; bad++; note = "Waiting for the internet."; SystemClock.sleep(Math.min(20_000, 1000L * bad)); }
+      if (live(mine) && SystemClock.elapsedRealtime() - last > IDLE) { ui.post(() -> off("Turned off after 20 minutes without work")); return; }
+    }
+  }
+
+  private static final String OFF = "The user stopped it. Do not try again until they ask.", NO = "The user did not allow this. Do not try another way.";
+  private JSONObject say(String t) throws JSONException { return new JSONObject().put("text", t); }
+
+  /* ---- One step ---- */
+  private JSONObject work(JSONObject j, int mine) throws Exception {
+    if (getSystemService(KeyguardManager.class).isKeyguardLocked()) return say("The phone is locked. The user has to unlock it.");
+    String chat = j.optString("chat"), op = j.optString("op"), goal = j.optString("goal"), words = str(j.optString("words"));
+    long now = SystemClock.elapsedRealtime();
+    if (chat.isEmpty() || !chat.equals(task) || now > until) { if (!ask("Olad wants to use your phone", words.isEmpty() ? "For what you asked in your chat." : "You asked: “" + words + "”", "Allow", mine)) return say(live(mine) ? NO : OFF); task = chat; }
+    until = SystemClock.elapsedRealtime() + TASK; note = "Working. " + goal;
+    if (op.equals("apps")) return say(apps());
+    if (op.equals("do")) { String r = act(j, mine); if (!live(mine)) return say(OFF); if (r.startsWith("!")) return say(r.substring(1)); SystemClock.sleep(j.optString("action").equals("open_app") ? 1800 : 900); if (!live(mine)) return say(OFF); return screen(r, j.optBoolean("see")); }
+    return screen("", j.optBoolean("see"));
+  }
+  private AccessibilityNodeInfo root() { for (int i = 0; i < 12; i++) { AccessibilityNodeInfo r = getRootInActiveWindow(); if (r != null) return r; SystemClock.sleep(150); } return null; }
+  private static String str(CharSequence s) { return s == null ? "" : s.toString().replaceAll("\\s+", " ").trim(); }
+  private static String cut(String s, int n) { return s.length() > n ? s.substring(0, n) + "…" : s; }
+  private String name(String pkg) { try { PackageManager p = getPackageManager(); return p.getApplicationLabel(p.getApplicationInfo(pkg, 0)).toString(); } catch (PackageManager.NameNotFoundException e) { return pkg; } }
+
+  // The words of a button are often in the parts inside it.
+  private String label(AccessibilityNodeInfo n, int deep) {
+    if (n == null || n.isPassword()) return ""; String t = str(n.getContentDescription()); if (t.isEmpty()) t = str(n.getText()); if (t.isEmpty()) t = str(n.getHintText()); if (!t.isEmpty() || deep == 0) return t;
+    StringBuilder b = new StringBuilder(); for (int i = 0; i < n.getChildCount() && b.length() < 120; i++) { String s = label(n.getChild(i), deep - 1); if (!s.isEmpty()) b.append(b.length() > 0 ? ", " : "").append(s); } return b.toString();
+  }
+  /** Everything that says what a button does: its words and the name its maker gave it. What is written in a field does not count. */
+  private String meaning(AccessibilityNodeInfo n) { String words = n.isEditable() ? str(n.getContentDescription()) + " " + str(n.getHintText()) : label(n, 3); return (words + " " + Rules.plain(n.getViewIdResourceName())).trim(); }
+
+  private void walk(AccessibilityNodeInfo n, StringBuilder out, List<AccessibilityNodeInfo> list, int deep, boolean inside) {
+    if (n == null || !n.isVisibleToUser() || deep > 60 || list.size() > 160 || out.length() > 9000) return;
+    boolean tap = n.isClickable() || n.isLongClickable(), type = n.isEditable(), use = tap || type || n.isScrollable() || n.isCheckable(); String t = use ? label(n, type ? 0 : 3) : label(n, 0);
+    if (use || (!t.isEmpty() && !inside)) {
+      list.add(n); Rect r = new Rect(); n.getBoundsInScreen(r); String kind = n.isPassword() ? "password field, for the user only" : type ? "field" : n.isCheckable() ? (n.isChecked() ? "switch, on" : "switch, off") : tap ? "button" : n.isScrollable() ? "list" : "text";
+      String id = tap && t.isEmpty() ? Rules.plain(n.getViewIdResourceName()) : ""; if (type && !n.isPassword()) { String v = n.isShowingHintText() ? "" : str(n.getText()); t = (t.equals(v) ? str(n.getHintText()) : t) + (v.isEmpty() ? " (empty)" : ": " + v); }
+      out.append('[').append(list.size()).append("] ").append(kind).append(' ').append(cut(t.isEmpty() ? id.isEmpty() ? n.isScrollable() ? "" : "without a name" : "without words, called " + id : "“" + t + "”", 300)).append(n.isFocused() ? ", chosen" : "").append(n.isEnabled() ? "" : ", not active").append(" at ").append(r.centerX()).append(',').append(r.centerY()).append('\n');
+    }
+    for (int i = 0; i < n.getChildCount(); i++) walk(n.getChild(i), out, list, deep + 1, inside || (tap && !n.isScrollable()));
+  }
+  private JSONObject screen(String did, boolean see) throws JSONException {
+    AccessibilityNodeInfo r = root(); if (r == null) { items = new ArrayList<>(); return say(did + "\nThe screen cannot be read now."); } String pkg = str(r.getPackageName());
+    if (Rules.never(pkg, getPackageName())) { items = new ArrayList<>(); itemsOf = ""; return say(did + "\n" + name(pkg) + " is open. Olad does not look at or work in this app. The user has to do this part. You can open another app."); }
+    StringBuilder out = new StringBuilder(); List<AccessibilityNodeInfo> list = new ArrayList<>(); walk(r, out, list, 0, false); items = list; itemsOf = pkg;
+    Rect b = new Rect(); r.getBoundsInScreen(b); JSONObject x = say((did.isEmpty() ? "" : did + "\n") + "App: " + name(pkg) + ". Screen: " + b.right + " by " + b.bottom + ".\n" + (out.length() == 0 ? "No words or buttons can be read here." : out.toString()));
+    // Other windows, such as a bank's, can lie beside this one.
+    boolean clean = true; for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo n = w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION ? w.getRoot() : null; if (n != null && Rules.never(str(n.getPackageName()), getPackageName())) clean = false; }
+    if (see && clean) { String p = picture(); AccessibilityNodeInfo after = getRootInActiveWindow(); if (!p.isEmpty() && after != null && pkg.equals(str(after.getPackageName()))) x.put("picture", p); } return x;
+  }
+  private String picture() {
+    CountDownLatch done = new CountDownLatch(1); String[] out = { "" };
+    takeScreenshot(Display.DEFAULT_DISPLAY, r -> new Thread(r).start(), new TakeScreenshotCallback() {
+      @Override public void onSuccess(ScreenshotResult s) {
+        try (HardwareBuffer h = s.getHardwareBuffer()) {
+          Bitmap b = Bitmap.wrapHardwareBuffer(h, s.getColorSpace()); if (b == null) return; Bitmap soft = b.copy(Bitmap.Config.ARGB_8888, false); double k = Math.min(1, 1200.0 / Math.max(b.getWidth(), b.getHeight()));
+          Bitmap small = Bitmap.createScaledBitmap(soft, (int) (b.getWidth() * k), (int) (b.getHeight() * k), true); ByteArrayOutputStream o = new ByteArrayOutputStream(); small.compress(Bitmap.CompressFormat.JPEG, 65, o); out[0] = Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+        } catch (RuntimeException ignored) {} finally { done.countDown(); }
+      }
+      @Override public void onFailure(int e) { done.countDown(); }
+    });
+    try { done.await(5, TimeUnit.SECONDS); } catch (InterruptedException ignored) {} return out[0];
+  }
+  private String apps() {
+    PackageManager p = getPackageManager(); TreeMap<String, String> all = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    for (ResolveInfo r : p.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) if (!Rules.never(r.activityInfo.packageName, getPackageName())) all.put(r.loadLabel(p).toString(), "");
+    return "Apps on this phone: " + String.join(", ", all.keySet());
+  }
+
+  /** Does one thing. An answer that starts with "!" goes back without the screen. */
+  private String act(JSONObject j, int mine) throws Exception {
+    String a = j.optString("action"), said = j.optString("text"); AccessibilityNodeInfo r = root(); String pkg = r == null ? "" : str(r.getPackageName());
+    switch (a) {
+      case "home": performGlobalAction(GLOBAL_ACTION_HOME); return "Went to the home screen.";
+      case "recent": performGlobalAction(GLOBAL_ACTION_RECENTS); return "Opened the recent apps.";
+      case "notifications": performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); return "Opened the notifications.";
+      case "wait": SystemClock.sleep(2500); return "Waited.";
+      case "open_app": return openApp(j.optString("app"));
+      default:
+    }
+    if (r == null) return "!The screen cannot be read now. Wait and look again."; if (Rules.never(pkg, getPackageName())) return "!Olad does not work in " + name(pkg) + ". The user has to do this part.";
+    if (a.equals("back")) { performGlobalAction(GLOBAL_ACTION_BACK); return "Went back."; }
+    AccessibilityNodeInfo n = null; int item = j.optInt("item");
+    if (item > 0) { if (item > items.size() || !pkg.equals(itemsOf)) return "!There is no item " + item + " on the screen now. Look again."; n = items.get(item - 1); if (!n.refresh() || !n.isVisibleToUser()) return "!The screen changed. Look again."; }
+    if (a.equals("swipe")) return swipe(j.optString("direction"), n, r);
+    if (a.equals("type")) {
+      if (n == null) n = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT); if (n == null || !n.isEditable()) return "!Choose the field to type in, by its number."; if (n.isPassword()) return "!This is a password field. Only the user types there.";
+      if (Rules.everyTap(pkg) && !Rules.search(meaning(n)) && !ask("Type this in " + name(pkg) + "?", said, "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF;
+      n.performAction(AccessibilityNodeInfo.ACTION_FOCUS); Bundle b = new Bundle(); b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, said);
+      if (!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return "!This field does not take text this way."; return "Typed the text. It is not sent yet.";
+    }
+    if (a.equals("enter")) {
+      if (n == null) n = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT); if (n == null || !n.isEditable()) return "!Choose the field first, by its number."; String text = n.isPassword() ? "" : str(n.getText());
+      if (!Rules.search(meaning(n)) && !ask("Press Enter in " + name(pkg) + "?", text, "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF; if (gone(n, pkg)) return "!The screen changed. Look again.";
+      return n.performAction(AccessibilityAction.ACTION_IME_ENTER.getId()) ? "Pressed Enter." : "!Enter does not work here. Tap the button for it.";
+    }
+    if (!a.equals("tap") && !a.equals("hold")) return "!There is no such action."; boolean hold = a.equals("hold"); int x = j.optInt("x", -1), y = j.optInt("y", -1);
+    if (n == null) { Rect b = new Rect(); r.getBoundsInScreen(b); if (!b.contains(x, y)) return "!Give the number of an item, or a place on the screen."; if (mineAt(x, y)) return "!Olad’s own buttons are only for the user."; n = at(r, x, y); }
+    AccessibilityNodeInfo t = n; while (t != null && !(hold ? t.isLongClickable() : t.isClickable())) t = t.getParent(); String what = t != null ? meaning(t) : n == null ? "" : meaning(n);
+    // Fields and switches of an app are safe to choose. Everything that sends, pays, deletes or has no name waits for the user.
+    boolean field = n != null && n.isEditable(); if ((Rules.everyTap(pkg) || (!field && Rules.ask(what))) && !(Rules.search(what) && !Rules.ask(what))) {
+      if (!ask((hold ? "Hold " : "Tap ") + (what.isEmpty() ? "a button without a name" : "“" + cut(label(t != null ? t : n, 3).isEmpty() ? what : label(t != null ? t : n, 3), 80) + "”") + " in " + name(pkg) + "?", j.optString("goal"), "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF;
+      if (n != null && gone(n, pkg) || n == null && !samePackage(pkg)) return "!The screen changed. Look again.";
+      if (!what.equals(t != null ? meaning(t) : n == null ? "" : meaning(n))) return "!The button changed while the user was asked. Look again.";
+    }
+    if (item > 0 && t != null && t.performAction(hold ? AccessibilityNodeInfo.ACTION_LONG_CLICK : AccessibilityNodeInfo.ACTION_CLICK)) return "Tapped.";
+    if (item > 0) { Rect b = new Rect(); n.getBoundsInScreen(b); x = b.centerX(); y = b.centerY(); if (mineAt(x, y)) return "!Olad’s own button covers this. Swipe first."; }
+    Path p = new Path(); p.moveTo(x, y); return gesture(p, hold ? 700 : 60) ? "Tapped." : "!The tap did not work.";
+  }
+  private boolean samePackage(String pkg) { AccessibilityNodeInfo r = root(); return r != null && pkg.equals(str(r.getPackageName())); }
+  private boolean gone(AccessibilityNodeInfo n, String pkg) { return !samePackage(pkg) || !n.refresh() || !n.isVisibleToUser(); }
+  private AccessibilityNodeInfo at(AccessibilityNodeInfo n, int x, int y) {
+    if (n == null || !n.isVisibleToUser()) return null; Rect b = new Rect(); n.getBoundsInScreen(b); if (!b.contains(x, y)) return null;
+    for (int i = n.getChildCount() - 1; i >= 0; i--) { AccessibilityNodeInfo c = at(n.getChild(i), x, y); if (c != null) return c; } return n;
+  }
+  private boolean mineAt(int x, int y) { for (View v : new View[] { stop, card }) if (v != null) { int[] p = new int[2]; v.getLocationOnScreen(p); if (new Rect(p[0], p[1], p[0] + v.getWidth(), p[1] + v.getHeight()).contains(x, y)) return true; } return false; }
+  private String swipe(String to, AccessibilityNodeInfo n, AccessibilityNodeInfo r) {
+    Rect b = new Rect(); (n != null ? n : r).getBoundsInScreen(b); int cx = b.centerX(), cy = b.centerY(), dx = b.width() * 3 / 10, dy = b.height() * 3 / 10; Path p = new Path();
+    switch (to) { // "down" shows what is further down
+      case "down": p.moveTo(cx, cy + dy); p.lineTo(cx, cy - dy); break; case "up": p.moveTo(cx, cy - dy); p.lineTo(cx, cy + dy); break;
+      case "right": p.moveTo(cx + dx, cy); p.lineTo(cx - dx, cy); break; case "left": p.moveTo(cx - dx, cy); p.lineTo(cx + dx, cy); break; default: return "!Say up, down, left or right.";
+    }
+    return gesture(p, 350) ? "Moved " + to + "." : "!The swipe did not work.";
+  }
+  private boolean gesture(Path p, long ms) {
+    CountDownLatch done = new CountDownLatch(1); boolean[] ok = { false };
+    boolean sent = dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, ms)).build(), new GestureResultCallback() { @Override public void onCompleted(GestureDescription g) { ok[0] = true; done.countDown(); } @Override public void onCancelled(GestureDescription g) { done.countDown(); } }, ui);
+    if (sent) try { done.await(4, TimeUnit.SECONDS); } catch (InterruptedException ignored) {} return ok[0];
+  }
+  private String openApp(String want) {
+    PackageManager p = getPackageManager(); String q = want.toLowerCase(Locale.ROOT).trim(), best = null; int score = 0; if (q.isEmpty()) return "!Give the name of the app.";
+    for (ResolveInfo r : p.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) { String l = r.loadLabel(p).toString().toLowerCase(Locale.ROOT); int s = l.equals(q) || r.activityInfo.packageName.equals(q) ? 3 : l.startsWith(q) ? 2 : l.contains(q) ? 1 : 0; if (s > score) { score = s; best = r.activityInfo.packageName; } }
+    if (best == null) return "!There is no app called “" + want + "” on this phone. Use phone_apps to see them."; if (Rules.never(best, getPackageName())) return "!Olad does not open " + name(best) + ". The user has to do this part.";
+    Intent i = p.getLaunchIntentForPackage(best); if (i == null) return "!This app cannot be opened."; startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)); return "Opened " + name(best) + ".";
+  }
+
+  /* ---- What the user sees over other apps ---- */
+  private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+  private void drop(View v) { if (v != null) try { getSystemService(WindowManager.class).removeView(v); } catch (IllegalArgumentException ignored) {} }
+  private static GradientDrawable round(int color, int r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(r); return g; }
+  private WindowManager.LayoutParams window(int w, int gravity) { WindowManager.LayoutParams l = new WindowManager.LayoutParams(w, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT); l.gravity = gravity; return l; }
+  private void showStop() {
+    TextView t = new TextView(this); t.setText("Olad is on · Stop"); t.setTextColor(Color.WHITE); t.setTextSize(15); t.setTypeface(null, android.graphics.Typeface.BOLD); t.setPadding(dp(18), dp(12), dp(18), dp(12)); t.setBackground(round(0xFFB3143A, dp(26))); t.setContentDescription("Olad is on. Tap to stop it."); t.setElevation(dp(6));
+    t.setOnClickListener(v -> off("You stopped it")); WindowManager.LayoutParams l = window(WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END); l.y = dp(96); l.x = dp(8); stop = t; getSystemService(WindowManager.class).addView(t, l);
+  }
+  // Waits for the user's own finger. The AI does nothing meanwhile, because its steps come one at a time.
+  private boolean ask(String what, String more, String yes, int mine) {
+    CountDownLatch done = new CountDownLatch(1); boolean[] ok = { false }; asking = done; if (!live(mine)) return false; long shown = SystemClock.elapsedRealtime();
+    ui.post(() -> {
+      if (!live(mine)) { done.countDown(); return; }
+      LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL); b.setPadding(dp(22), dp(20), dp(22), dp(18)); b.setBackground(round(0xFF181B2B, dp(26))); b.setFilterTouchesWhenObscured(true); b.setElevation(dp(12));
+      TextView h = new TextView(this); h.setText(what); h.setTextColor(Color.WHITE); h.setTextSize(19); h.setTypeface(null, android.graphics.Typeface.BOLD); b.addView(h);
+      if (!more.isEmpty()) { TextView m = new TextView(this); m.setText(cut(more, 400)); m.setTextColor(0xFFC6CAE0); m.setTextSize(16); m.setPadding(0, dp(8), 0, 0); b.addView(m); }
+      LinearLayout row = new LinearLayout(this); row.setPadding(0, dp(16), 0, 0); Button n = new Button(this), y = new Button(this); int i = 0;
+      for (Button k : new Button[] { n, y }) { boolean go = k == y; k.setText(go ? yes : "Don’t allow"); k.setAllCaps(false); k.setTextSize(17); k.setTextColor(Color.WHITE); k.setBackground(round(go ? 0xFF4A5CFF : 0xFF343A5A, dp(16))); k.setMinHeight(dp(54)); LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); if (i++ > 0) l.leftMargin = dp(10); row.addView(k, l); }
+      y.setOnClickListener(v -> { if (SystemClock.elapsedRealtime() - shown < 500) return; ok[0] = true; done.countDown(); }); n.setOnClickListener(v -> done.countDown()); b.addView(row);
+      WindowManager.LayoutParams l = window(getResources().getDisplayMetrics().widthPixels - dp(24), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL); l.y = dp(36); drop(card); card = b; getSystemService(WindowManager.class).addView(b, l);
+    });
+    try { done.await(ANSWER, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {} asking = null; CountDownLatch away = new CountDownLatch(1); ui.post(() -> { drop(card); card = null; away.countDown(); });
+    try { away.await(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) {} SystemClock.sleep(250); return ok[0] && live(mine);
+  }
+}

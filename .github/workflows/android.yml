@@ -1,0 +1,39 @@
+# Builds the Olad Phone app with a throwaway key and tries it on a simulated phone. Runs only when the app changes.
+name: Android app
+on:
+  push:
+    paths: ['android/**', 'src/bridge.js', '.github/workflows/android.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq aapt zipalign apksigner >/dev/null
+          mkdir /tmp/rules && javac -d /tmp/rules android/src/ng/olad/phone/Rules.java android/test/RulesTest.java && java -cp /tmp/rules ng.olad.phone.RulesTest
+          keytool -genkeypair -keystore /tmp/k.jks -storepass throwaway -alias a -keyalg RSA -dname CN=Test -validity 30
+          KEYSTORE=/tmp/k.jks KEYPASS=throwaway SITE=http://10.0.2.2:9000 TEST=1 sh android/build.sh /tmp/test.apk
+      - name: Try it on a simulated phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH" IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          yes | sdkmanager --install emulator "$IMG" >/dev/null
+          echo no | avdmanager create avd -n p -k "$IMG" -d pixel_5
+          emulator -avd p -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 >/tmp/emulator.log 2>&1 &
+          timeout 600 sh -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -30 /tmp/emulator.log; exit 1; }
+          sleep 20; node android/test/phone.mjs /tmp/test.apk /tmp/pictures
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'pictures-${{ matrix.api }}', path: /tmp/pictures, if-no-files-found: ignore }

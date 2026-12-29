@@ -100,14 +100,15 @@ export function device(x) {
         + (k === 'files' && has.includes(k) ? `<div class="devF">${folders.length ? `<ul class="rows">${folders.map((f, i) => `<li><i>${ICON.box}</i><span>${esc(f.name)}${on && !f.ok ? '<small>The browser did not allow this folder</small>' : ''}</span><button class="bad" data-gone="${i}" aria-label="Remove ${esc(f.name)}">Remove</button></li>`).join('')}</ul>` : ''}<button class="line" data-add>Add a folder</button></div>` : '')).join('')
       + `<button class="solid devGo" data-go>${on ? 'Turn off full access' : 'Turn on full access'}</button>`
       + `<p class="hint">It is only for you, on this ${THING}. It ends when you turn it off, log out or close Olad. What Olad reads here goes to the AI service that writes the reply and is saved in your chat, so don’t share folders with passwords or bank papers. Once a website’s words are in a reply, Olad asks before each step here.</p>`
-      + `<p class="hint">${KINDS.files.can ? '' : 'This browser does not let Olad open folders. Chrome does, on Android and on computers. '}From a website, Olad can’t tap or type in other apps, or read your messages.</p>`;
+      + `<p class="hint">${KINDS.files.can ? '' : 'This browser does not let Olad open folders. Chrome does, on Android and on computers. '}From a website, Olad can’t tap or type in other apps. ${/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'An iPhone does not allow that at all.' : 'The Olad Phone app for Android can.'}</p>`
+      + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '' : `<button class="line" data-app>${ICON.phone}<span>Get the Android app</span></button>`);
   }
   $('dev').onclick = async () => { await load(); draw(); show($('devDlg')); };
   $('devOff').onclick = () => off();
   $('devBody').onchange = e => { const k = e.target.dataset.k; if (!k) return; pick[k] = e.target.checked; if (k === 'screen' && !pick[k]) { for (const t of screen?.getTracks() || []) t.stop(); screen = null; } keep(); draw(); $('devBody').querySelector(`[data-k=${k}]`)?.focus(); };
   $('devBody').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if ('add' in b.dataset) addFolder(); else if ('gone' in b.dataset) { folders.splice(+b.dataset.gone, 1); keep(); draw(); } else if ('go' in b.dataset) { if (on) { off(); $('devDlg').close(); } else turnOn(); }
+    if ('app' in b.dataset) { $('devDlg').close(); setTimeout(x.getPhone, 60); } else if ('add' in b.dataset) addFolder(); else if ('gone' in b.dataset) { folders.splice(+b.dataset.gone, 1); keep(); draw(); } else if ('go' in b.dataset) { if (on) { off(); $('devDlg').close(); } else turnOn(); }
   };
 
   /* ---- Asking for a tap. The browser opens apps, the camera and the screen only right after one. ---- */

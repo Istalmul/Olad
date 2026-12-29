@@ -49,7 +49,7 @@ export class Run {
       const mine = cfg.instructions.trim() && [cfg.instructions.trim(), this.lab ? '' : PRIVATE].filter(Boolean).join('\n\n');
       if (mine) for (const k of ['tools', 'plain']) ask.sys[k] = ask.sys[k].map(s => [mine, s].filter(Boolean).join('\n\n'));
     }
-    const links = connect(apps, { files: this.files, bridge: this.bridge, self: this.self, zone, signal });
+    const links = connect(apps, { files: this.files, bridge: this.bridge, self: this.self, zone, signal, chat, words: ask.words, sees: ask.sees?.includes('image') });
     let end;
     try {
       end = await talk(ask, this.msg, {

@@ -1,0 +1,66 @@
+// Tests the app on a real or simulated Android phone that adb can reach, with Olad's own bridge and tools on this computer.
+//   node android/test/phone.mjs test.apk pictures-folder     (test.apk built with SITE=http://10.0.2.2:9000 TEST=1)
+// Taps on the app's own cards come from adb, like a finger, because the app itself never taps them.
+import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { Bridge } from '../../src/bridge.js';
+import { connect } from '../../src/connect.js';
+
+const [apk, dir = 'pictures'] = process.argv.slice(2), PKG = 'ng.olad.phone', me = `${PKG}/${PKG}.Hands`; mkdirSync(dir, { recursive: true });
+const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1e8 }), sh = c => adb('shell', c).toString(), wait = ms => new Promise(ok => setTimeout(ok, ms));
+const bridges = new Map, at = c => bridges.get(c) || bridges.set(c, new Bridge).get(c); let code = '';
+createServer(async (q, r) => {
+  const what = q.url.match(/^\/api\/bridge\/(poll|done)$/)?.[1]; let b = ''; for await (const p of q) b += p; if (!what) return r.end('Olad');
+  code = q.headers['x-olad-code'] || ''; const x = JSON.parse(b), y = await at(code)[what](x); r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify(y));
+}).listen(9000);
+let bad = 0; const lines = [], ok = (name, yes, more = '') => { if (!yes) bad++; const l = `${yes ? 'PASS' : 'FAIL'} ${name}${yes ? '' : ': ' + String(more).slice(0, 900)}`; lines.push(l); console.log(l); };
+const pic = n => writeFileSync(`${dir}/${n}.png`, adb('exec-out', 'screencap', '-p'));
+// The middle of everything on the screen that has one colour.
+function find(hex) {
+  const b = adb('exec-out', 'screencap'), w = b.readUInt32LE(0), h = b.readUInt32LE(4), from = b.length - w * h * 4, want = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)); let n = 0, x = 0, y = 0;
+  for (let i = 0; i < w * h; i++) { const p = from + i * 4; if (want.every((v, k) => Math.abs(b[p + k] - v) < 4)) { n++; x += i % w; y += Math.floor(i / w); } } return n > 1500 ? [Math.round(x / n), Math.round(y / n)] : null;
+}
+async function press(hex, ms = 15000) { for (const end = Date.now() + ms; Date.now() < end; await wait(400)) { const p = find(hex); if (p) { await wait(900); sh(`input tap ${p[0]} ${p[1]}`); return true; } } return false; }
+const ALLOW = '4a5cff', DENY = '343a5a', STOP = 'b3143a';
+let chat = 'one', words = 'Look at my phone'; const link = () => connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j) }), chat, words, sees: true });
+const run = async (name, x) => { const r = await link().run(name, { goal: 'Testing', ...x }); return typeof r === 'string' ? { text: r } : r; };
+// Does a step, and answers the cards that come up on the phone.
+async function step(name, x, cards = []) { const p = run(name, x); for (const c of cards) if (!await press(c)) ok(`card for ${JSON.stringify(x)}`, false, 'did not show'); return p; }
+const item = (t, re) => +t.split('\n').find(l => /^\[\d+\]/.test(l) && re.test(l))?.match(/\d+/)[0] || 0;
+async function own(label) { // a button of the app's own screen, found by its words
+  for (let i = 0; i < 8; i++) { sh('uiautomator dump /sdcard/u.xml'); const m = sh('cat /sdcard/u.xml').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`)); if (m) { sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
+}
+async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = await own('Turn on'); for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); return yes && !!code && at(code).state().on; }
+
+try {
+  adb('install', '-r', '-g', apk); sh(`settings put secure enabled_accessibility_services ${me}`); sh('settings put secure accessibility_enabled 1'); sh('settings put system screen_off_timeout 1800000'); sh('input keyevent 82');
+  sh(`am start -W -n ${PKG}/.Main`); await wait(3000); pic('1-app'); ok('the app opens', /ng\.olad\.phone/.test(sh('dumpsys activity activities | grep -i resumed')));
+  ok('Connect', await own('Connect')); await wait(4000);
+  ok('turns on', await turnOn(), sh('logcat -d -t 80 *:E')); await wait(800); pic('2-on'); ok('the red Stop button shows', !!find(STOP));
+  ok('says which phone', /Android/.test(at(code).state().about), at(code).state().about);
+
+  let r = await step('phone_screen', {}, [DENY]); ok('“Don’t allow” stops the task', /did not allow/.test(r.text), r.text);
+  let p = run('phone_screen', {}); await wait(2500); pic('3-task'); await press(ALLOW); r = await p; ok('sees a screen after Allow', /App: /.test(r.text), r.text); ok('does not look into its own app', /Olad does not look/.test(r.text), r.text);
+  r = await step('phone_apps', {}); ok('lists the apps', /Settings/.test(r.text), r.text);
+  r = await step('phone_do', { action: 'home' }); ok('goes home, without a new card', /App: /.test(r.text) && /Screen: \d+ by \d+/.test(r.text), r.text); ok('sends a picture', /^data:image\/jpeg;base64,/.test(r.shot || '')); if (r.shot) writeFileSync(`${dir}/4-what-olad-sees.jpg`, Buffer.from(r.shot.split(',')[1], 'base64'));
+  r = await step('phone_do', { action: 'open_app', app: 'Settings' }); ok('opens an app', /App: Settings/.test(r.text) && item(r.text, /button/), r.text);
+  const top = r.text; r = await step('phone_do', { action: 'swipe', direction: 'down' }); ok('scrolls', /Moved down/.test(r.text) && r.text.split('Screen:')[1] !== top.split('Screen:')[1], r.text);
+  let n = item(r.text, /button “(Display|Battery|Storage|Sound|Notifications|Apps)/i); p = run('phone_do', { action: 'tap', item: n, goal: 'Open this page' }); await wait(2500); pic('5-ask'); ok('asks before a tap in the settings', !!find(ALLOW)); await press(ALLOW); const next = await p; ok('taps', n > 0 && /Tapped/.test(next.text) && next.text.split('Screen:')[1] !== r.text.split('Screen:')[1], n + ' ' + next.text);
+  r = await step('phone_do', { action: 'back' }); ok('goes back', /Went back/.test(r.text), r.text);
+  r = await step('phone_do', { action: 'tap', item: 999 }); ok('refuses a number that is not there', /no item 999/.test(r.text), r.text);
+  r = await step('phone_do', { action: 'open_app', app: 'Olad Phone' }); ok('does not open itself', /no app called|does not open/.test(r.text), r.text);
+
+  r = await step('phone_do', { action: 'open_app', app: 'Contacts' }); ok('opens Contacts', /Opened Contacts/.test(r.text), r.text); console.log(r.text);
+  for (let i = 0; i < 3 && !item(r.text, /field/); i++) { // past the first questions of Contacts, to a new contact
+    n = item(r.text, /create|add|new contact|cancel|skip|don.t allow/i); if (!n) break; p = run('phone_do', { action: 'tap', item: n }); for (let k = 0; k < 6 && !find(ALLOW); k++) await wait(500); if (find(ALLOW)) await press(ALLOW); r = await p; console.log(r.text);
+  }
+  n = item(r.text, /field.*(first name|name)/i) || item(r.text, /field/); r = await step('phone_do', { action: 'type', item: n, text: 'Ada Test' }); ok('types', /Typed/.test(r.text) && /Ada Test/.test(r.text), n + ' ' + r.text); pic('6-typed');
+
+  words = 'Something else'; r = await step('phone_screen', {}, [ALLOW]); ok('a new message is asked again', /App: /.test(r.text), r.text);
+  p = run('phone_do', { action: 'wait' }); await wait(500); await press(STOP); r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !find(STOP)); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
+  ok('turns on again', await turnOn()); sh('input keyevent 223'); await wait(4000); ok('locking the screen turns it off', !at(code).state().on); sh('input keyevent 224'); sh('input keyevent 82');
+} catch (e) { ok('the test ran to its end', false, e.stack); }
+const crash = sh('logcat -d -b crash').split('\n').filter(l => /olad/.test(l)); ok('no crash', !crash.length, sh('logcat -d -b crash | tail -40'));
+if (process.env.GITHUB_ACTIONS) for (const l of lines) console.log(`::${l.startsWith('PASS') ? 'notice' : 'error'} title=Phone test::${l.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}`);
+console.log(bad ? `${bad} failed` : 'All passed'); process.exit(bad ? 1 : 0);
