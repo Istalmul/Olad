@@ -4,6 +4,7 @@
 import * as web from './web.js';
 import * as disk from './disk.js';
 import { plan } from './plan.js';
+import { asksUser, lead, choiceOf, FIND } from './question.js';
 import { blind } from './pick.js';
 
 export const NAMES = { cloudflare: 'Cloudflare', openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', zai: 'Z.ai', classic: 'Pollinations’ free picture service', pollinations: 'Pollinations' };
@@ -229,6 +230,7 @@ export function oldScreens(messages) {
      base, state                how many of the messages are the chat itself, and where an earlier part of this reply got to
      image                      for a model that only makes pictures: { model, prompt, refs, shape }
      drive, folders, got        may use the user's files and folders (disk.js), those in this chat, and which of them were downloaded
+     ask                        the user is there, so questions become buttons (question.js)
      work, project, helper      a bigger task, a chat in a project, and one that another chat started (plan.js)
      code                       a coding session: { folder }, the workspace. It may take many rounds
      quiet                      the user is not told about services and models
@@ -254,7 +256,7 @@ export async function talk(job, msg, io) {
   const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
   const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
   const box = job.drive && io.files ? disk.use({ job, msg, state, io, gate, web: job.on, step: (s, note) => step(s, note) }) : null;
-  const apps = able && io.apps, plans = able ? plan({ msg, skills: io.skills, work: job.work, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, skill: /github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) && io.skill, change: io.change }) : null;
+  const apps = able && io.apps, plans = able ? plan({ msg, skills: io.skills, work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, skill: /github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) && io.skill, change: io.change }) : null;
   if (apps) apps.c.got = f => box?.came(f);
   const step = (s, note) => { w.steps.push(s); io.note(note); return s; };
   async function find(q) {
@@ -354,6 +356,17 @@ export async function talk(job, msg, io) {
       }
     }
   }
+  // A model that asks in plain text, without the tool for it: its questions become buttons too. If that fails, the text stays.
+  async function buttons() {
+    const t = msg.content.trim(); if (!job.ask || job.draws || msg.err || msg.choice || msg.asks || msg.connect || msg.sent || msg.spawn || !asksUser(t)) return;
+    io.note('Preparing the answers to tap');
+    try {
+      const j = await (await io.call(p, 'chat', { signal: AbortSignal.any([signal, AbortSignal.timeout(25e3)]), body: { model: body.model, messages: [{ role: 'user', content: FIND(t) }], stream: false, ...(body.reasoning ? { reasoning: body.reasoning } : {}) } })).json();
+      if (p === 'openrouter' && j.usage?.cost) w.cost = state.cost += +j.usage.cost || 0;
+      const said = j.choices[0].message.content.replace(/<think>[^]*<\/think>/, ''), c = choiceOf(JSON.parse(said.match(/\{[^]*\}/)[0]));
+      if (c) { msg.choice = c; msg.content = lead(t); io.change(); }
+    } catch {}
+  }
   const most = job.code ? disk.CODING : box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.phone && !job.code ? 40 : state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
   if (job.on && !able) await ahead();
   if (job.code && box) { const r = await io.files('list', { folder: job.code.folder, max: 300 }), l = r.list || []; there = l.length ? `The workspace now has ${r.files} files${r.files > l.length ? ', the first are' : ''}:\n${l.map(f => f.path.slice(job.code.folder.length + 1) + ' ' + f.size).join('\n')}` : 'The workspace is still empty.'; }
@@ -394,7 +407,7 @@ export async function talk(job, msg, io) {
         continue;
       }
       if (!msg.content.trim() && state.final) msg.content = state.final;
-      await box?.finish(); if (!w.steps.length) delete msg.web; return { done: true }; }
+      await box?.finish(); if (!got.cut) await buttons(); if (!w.steps.length) delete msg.web; return { done: true }; }
     // What the model wrote on the way ("Let me look that up") belongs with its thoughts, not in the answer.
     const said = msg.content.slice(from); msg.content = msg.content.slice(0, from);
     if (said.trim()) msg.think = [msg.think, said.trim()].filter(Boolean).join('\n\n');
@@ -414,7 +427,7 @@ export async function talk(job, msg, io) {
     if (state.phone) oldScreens(messages);
     const shots = results.filter(x => x.shot), after = shots.length ? [{ role: 'user', content: shots.flatMap(pictureOf) }] : [];
     if (results.some(x => x.stop)) { // it waits for the user now
-      if (!forPage.length) { msg.content += said.trim(); await box?.finish(); return { done: true }; }
+      if (!forPage.length) { msg.content += msg.choice && asksUser(said) ? lead(said) : said.trim(); await box?.finish(); return { done: true }; }
       state.stop = true;
     }
     if (forPage.length) return { calls: forPage, messages: messages.slice(job.base), after, state: { ...state, round: state.round + 1 } };

@@ -9,7 +9,7 @@ A chatbot, coding agent and AI agent that you run on your own Cloudflare account
 - `src/tasks.js` runs scheduled tasks, `public/tasks.js` is their page, and `public/when.js` works out their times.
 - `src/push.js` sends notifications (Web Push, locked for each device), `public/notify.js` is the switch, and `public/sw.js` shows them.
 - `src/getskill.js` reads skills from a GitHub link, and `public/skills.js` is where users add them.
-- `public/admin.js` is the admin page, `public/projects.js` the projects, `public/links.js` the connections, and `public/plan.js` the tools for steps, choices, notes and helper chats. `public/olad-blender.py` is the Blender add-on.
+- `public/admin.js` is the admin page, `public/projects.js` the projects, `public/links.js` the connections, `public/plan.js` the tools for steps, notes and helper chats, and `public/question.js` the questions that users answer by tapping. `public/olad-blender.py` is the Blender add-on.
 - `public/device.js` is full access to the user's phone or computer.
 - `android/` is the Olad Phone app, in plain Java. `public/olad.apk` is the built app that users download.
 - `public/vendor` and `public/fonts` hold copies of open source libraries and fonts, listed in `public/vendor/LICENSES.txt`.
@@ -35,6 +35,7 @@ The Overview tab lists the limits that were reached lately: which service, for c
 
 ## What it does
 
+- **Questions:** when the model needs to know something, the user taps an answer, or several, or types their own. It can ask up to four questions at once. When a model writes its questions as text instead, the app asks it once more, for the answers to tap; that is one extra request, only for short replies that ask something.
 - **Projects:** chats that share instructions, files and notes. The model saves decisions as notes, shows its steps, asks with buttons, and can start helper chats that work at the same time.
 - **Coding:** the model writes, edits and searches files in folders, runs JavaScript and Python in the page's sandbox, builds websites, looks at the result in a real browser on phone and computer size, and fixes what it sees. A new website is checked like that once by itself. There is no Linux server behind it, so it cannot run programs such as npm or Docker; Cloudflare Containers need the paid plan.
 - **Coding agent:** "Code" in the menu opens sessions of their own, apart from the chats (`public/code.js`). Each has a workspace, which is a folder in the user's files, with tabs for the files, a preview and a terminal. The agent writes files, runs commands with `run_command`, looks at pages and repairs them, for up to 60 rounds a message. Code never has to be in the chat: blocks that a model writes there anyway are saved as files, and long code in normal chats shows as a file to open.
