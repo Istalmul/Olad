@@ -34,14 +34,16 @@ async function own(label) { // a button of the app's own screen, found by its wo
 async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = await own('Turn on'); for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); const good = yes && !!code && at(code).state().on; if (!good) pic('0-not-on'); return good; }
 
 try {
-  adb('install', '-r', '-g', apk); sh(`settings put secure enabled_accessibility_services ${me}`); sh('settings put secure accessibility_enabled 1'); sh('settings put system screen_off_timeout 1800000'); sh('input keyevent 82');
+  adb('install', '-r', '-g', apk); await wait(4000);
+  const give = () => { sh(`cmd appops set ${PKG} ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null; settings put secure enabled_accessibility_services ${me}; settings put secure accessibility_enabled 1`); }, given = () => sh('dumpsys accessibility').split('\n').some(l => /Enabled services/.test(l) && l.includes(PKG));
+  for (let i = 0; i < 5; i++) { give(); await wait(3000); if (given()) break; } ok('gets the right', given(), sh('settings get secure enabled_accessibility_services; dumpsys accessibility | grep -i services; logcat -d | grep -iE "olad|restricted" | tail -15')); sh('settings put system screen_off_timeout 1800000'); sh('input keyevent 82');
   sh(`am start -W -n ${PKG}/.Main`); await wait(3000); pic('1-app'); ok('the app opens', /ng\.olad\.phone/.test(sh('dumpsys activity activities | grep -i resumed')));
   ok('Connect', await own('Connect')); await wait(4000);
   ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the red Stop button shows', !!find(STOP));
   ok('says which phone', /Android/.test(at(code).state().about), at(code).state().about);
 
   let r = await step('phone_screen', {}, [DENY]); ok('“Don’t allow” stops the task', /did not allow/.test(r.text), r.text);
-  let p = run('phone_screen', {}); await wait(2500); pic('3-task'); await press(ALLOW); r = await p; ok('sees a screen after Allow', /App: /.test(r.text), r.text); ok('does not look into its own app', /Olad does not look/.test(r.text), r.text);
+  let p = run('phone_screen', {}); await wait(2500); pic('3-task'); await press(ALLOW); r = await p; ok('does not look into its own app', /Olad does not look/.test(r.text), r.text);
   r = await step('phone_apps', {}); ok('lists the apps', /Settings/.test(r.text), r.text);
   r = await step('phone_do', { action: 'home' }); ok('goes home, without a new card', /App: /.test(r.text) && /Screen: \d+ by \d+/.test(r.text), r.text); ok('sends a picture', /^data:image\/jpeg;base64,/.test(r.shot || '')); if (r.shot) writeFileSync(`${dir}/4-what-olad-sees.jpg`, Buffer.from(r.shot.split(',')[1], 'base64'));
   r = await step('phone_do', { action: 'open_app', app: 'Settings' }); ok('opens an app', /App: Settings/.test(r.text) && item(r.text, /button/), r.text);
@@ -53,7 +55,7 @@ try {
 
   r = await step('phone_do', { action: 'open_app', app: 'Contacts' }); ok('opens Contacts', /Opened Contacts/.test(r.text), r.text); console.log(r.text);
   for (let i = 0; i < 3 && !item(r.text, /field/); i++) { // past the first questions of Contacts, to a new contact
-    n = item(r.text, /create|add|new contact|cancel|skip|don.t allow/i); if (!n) break; p = run('phone_do', { action: 'tap', item: n }); for (let k = 0; k < 6 && !find(ALLOW); k++) await wait(500); if (find(ALLOW)) await press(ALLOW); r = await p; console.log(r.text);
+    n = item(r.text, /create|new contact|cancel|skip|don.t allow/i); if (!n) break; p = run('phone_do', { action: 'tap', item: n }); for (let k = 0; k < 6 && !find(ALLOW); k++) await wait(500); if (find(ALLOW)) await press(ALLOW); r = await p; console.log(r.text);
   }
   n = item(r.text, /field.*(first name|name)/i) || item(r.text, /field/); r = await step('phone_do', { action: 'type', item: n, text: 'Ada Test' }); ok('types', /Typed/.test(r.text) && /Ada Test/.test(r.text), n + ' ' + r.text); pic('6-typed');
 

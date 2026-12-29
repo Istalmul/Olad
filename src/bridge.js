@@ -8,7 +8,7 @@ export class Bridge {
   state() { return { on: !!this.held || Date.now() - this.seen < FRESH, about: this.about }; }
   poll({ about, wait, off }) {
     this.seen = Date.now(); this.about = String(about || '').slice(0, 80); this.held?.({});
-    if (off) { this.seen = 0; this.jobs = []; this.fail('off'); return {}; }
+    this.gone = off; if (off) { this.seen = 0; this.jobs = []; this.fail('off'); return {}; }
     // The phone does one job at a time and answers before it asks again, so a job that it still has was lost on the way.
     if (wait) this.fail('lost', id => !this.jobs.some(j => j.id === id));
     const job = this.jobs.shift(); if (job || !wait) return job || {};
@@ -16,7 +16,8 @@ export class Bridge {
   }
   fail(error, which = () => true) { for (const [id, go] of [...this.open]) if (which(id)) { this.open.delete(id); go({ error }); } }
   done({ id, text, error, picture }) {
-    this.seen = Date.now(); const go = this.open.get(id); if (!go) return {}; this.open.delete(id);
+    if (!this.gone) this.seen = Date.now(); const go = this.open.get(id); // the last answer can come after "off"
+    if (!go) return {}; this.open.delete(id);
     const shot = typeof picture === 'string' && /^[\w+/=]{100,4000000}$/.test(picture) ? `data:image/${picture.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${picture}` : '';
     go({ text: String(text || '').slice(0, 12000), error: String(error || '').slice(0, 4000), shot }); return {};
   }
