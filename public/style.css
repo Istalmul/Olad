@@ -297,3 +297,4 @@ body:not(.lab) #model,body:not(.lab) #teamBtn,.lab #projNav,.lab #tasksBtn{displ
 @media(max-width:640px){.devF{margin-left:0}#dev,#web{padding:0 8px;gap:6px}.tools .icon{width:40px}}
 a.line{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:14px;color:inherit;text-decoration:none}[data-notify]{margin:0 0 20px!important}
 .getSkill{margin:14px 0 20px}.getSkill .hint{margin-top:8px}.found .line{flex:none}.skillText{max-height:320px;overflow:auto;white-space:pre-wrap;font:13px/1.55 Jet,monospace;margin:0;flex:1}
+@media(max-width:560px){#devBar:has(#devAdd:not([hidden])){flex-wrap:wrap;padding-top:8px}#devBar:has(#devAdd:not([hidden]))>span{flex:1 0 100%}#devAdd{margin-left:-16px}#devAdd+#devOff{margin-left:auto}}

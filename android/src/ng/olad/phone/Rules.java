@@ -1,0 +1,22 @@
+package ng.olad.phone;
+
+import java.util.regex.Pattern;
+
+/** What Olad never touches, and what it asks about first. Plain Java, so that it can be tested without a phone. */
+final class Rules {
+  private Rules() {}
+  // Money, passwords, installing apps and giving rights: the user does these alone.
+  private static final Pattern NEVER = Pattern.compile("bank|wallet|opay|palmpay|moniepoint|kuda|paystack|flutterwave|paypal|venmo|cashapp|revolut|monzo|chime|coinbase|binance|bybit|luno|metamask|crypto|trustwallet|authenticator|authy|1password|onepassword|bitwarden|lastpass|dashlane|keepass|packageinstaller|permissioncontroller|credentialmanager|keyguard|firstbank|gtbank|gtworld|zenith|accessmobile|ubamobile|fcmb|fidelity|stanbic|sterling|wema|alat|carbon|piggyvest|cowrywise", Pattern.CASE_INSENSITIVE);
+  // Buttons that send, pay, delete or agree to something.
+  private static final Pattern ASK = Pattern.compile("\\b(send|sent?d|pay|buy|purchase|order|checkout|check out|place|book|reserve|transfer|withdraw|top ?up|subscribe|donate|bid|post|publish|share|tweet|reply|submit|confirm|accept|agree|allow|approve|authori[sz]e|delete|remove|clear|erase|discard|reset|format|uninstall|install|block|report|leave|unfollow|call|dial|video call|voice call|log ?out|sign ?out|deactivate|turn off|save password|continue|finish|done|yes|ok|envoyer|payer|supprimer|enviar|pagar|eliminar|senden|kaufen)\\b", Pattern.CASE_INSENSITIVE);
+  private static final Pattern FIND = Pattern.compile("search|find|url|address|query|zoek|cherch|buscar", Pattern.CASE_INSENSITIVE);
+
+  static boolean never(String pkg, String own) { return pkg == null || pkg.isEmpty() || pkg.equals(own) || NEVER.matcher(pkg).find(); }
+  /** Settings and the panel at the top of the phone can turn off its protections, so every tap there is asked. */
+  static boolean everyTap(String pkg) { return pkg != null && (pkg.contains("settings") || pkg.equals("com.android.systemui")); }
+  /** A button without a name could be anything, so it counts as one to ask about. */
+  static boolean ask(String label) { String s = plain(label); return s.isEmpty() || ASK.matcher(s).find(); }
+  static boolean search(String label) { return FIND.matcher(plain(label)).find(); }
+  /** "com.whatsapp:id/send_btn" and "sendButton" become words. */
+  static String plain(String s) { return s == null ? "" : s.replaceAll("^.*:id/", "").replaceAll("([a-z])([A-Z])", "$1 $2").replaceAll("[_\\-./]+", " ").trim(); }
+}

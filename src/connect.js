@@ -1,4 +1,4 @@
-// Connects the AI to other systems: GitHub, calendars, Blender, and every service that has an MCP server (the common way
+// Connects the AI to other systems: GitHub, calendars, Blender, the user's phone, and every service that has an MCP server (the common way
 // for AI apps to use other apps). The user's tokens come with each request and are never stored here.
 import { createHash, randomBytes } from 'node:crypto';
 import { publicUrl, resolves, AGENT } from './web.js';
@@ -182,15 +182,32 @@ async function blender(l, { code }, c) {
   return { text: (r.error ? 'The script stopped with an error:\n' + r.error + '\n' : 'The script ran.\n') + (r.text ? 'It printed:\n' + r.text : ''), shot: r.shot };
 }
 
+/* ---- The user's Android phone, with the Olad Phone app (android/, src/bridge.js) ---- */
+const WHY = text('What this step is for, in a few words for the user');
+const PHONE = [
+  tool('phone_screen', 'See what is on the screen of the user’s Android phone now: the app, and a numbered list of its texts, fields and buttons.', { goal: WHY }, ['goal']),
+  tool('phone_do', 'Do one thing on the user’s Android phone, in any app, and get back the new screen with new numbers. One step at a time: the numbers are only good for the last screen.', { action: { type: 'string', enum: ['open_app', 'tap', 'hold', 'type', 'enter', 'swipe', 'back', 'home', 'recent', 'notifications', 'wait'], description: 'type puts text in a field in place of what is there. enter is the Enter key of the keyboard. swipe shows more in a direction.' }, app: text('For open_app: the name of the app, as phone_apps shows it'), item: { type: 'integer', description: 'For tap, hold, type, enter and swipe: the number in the list' }, x: { type: 'integer', description: 'For tap and hold without a number: the place on the screen' }, y: { type: 'integer' }, text: text('For type'), direction: { type: 'string', enum: ['down', 'up', 'left', 'right'], description: 'For swipe: where to look further' }, goal: WHY }, ['action', 'goal']),
+  tool('phone_apps', 'List the apps on the user’s Android phone.', { goal: WHY }, ['goal']),
+];
+const TROUBLE = { off: 'The phone is not connected right now. The user has to open the Olad Phone app on the phone and tap Turn on.', slow: 'The phone did not answer in time. The user may still have to tap Allow on the phone. Look at the screen before you do the step again.', busy: 'Too many steps are waiting on the phone.', lost: 'The connection to the phone dropped during this step. Look at the screen to see whether it was done.' };
+// The phone asks the user itself, so no answer here can skip that. "chat" changes with every message, so each task is asked.
+async function usePhone(l, name, x, c) {
+  const s = v => String(v ?? ''), n = v => Number.isInteger(v) ? v : -1, words = s(c.words).slice(0, 300);
+  const r = await c.bridge(l.token).tell(JSON.stringify({ op: { phone_screen: 'look', phone_do: 'do', phone_apps: 'apps' }[name], chat: createHash('sha256').update(s(c.chat) + '\n' + s(c.words)).digest('hex'), words, goal: s(x.goal).slice(0, 200), action: s(x.action), item: Math.max(0, n(x.item)), x: n(x.x), y: n(x.y), text: s(x.text).slice(0, 5000), app: s(x.app).slice(0, 80), direction: s(x.direction), see: !!c.sees }));
+  if (r.error) return TROUBLE[r.error] || r.error;
+  return { text: outside(r.text, 'an app on the user’s phone'), shot: r.shot };
+}
+
 /* ---- All connections of a user together ---- */
 const FIND = tool('find_app_tools', '', { app: text(''), search: text('What it should do, such as "create page". Leave out to see all names.') }, ['app']), USE = tool('use_app_tool', 'Use one tool of a connected app. Look it up with find_app_tools first.', { app: text('The app'), tool: text('The exact name of the tool'), input: { type: 'object', description: 'What the tool needs' } }, ['app', 'tool']);
-// c: { files, bridge, self (Olad's own host), zone, signal, got }
+// c: { files, bridge, self (Olad's own host), zone, signal, got, and for the phone chat, words (the user's message) and sees (pictures) }
 export function connect(links, c) {
   const tools = [], own = new Map, big = [], used = new Set;
   for (const l of (Array.isArray(links) ? links : []).slice(0, 20)) {
     if (l?.k === 'github') GITHUB.forEach(t => { if (!own.has(t.function.name)) { tools.push(t); own.set(t.function.name, { l, read: !/push|write/.test(t.function.name) }); } });
     else if (l?.k === 'calendar') { const name = own.has('calendar_events') ? `calendar_events_${slug(l.name)}` : 'calendar_events'; if (own.has(name)) continue; tools.push({ type: 'function', function: { ...CALENDAR[0].function, name, description: `Read the user’s calendar "${l.name}".` } }); own.set(name, { l, read: true }); }
     else if (l?.k === 'blender') { if (!own.has('blender_run')) { tools.push(...BLENDER); own.set('blender_run', { l, read: false }); } }
+    else if (l?.k === 'phone') PHONE.forEach(t => { if (!own.has(t.function.name)) { tools.push(t); own.set(t.function.name, { l, read: true }); } });
     else if (l?.k === 'mcp' && Array.isArray(l.tools)) {
       let s = slug(l.name); for (let i = 2; used.has(s); i++) s = slug(l.name).slice(0, 21) + i; used.add(s);
       if (l.tools.length > FEW) { big.push({ l, s }); continue; }
@@ -221,7 +238,7 @@ export function connect(links, c) {
       const f = find(name, x); if (!f) return 'This app or tool was not found. Look it up with find_app_tools.';
       try {
         if (f.l.k === 'github') { if (name !== 'github_repos' && !REPO.test(x?.repo || '')) return 'Give the repository as owner/name.'; return await DO_GITHUB[name](f.l, x || {}, c); }
-        if (f.l.k === 'calendar') return await events(f.l, x || {}, c); if (f.l.k === 'blender') return await blender(f.l, x || {}, c);
+        if (f.l.k === 'calendar') return await events(f.l, x || {}, c); if (f.l.k === 'blender') return await blender(f.l, x || {}, c); if (f.l.k === 'phone') return await usePhone(f.l, name, x || {}, c);
         return await mcpCall(f.l, f.t.name, name === 'use_app_tool' ? x.input : x, c.self, c.signal);
       } catch (e) { if (c.signal?.aborted) throw e; if (e?.login) return `${f.l.name} wants the user to log in again, in Settings under Connections.`; if (typeof e === 'string' || e instanceof String) return String(e); console.error(e); return `${f.l.name} could not be used because of a problem.`; }
     },
@@ -233,5 +250,6 @@ export async function check(l, c) {
   if (l.k === 'github') return { about: (await ghj(l, '/user')).login };
   if (l.k === 'calendar') { const r = between(await feed(l, c.self), Date.now(), Date.now() + 60 * 864e5); return { about: `${r.events.length} events in the next 60 days` }; }
   if (l.k === 'blender') { const s = await c.bridge(l.token).look(); return { on: s.on, about: s.on ? s.about : 'Waiting for Blender' }; }
+  if (l.k === 'phone') { const s = await c.bridge(l.token).look(); return { on: s.on, about: s.about || 'Your Android phone' }; }
   const tools = await mcpTools(l, c.self); return { tools, about: `${tools.length} tools` };
 }
