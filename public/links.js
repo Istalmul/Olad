@@ -5,14 +5,12 @@ const G = s => 'https://www.googleapis.com/auth/' + s;
 // Services with a login of their own. "key" ones want a token instead.
 const APPS = [
   { name: 'Notion', about: 'Pages and databases', url: 'https://mcp.notion.com/mcp' },
-  { name: 'Canva', about: 'Designs', url: 'https://mcp.canva.com/mcp' },
   { name: 'Todoist', about: 'Tasks', url: 'https://ai.todoist.net/mcp' },
   { name: 'Linear', about: 'Issues and projects', url: 'https://mcp.linear.app/mcp' },
   { name: 'Airtable', about: 'Tables', url: 'https://mcp.airtable.com/mcp' },
   { name: 'Gamma', about: 'Presentations', url: 'https://mcp.gamma.app/mcp' },
   { name: 'Netlify', about: 'Websites', url: 'https://netlify-mcp.netlify.app/mcp' },
   { name: 'Cloudflare', about: 'Websites and Workers', url: 'https://mcp.cloudflare.com/mcp' },
-  { name: 'Vercel', about: 'Websites', url: 'https://mcp.vercel.com/' },
   { name: 'Supabase', about: 'Databases', url: 'https://mcp.supabase.com/mcp' },
   { name: 'Neon', about: 'Databases', url: 'https://mcp.neon.tech/mcp' },
   { name: 'Sentry', about: 'Errors in apps', url: 'https://mcp.sentry.dev/mcp' },
