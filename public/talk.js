@@ -4,8 +4,9 @@
 import * as web from './web.js';
 import * as disk from './disk.js';
 import { plan } from './plan.js';
+import { blind } from './pick.js';
 
-export const NAMES = { cloudflare: 'Cloudflare', openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', pollinations: 'Pollinations' };
+export const NAMES = { cloudflare: 'Cloudflare', openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', zai: 'Z.ai', classic: 'Pollinations’ free picture service', pollinations: 'Pollinations' };
 // Cloudflare's own models: no key, and a free amount for each day that everyone on this Olad shares.
 const CLOUD = {
   403: 'Cloudflare keeps this model for its paid plan. Pick another model.', 404: 'Cloudflare no longer has this model. Pick another model.', 413: 'This chat is too long for this model. Start a new chat, or pick another model.',
@@ -87,8 +88,17 @@ async function listen(p, body, msg, io, state, first, patience) {
   catch (e) { if (io.signal.aborted || e?.shown) throw e; throw { again: true, shown: ctl.signal.aborted ? 'The model stopped answering.' : 'The connection to the model dropped.' }; }
   finally { clearTimeout(timer); io.signal.removeEventListener('abort', stop); ctl.abort(); }
 }
+// Backups do not all take what another model left in the chat: some see no pictures, and Google wants a sign on requests for tools.
+function fit(p, body) {
+  const no = blind(p, body.model); if (!no && p !== 'google') return body;
+  return { ...body, messages: body.messages.map(m => {
+    if (no && Array.isArray(m.content) && m.content.some(x => x.type !== 'text')) m = { ...m, content: m.content.map(x => x.type === 'text' ? x.text : '[A picture that you cannot see]').join('\n') };
+    if (p === 'google' && m.tool_calls) m = { ...m, tool_calls: m.tool_calls.map((c, i) => i || c.extra_content?.google?.thought_signature ? c : { ...c, extra_content: { google: { thought_signature: 'skip_thought_signature_validator' } } }) };
+    return m;
+  }) };
+}
 async function hear(p, body, msg, io, state, signal, head, wait) {
-  const res = await io.call(p, 'chat', { signal, body }), rd = res.body.getReader(), dec = new TextDecoder, calls = [], details = [];
+  const res = await io.call(p, 'chat', { signal, body: fit(p, body) }), rd = res.body.getReader(), dec = new TextDecoder, calls = [], details = [];
   let buf = '', done = false, cut = false, think = '', more = '';
   const line = s => {
     if (!s.startsWith('data:')) return;
@@ -165,13 +175,15 @@ export const CLOUD_PAINTER = '@cf/black-forest-labs/flux-1-schnell';
 async function paint(p, { model, prompt, refs = [], shape, quiet }, io) {
   const own = p === 'pollinations', change = refs.length > 0, signal = AbortSignal.any([io.signal, AbortSignal.timeout(180e3)]);
   const body = own ? { model, prompt: prompt.slice(0, 30000), response_format: 'b64_json', size: change ? 'auto' : SIZE[shape] || SIZE.square, seed: Math.floor(Math.random() * 2 ** 31), ...(change ? { image: refs.map(u => ({ image_url: u })) } : {}) }
-    : { model, prompt, response_format: 'b64_json', ...(change ? { input_references: refs.map(url => ({ type: 'image_url', image_url: { url } })) } : {}) };
+    : { model, prompt, response_format: 'b64_json', ...(p === 'classic' ? { size: SIZE[shape] || SIZE.square } : {}), ...(change ? { input_references: refs.map(url => ({ type: 'image_url', image_url: { url } })) } : {}) };
   let j;
   try { j = await (await io.call(p, own && change ? 'edits' : 'images', { signal, body })).json(); }
   catch (e) {
     if (io.signal.aborted) throw e;
     // Without credit or an answer from Pollinations, Cloudflare's free picture model makes it.
-    if (own && !change && e?.status !== 400) try { return await paint('cloudflare', { model: CLOUD_PAINTER, prompt, quiet }, io); } catch (x) { if (io.signal.aborted) throw x; if (e?.shown && x?.shown) throw { ...e, shown: `${e.shown} Cloudflare’s free picture model did not answer either: ${x.shown}` }; }
+    // When that has none left, a free service without a key does, smaller and with a mark on the picture.
+    const then = own ? 'cloudflare' : p === 'cloudflare' ? 'classic' : '';
+    if (then && !change && e?.status !== 400) try { return await paint(then, { model: own ? CLOUD_PAINTER : 'classic', prompt, shape, quiet }, io); } catch (x) { if (io.signal.aborted) throw x; if (e?.shown && x?.shown) throw { ...e, shown: `${e.shown} Another picture service did not answer either: ${x.shown}` }; }
     if (e?.shown) throw e; throw { shown: `${NAMES[p]} did not send the picture. Try again.` };
   }
   const all = (j.data || []).map(d => d.b64_json ? `data:${d.media_type || KIND[d.b64_json.slice(0, 4)] || 'image/png'};base64,${d.b64_json}` : d.url).filter(Boolean);
@@ -319,7 +331,7 @@ export async function talk(job, msg, io) {
         if (signal.aborted || !e?.shown || !(other || (!spent && (e.again || (free && e.status === 429))))) throw e;
         msg.think = think; // thoughts that led nowhere
         const kept = msg.content.length > from;
-        if (++fails > (job.painter?.asked ? 1 : other ? 5 : 2)) throw { shown: (kept ? `The model stopped ${fails} times before it finished. What was written so far is kept. ` : `No answer came after ${fails} tries. `) + (free ? (kept ? 'Free models often stop in the middle of big jobs, such as a whole website.' : 'Free models are often busy.') + ' A stronger model can do it: tap the model name at the top to choose one, or to let Automatic use paid models.' : 'Try again, or pick another model.') + ` (${e.shown})` };
+        if (++fails > (job.painter?.asked ? 2 : other ? 12 : 2)) throw { shown: (kept ? `The model stopped ${fails} times before it finished. What was written so far is kept. ` : `No answer came after ${fails} tries. `) + (free ? (kept ? 'Free models often stop in the middle of big jobs, such as a whole website.' : 'Free models are often busy.') + ' A stronger model can do it: tap the model name at the top to choose one, or to let Automatic use paid models.' : 'Try again, or pick another model.') + ` (${e.shown})` };
         if (other) {
           if (kept && msg.content.length - from > said.length) msg.before = [...(msg.before || []), msg.model || body.model];
           next = next.slice(next.indexOf(other) + 1); use(other); if (!w.steps.length) io.note('Trying another model');
