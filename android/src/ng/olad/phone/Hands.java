@@ -77,7 +77,7 @@ public class Hands extends AccessibilityService {
   /* ---- On and off. Both run on the main thread. ---- */
   synchronized boolean turnOn() {
     if (on) return true; if (!Code.kept(this)) return false;
-    on = true; code = Code.of(this); task = ""; note = "Connecting"; last = SystemClock.elapsedRealtime(); int mine = ++turn; showStop(); android.widget.Toast.makeText(this, "Olad is on. Tap the blue dot to stop it.", android.widget.Toast.LENGTH_LONG).show(); new Thread(() -> listen(mine), "olad").start(); return true;
+    on = true; code = Code.of(this); task = ""; note = "Connecting"; last = SystemClock.elapsedRealtime(); int mine = ++turn; showStop(); android.widget.Toast.makeText(this, "Olad is on. Tap the eye to stop it.", android.widget.Toast.LENGTH_LONG).show(); new Thread(() -> listen(mine), "olad").start(); return true;
   }
   synchronized void off(String why) {
     if (!on) return; on = false; turn++; note = why; task = ""; CountDownLatch a = asking; if (a != null) a.countDown(); HttpURLConnection c = line;
@@ -283,10 +283,9 @@ public class Hands extends AccessibilityService {
   private static GradientDrawable round(int color, int r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(r); return g; }
   private WindowManager.LayoutParams window(int w, int gravity) { WindowManager.LayoutParams l = new WindowManager.LayoutParams(w, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT); l.gravity = gravity; return l; }
   private void showStop() {
-    // A blinking blue dot at the top. It stands below the status bar, because many phones have the camera there. The part that takes the tap is larger than the dot.
-    android.widget.FrameLayout t = new android.widget.FrameLayout(this); View d = new View(this); GradientDrawable g = round(0xFF1F6BFF, dp(9)); g.setStroke(dp(1), 0x99FFFFFF); d.setBackground(g); t.addView(d, new android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)); t.setContentDescription("Olad is on. Tap to stop it.");
+    // A small eye at the top that looks around. It stands below the status bar, because many phones have the camera there. The part that takes the tap is a bit larger.
+    View t = new Eye(this); t.setContentDescription("Olad is on. Tap to stop it.");
     t.setOnClickListener(v -> { off("You stopped it"); android.widget.Toast.makeText(this, "Olad is off", android.widget.Toast.LENGTH_SHORT).show(); }); WindowManager.LayoutParams l = window(dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL); l.height = dp(40); stop = t; getSystemService(WindowManager.class).addView(t, l);
-    new Runnable() { boolean low; public void run() { if (stop != t) return; d.animate().alpha((low = !low) ? .2f : 1).setDuration(250); ui.postDelayed(this, low ? 600 : 1000); } }.run();
   }
   // Olad works in another app while the user stays with their question. The app is really open below, because Android does not let one app use another out of sight.
   private void cover(String words, int mine) {

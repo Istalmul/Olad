@@ -23,7 +23,7 @@ function find(hex, least = 1500) {
 }
 async function press(hex, ms = 15000) { for (const end = Date.now() + ms; Date.now() < end; await wait(400)) { const p = find(hex); if (p) { await wait(900); sh(`input tap ${p[0]} ${p[1]}`); return true; } } return false; }
 const ALLOW = '4a5cff', DENY = '343a5a', DOT = '1f6bff';
-// The blue dot blinks, so it is looked for a few times.
+// The blue eye blinks, so it is looked for a few times.
 async function dot() { for (let i = 0; i < 12; i++) { const p = find(DOT, 400); if (p) return p; await wait(150); } return null; }
 let chat = 'one', words = 'Look at my phone'; const link = () => connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j), look: async () => at(c).state() }), chat, words, sees: true });
 const run = async (name, x) => { const r = await link().run(name, { goal: 'Testing', ...x }); return typeof r === 'string' ? { text: r } : r; };
@@ -41,7 +41,7 @@ try {
   for (let i = 0; i < 5; i++) { give(); await wait(3000); if (given()) break; } ok('gets the right', given(), sh('settings get secure enabled_accessibility_services; dumpsys accessibility | grep -i services; logcat -d | grep -iE "olad|restricted" | tail -15')); sh('settings put system screen_off_timeout 1800000'); sh('input keyevent 82');
   sh(`am start -W -n ${PKG}/.Main`); await wait(3000); pic('1-app'); ok('the app opens', /ng\.olad\.phone/.test(sh('dumpsys activity activities | grep -i resumed')));
   ok('Connect', await own('Connect')); await wait(4000);
-  ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the blue dot shows', !!await dot());
+  ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the blue eye shows', !!await dot());
   ok('says which phone', /Android/.test(at(code).state().about), at(code).state().about);
 
   let r = await step('phone_screen', {}, [DENY]); ok('“Don’t allow” stops the task', /did not allow/.test(r.text), r.text);
@@ -80,7 +80,7 @@ try {
   // In another app while the user stays where they are, and what the phone shows at the end.
   const front = () => (sh('dumpsys activity activities | grep -iE "topResumedActivity|ResumedActivity:" | head -1').match(/ ([\w.]+)\//) || [])[1] || '';
   sh('input keyevent 3'); await wait(1000); await step('phone_do', { action: 'open_app', app: 'Contacts' }); const was = front(); words = 'Is the phone on the internet?'; p = run('phone_do', { behind: true, goal: 'Look at the network settings', steps: [{ action: 'open_app', app: 'Settings' }, { action: 'swipe', direction: 'down' }, { action: 'swipe', direction: 'up' }, { action: 'tap', find: 'Network' }] });
-  await wait(2500); pic('11-cover'); r = await p; ok('works under the cover', /Step 4: Tapped/.test(r.text) && /App: Settings/.test(r.text) && /internet|wi-?fi|sim/i.test(r.text), r.text); ok('the other app is open below', /settings/.test(front()), front()); ok('the dot shows on the cover', !!await dot());
+  await wait(2500); pic('11-cover'); r = await p; ok('works under the cover', /Step 4: Tapped/.test(r.text) && /App: Settings/.test(r.text) && /internet|wi-?fi|sim/i.test(r.text), r.text); ok('the other app is open below', /settings/.test(front()), front()); ok('the eye shows on the cover', !!await dot());
   r = await run('phone_screen', {}); ok('a picture looks past the cover', !!r.shot); if (r.shot) writeFileSync(`${dir}/12-past.jpg`, Buffer.from(r.shot.split(',')[1], 'base64'));
   t = Date.now(); r = await run('phone_do', { goal: 'x', steps: [{ action: 'wait', seconds: 20 }] }); ok('waits until the screen stands still', /Waited/.test(r.text) && Date.now() - t < 12000, `${Date.now() - t} ms ${r.text}`);
   await link().finish('**Yes.** The phone is on the internet.', true); await wait(2500); pic('13-done'); ok('goes back to where the user was', front() === was, `${front()} not ${was}`); await wait(9000); pic('14-after');
