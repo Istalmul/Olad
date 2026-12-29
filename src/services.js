@@ -37,7 +37,7 @@ async function classic({ prompt, size }, signal) {
 // "body" is JSON text or bytes. env: the bindings of the Worker.
 export function send(env, p, what, key, { body, signal } = {}) {
   if (p === 'cloudflare') return run(env, what, { body, signal });
-  if (p === 'classic') return classic(JSON.parse(body), signal);
+  if (p === 'classic') return classic(JSON.parse(typeof body === 'string' ? body : new TextDecoder().decode(body)), signal);
   const own = p === 'anthropic' && what === 'models';
   return fetch(SERVICES[p] + (OWN[p] || PATHS)[what] + (own ? '?limit=1000' : p === 'openrouter' && what === 'models' ? '?output_modalities=all&limit=1000' : ''), {
     method: body ? 'POST' : 'GET', body, signal, redirect: 'manual',

@@ -108,7 +108,10 @@ export function adminPage(x) {
     const k = $('kText').value.trim(), p = $('kSvc').value, n = SERVICES[p].name, bad = t => { $('kErr').textContent = t; $('kErr').hidden = false; }; $('kErr').hidden = true;
     if (!/^[\x21-\x7e]{8,400}$/.test(k)) return bad('Paste your whole key first.'); if ((A.keys[p] || []).length > 9) return bad(`You can keep up to 10 keys for ${n}.`);
     $('kOk').disabled = true;
-    try { await x.call(p, p === 'openrouter' || p === 'pollinations' ? 'key' : 'models', { key: k }); got(await api('admin/key', { p, key: k })); toast(p === 'pollinations' ? 'Pollinations is added. Turn on its pictures for users under Models.' : `${n} is added.`); }
+    try {
+      // Z.ai is asked with a tiny message, because its list of models is not in its documents.
+      if (p === 'zai') await x.call(p, 'chat', { key: k, body: { model: SPARE.zai.models[0].id, max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] } }).catch(e => { if (e?.status !== 429) throw e; });
+      else await x.call(p, p === 'openrouter' || p === 'pollinations' ? 'key' : 'models', { key: k }); got(await api('admin/key', { p, key: k })); toast(p === 'pollinations' ? 'Pollinations is added. Turn on its pictures for users under Models.' : `${n} is added.`); }
     catch (x) { bad([400, 401, 403].includes(x.status) ? `${n} did not accept this key. Check the service, and that you copied all of the key.` : x.code === 'request' ? 'You already added this key.' : x.shown || x.error || 'Could not check this key. Try again.'); }
     finally { if ($('kOk')) $('kOk').disabled = false; }
   });
