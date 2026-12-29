@@ -8,7 +8,7 @@ import * as conv from './convert.js';
 import { wantsPicker, saveFolder } from './folder.js';
 import { AUTO, kindOf, choose, spares, isSpare, blind } from './pick.js';
 import { recall, PAST } from './recall.js';
-import { caller, cheapest, NAMES, SPENT, CLOUD_PAINTER } from './talk.js';
+import { caller, cheapest, NAMES, SPENT, CLOUD_PAINTER, learn as learnNames } from './talk.js';
 import { connections } from './links.js';
 import { adminPage } from './admin.js';
 import { projects } from './projects.js';
@@ -141,6 +141,14 @@ const svcOf = m => m.p || 'openrouter', svc = () => svcOf(model()), TEAM = 3;
 // Writes a website's files much faster than the backups, and shows them while it writes, but cannot see pictures.
 const BUILDER = { p: 'cloudflare', m: '@cf/zai-org/glm-4.7-flash' };
 const CLOUD = 'workers-ai', BACKUP = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'].map(m => ({ p: 'cloudflare', m })), KEYED = Object.keys(SERVICES).filter(p => p !== 'cloudflare');
+// The services that the owner added with a base URL stand beside the others. What their models see is told by few of them, so the name decides.
+const isOwn = p => /^own[a-z]{8}$/.test(p), SEES = /gpt-(4o|4\.1|[5-9])|chatgpt|\bo[34]\b|claude|gemini|gemma-[34]|grok-[4-9]|pixtral|mistral-(small|medium|large)-3|llama-4|llava|vision|[-\d]vl\b|\d(\.\d)?v\b|kimi-k[2-9]\.|omni/i;
+const NO_CHAT = /embed|tts|whisper|speech|moderation|rerank|transcri|dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|seedream|veo-|sora|lyria|realtime/i;
+function addOwn() {
+  const l = setup.apis || []; learnNames(l);
+  for (const p of KEYED.filter(p => isOwn(p) && !l.some(a => a.id === p))) { delete SERVICES[p]; KEYED.splice(KEYED.indexOf(p), 1); }
+  for (const a of l) { SERVICES[a.id] = { name: NAMES[a.id], own: true, sees: [] }; if (!KEYED.includes(a.id)) KEYED.push(a.id); }
+}
 const ownKeys = p => [p === 'openrouter' ? S.key : S.keys[p], ...(S.more[p] || [])].filter(Boolean);
 const keysOf = p => p === 'cloudflare' || p === 'classic' ? [CLOUD] : [...ownKeys(p), ...(setup.has.includes(p) ? [SHARE] : [])];
 const keyOf = p => p === 'auto' ? CLOUD : keysOf(p)[0] || '';
@@ -179,10 +187,11 @@ function painter() {
 const lists = {}, NOT_CHAT = /embed|tts|whisper|audio|realtime|moderation|dall-e|image|imagen|veo|sora|transcri|search|guard|aqa|lyria|babbage|davinci|instruct|ocr|robotics|computer-use/i;
 function loadList(p) {
   return lists[p] ??= (async () => {
-    const j = await (await call(p, 'models')).json(), all = Array.isArray(j) ? j : j.data;
+    const j = await (await call(p, 'models')).json(), all = Array.isArray(j) ? j : j.data || j.models;
     if (!Array.isArray(all)) throw 0;
     if (p === 'pollinations') return paintersIn(all);
     if (p === 'cloudflare') return all.map(m => ({ ...m, p, makes: ['text'], note: 'Free', extra: `about ${m.day} messages a day` }));
+    if (isOwn(p)) return all.map(m => { const id = String(m.id || m.name), sees = m.architecture?.input_modalities || m.input_modalities; return { p, id, name: m.display_name || m.name || id, sees: Array.isArray(sees) ? [...new Set(['text', ...sees])] : SEES.test(id) ? ['text', 'image'] : ['text'], makes: ['text'], tools: m.supported_parameters?.includes?.('tools') ?? true, type: m.type }; }).filter(m => !NO_CHAT.test(m.id) && !/^(image|embedding|audio|video|rerank|moderation|transcribe)$/.test(m.type)).map(({ type, ...m }) => m);
     if (p !== 'openrouter') return all.map(m => ({ p, id: String(m.id).replace(/^models\//, ''), name: m.display_name || String(m.id).replace(/^models\//, ''), sees: SERVICES[p].sees, makes: ['text'] })).filter(m => !NOT_CHAT.test(m.id));
     const price = m => { const a = +m.pricing?.prompt, b = +m.pricing?.completion; return a === 0 && b === 0 ? 'Free' : a >= 0 && b >= 0 ? `$${+(a * 1e6).toFixed(3)} in, $${+(b * 1e6).toFixed(3)} out per million tokens` : 'Price varies'; };
     const out = all.map(m => ({ p, id: m.id, name: m.name || m.id, sees: m.architecture?.input_modalities || ['text'], makes: m.architecture?.output_modalities || ['text'], note: price(m), cost: +m.pricing?.prompt, tools: m.supported_parameters?.includes('tools') ?? true, quick: quick(m.reasoning) })).filter(m => m.makes.includes('text') || m.makes.includes('image'));
@@ -209,7 +218,7 @@ async function abilities(model = S.model) {
   if (isSpare(p, model.id)) return { sees: blind(p, model.id) ? ['text'] : ['text', 'image'], makes: ['text'], tools: true };
   if (model.id === FREE.id || p === 'auto') return { sees: ['text', 'image'], makes: ['text'], tools: true };
   const m = await loadList(p).then(l => l.find(m => m.id === model.id), () => null);
-  return m || { sees: SERVICES[p].sees || ['text', 'image'], makes: ['text'] };
+  return m || { sees: SERVICES[p]?.sees || ['text', 'image'], makes: ['text'] };
 }
 
 /* ---- Artifacts: web pages and documents found in replies ---- */
@@ -1112,7 +1121,7 @@ function drawModels() {
     const hit = l.filter(m => (!need || FITS[need](m)) && q.every(w => (m.name + ' ' + m.id).toLowerCase().includes(w)));
     if (!hit.length) return order.length > 1 && (q.length || need) ? '' : head + '<p class="none">No models match.</p>';
     const can = m => [m.note, m.extra, m.sees.includes('video') ? 'pictures and video' : m.sees.includes('image') && (p === 'openrouter' || p === 'cloudflare') ? 'pictures' : '', m.makes.includes('image') ? 'makes pictures' : ''].filter(Boolean).join(' · ');
-    return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${sameModel(m, main)}"`}>${esc(m.name)}<small>${esc(can(m) || m.id)}</small></button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
+    return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${sameModel(m, main)}"`}>${esc(m.name)}${can(m) || m.id !== m.name ? `<small>${esc(can(m) || m.id)}</small>` : ''}</button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
   }).join('') || auto || '<p class="none">No models match. Try a shorter search.</p>';
 }
 $('model').onclick = () => openModels(); $('find').oninput = drawModels;
@@ -1139,7 +1148,7 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
   $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, ask, save, draw, runs, slug, linkTo, call, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
-  get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; for (const p in lists) delete lists[p]; freshen(); drawSide(); },
+  get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; addOwn(); for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx);
 
@@ -1288,7 +1297,7 @@ const awake = () => { if (!user || document.hidden) return; for (const w of [...
 document.addEventListener('visibilitychange', awake); addEventListener('online', awake);
 
 async function start({ user: u, setup: x }) {
-  user = u; files.use(u.id); if (x) setup = x;
+  user = u; files.use(u.id); if (x) setup = x; addOwn();
   LAB = setup.admin && (/^\/admin\b/.test(location.pathname) || new URLSearchParams(location.search).has('admin')); document.body.classList.toggle('lab', LAB);
   if (!LAB && /^\/admin\b/.test(location.pathname)) history.replaceState(null, '', '/');
   // Chats and the key saved before accounts existed go to the first account used in this browser.

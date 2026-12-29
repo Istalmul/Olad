@@ -7,6 +7,8 @@ import { plan } from './plan.js';
 import { blind } from './pick.js';
 
 export const NAMES = { cloudflare: 'Cloudflare', openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', zai: 'Z.ai', classic: 'Pollinations’ free picture service', pollinations: 'Pollinations' };
+// Services that the owner added with a base URL. Users are not told their names.
+export const learn = apis => { for (const a of apis || []) NAMES[a.id] = a.name || 'Olad'; };
 // Cloudflare's own models: no key, and a free amount for each day that everyone on this Olad shares.
 const CLOUD = {
   403: 'Cloudflare keeps this model for its paid plan. Pick another model.', 404: 'Cloudflare no longer has this model. Pick another model.', 413: 'This chat is too long for this model. Start a new chat, or pick another model.',

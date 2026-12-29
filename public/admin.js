@@ -4,17 +4,36 @@ import { SPARE } from './pick.js';
 export function adminPage(x) {
   const { $, S, ICON, SERVICES, KEYED, esc, api, toast, show, nav, count, ownKeys, setKeys } = x;
   let A = null, tab = 'over', skill = null, timer = 0;
+  let adding = null, fresh = ''; // the open form for an API: { p } or { id } of one to change. fresh: the API that was just added
   const got = r => { A = r; x.setup = { ...r.setup, admin: true }; if ($('adm').open) draw(); }, run = async (what, body = {}) => { try { got(await api('admin/' + what, body)); return true; } catch (e) { toast(e?.error || 'This could not be saved. Try again.'); return false; } };
   const set = async (v, say = 'Saved for all users.') => { if (await run('set', v)) say && toast(say); };
   for (const [id, icon, text] of [['admBtn', 'key', 'Admin settings'], ['toUser', 'eye', 'Open the user page'], ['toAdmin', 'key', 'Admin']]) $(id).innerHTML = ICON[icon] + `<span>${text}</span>`;
   $('admBtn').onclick = () => open(); $('toUser').onclick = () => { location.href = '/'; }; $('toAdmin').onclick = () => { location.href = '/admin'; };
   async function open(t = 'over', p) {
-    if (!x.setup.admin) return; nav(false); tab = t; skill = null; $('admBody').innerHTML = '<p class="none">Opening…</p>'; show($('adm')); tabs(); if (await run('show') && p && $('kSvc')) { $('kSvc').value = p; link(); }
+    if (!x.setup.admin) return; nav(false); tab = t; skill = null; fresh = ''; adding = p ? { p } : null; $('admBody').innerHTML = '<p class="none">Opening…</p>'; show($('adm')); tabs(); await run('show');
   }
   const tabs = () => { for (const b of $('adm').querySelectorAll('[role=tab]')) { const on = b.dataset.t === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; } };
-  $('admTabs').onclick = e => { const b = e.target.closest('button'); if (b) { flush(); tab = b.dataset.t; skill = null; tabs(); if (A) draw(); $('adm').scrollTop = 0; } };
+  $('admTabs').onclick = e => { const b = e.target.closest('button'); if (b) { flush(); tab = b.dataset.t; skill = adding = null; fresh = ''; tabs(); if (A) draw(); $('adm').scrollTop = 0; } };
   $('admTabs').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const all = [...e.currentTarget.children], b = all[(all.indexOf(document.activeElement) + d + all.length) % all.length]; b.focus(); b.click(); };
-  const link = () => { const s = SERVICES[$('kSvc').value]; $('kLink').href = s.link; $('kLink').textContent = `Get a key from ${s.name}`; };
+  const apiOf = p => A.apis.find(a => a.id === p), OTHER = 'other';
+  // Shows the fields that fit the chosen service. What was typed stays.
+  const link = () => {
+    if (!$('kSvc')) return; const p = $('kSvc').value, s = SERVICES[p], other = p === OTHER;
+    $('kName').closest('div').hidden = $('kHelp').hidden = !other; $('kMods').hidden = !other || !$('kNames').value && !$('kMods').dataset.on;
+    $('kUrl').readOnly = !other; if (other) $('kUrl').value = $('kUrl').dataset.v || ''; else $('kUrl').value = apiOf(p)?.url || A.bases[p] || '';
+    if (!$('kLink')) return; $('kLink').parentElement.hidden = !s?.link; if (s?.link) { $('kLink').href = s.link; $('kLink').textContent = `Get a key from ${s.name}`; }
+  };
+  function apiForm() {
+    const old = adding.id && apiOf(adding.id), p = SERVICES[adding.p] ? adding.p : OTHER;
+    return `<form id="kAdd" class="ask" novalidate><h3>${old ? `Change ${esc(old.name)}` : 'Add API'}</h3>
+      <div ${old ? 'hidden' : ''}><label for="kSvc">Service</label><select id="kSvc"><option value="${OTHER}">Any API, with a base URL</option>${KEYED.map(k => `<option value="${k}" ${k === p ? 'selected' : ''}>${esc(SERVICES[k].name)}</option>`).join('')}</select></div>
+      <div><label for="kName">Name</label><input id="kName" maxlength="40" autocomplete="off" placeholder="For example: Arena" value="${esc(old?.name || '')}"></div>
+      <label for="kUrl">Base URL</label><input id="kUrl" type="url" inputmode="url" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://api.example.com/v1" value="${esc(old?.url || '')}" data-v="${esc(old?.url || '')}" aria-describedby="kHelp kErr">
+      <p class="hint" id="kHelp">The API documents of the service show it. The service has to be “OpenAI-compatible”, as most are.</p>
+      ${old ? '' : '<label for="kText">API key</label><input id="kText" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="kErr"><p class="hint"><a id="kLink" target="_blank" rel="noopener"></a></p>'}
+      <div id="kMods" ${old ? 'data-on="1"' : ''}><label for="kNames">Model names</label><textarea id="kNames" rows="3" autocapitalize="off" spellcheck="false" placeholder="One in each line">${esc((old?.models || []).join('\n'))}</textarea><p class="hint">Only for a service that gives no list of its models. Otherwise leave this empty.</p></div>
+      <p class="err" id="kErr" role="alert" hidden></p><div class="btns"><button class="solid" id="kOk">${old ? 'Save' : 'Add API'}</button><button type="button" class="line" id="kNo">Cancel</button></div></form>`;
+  }
   const sw = (k, on, name, about) => `<label class="switch"><input type="checkbox" role="switch" data-k="${k}" ${on ? 'checked' : ''}><span><b>${name}</b><small>${about}</small></span></label>`;
   // Which limits were reached lately, and when they end.
   function limits() {
@@ -41,8 +60,9 @@ export function adminPage(x) {
       const own = KEYED.filter(p => ownKeys(p).length), move = own.flatMap(p => ownKeys(p)).length, list = Object.entries(A.keys).filter(([p]) => SERVICES[p]);
       return `<p>These keys answer every user, so their use is charged to you. Free models cost nothing. Paid models, web search and pictures stay off for users until you turn them on under Models.</p>
         ${move ? `<div class="ask"><b>${move === 1 ? 'A key is' : `${move} keys are`} still only in your own account</b><p>${own.map(p => SERVICES[p].name).join(', ')}. Move ${move === 1 ? 'it' : 'them'} here to let ${move === 1 ? 'it' : 'them'} answer all users.</p><button class="solid" id="kMove">Move ${move === 1 ? 'the key' : 'the keys'} here</button></div>` : ''}
-        <form id="kAdd"><label for="kSvc">Service</label><select id="kSvc">${KEYED.map(p => `<option value="${p}">${SERVICES[p].name}</option>`).join('')}</select><label for="kText">API key</label><input id="kText" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="kErr"><p class="hint"><a id="kLink" target="_blank" rel="noopener"></a></p><p class="err" id="kErr" role="alert" hidden></p><button class="solid" id="kOk">Add key</button></form>
-        ${list.length ? `<h3>Keys for all users</h3><ul class="rows">${list.flatMap(([p, l]) => l.map((k, i) => `<li><span><b>${SERVICES[p].name}</b><small>Ends in ${esc(k)}${i ? ' · used when the one above can’t be' : ''}</small></span><button class="line" data-see="${p}">Models</button><button class="bad" data-drop="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k)}">Remove</button></li>`)).join('')}</ul>` : ''}
+        ${SERVICES[fresh] && A.main.p !== fresh ? `<div class="ask"><b>${esc(SERVICES[fresh].name)} is added</b><p>Choose one of its models to let it answer all users, or try one in a test chat first.</p><div class="btns"><button class="solid" data-see="${fresh}">Choose for all users</button><button class="line" data-try="${fresh}">Try in a test chat</button></div></div>` : ''}
+        ${adding ? apiForm() : `<button class="solid" id="kNew">${ICON.plus}<span>Add API</span></button>`}
+        ${list.length ? `<h3>APIs for all users</h3><ul class="rows apis">${list.flatMap(([p, l]) => l.map((k, i) => `<li><span><b>${esc(SERVICES[p].name)}</b><small>${esc((apiOf(p)?.url || A.bases[p] || '').replace('https://', ''))}</small><small>Key ends in ${esc(k)}${i ? ' · used when the one above can’t be' : ''}</small></span>${apiOf(p) && !i ? `<button class="line" data-edit="${p}">Change</button>` : ''}<button class="line" data-see="${p}">Models</button><button class="bad" data-drop="${p}" data-i="${i}" aria-label="Remove ${esc(SERVICES[p].name)} key ending in ${esc(k)}">Remove</button></li>`)).join('')}</ul>` : ''}
         ${helpers()}
         <p class="hint">The keys are stored on this Olad’s server, where only this Cloudflare account can reach them. They are never sent to a user, and here you see only the last letters.</p>`;
     },
@@ -73,7 +93,8 @@ export function adminPage(x) {
   $('adm').addEventListener('close', flush);
   $('admBody').addEventListener('input', e => {
     if (e.target.id === 'aText') { $('aSaved').textContent = ''; clearTimeout(timer); timer = setTimeout(flush, 900); }
-    if (e.target.id === 'kText') { const p = KEYED.find(p => SERVICES[p].like?.test(e.target.value.trim())); if (p) { $('kSvc').value = p; link(); } }
+    if (e.target.id === 'kUrl') e.target.dataset.v = e.target.value;
+    if (e.target.id === 'kText' && !$('kName').value && !$('kUrl').dataset.v) { const p = KEYED.find(p => SERVICES[p].like?.test(e.target.value.trim())); if (p) { $('kSvc').value = p; link(); } }
   });
   $('admBody').addEventListener('change', e => {
     const t = e.target; if (t.id === 'kSvc') link(); else if (t.dataset.spare) set({ spare: { p: t.dataset.spare, on: t.checked } }); else if (t.dataset.k) set({ [t.dataset.k]: t.checked }); else if (t.dataset.on) set({ skill: { id: t.dataset.on, on: t.checked } }, '');
@@ -81,9 +102,13 @@ export function adminPage(x) {
   });
   $('admBody').addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-    if (d.go) { flush(); tab = d.go; tabs(); draw(); $('adm').scrollTop = 0; }
+    if (b.id === 'kNew') { adding = {}; fresh = ''; draw(); $('kSvc').focus(); }
+    else if (b.id === 'kNo') { adding = null; draw(); }
+    else if (d.edit) { adding = { id: d.edit }; fresh = ''; draw(); $('adm').scrollTop = 0; $('kName').focus(); }
+    else if (d.try) { $('adm').close(); x.openModels('', d.try); }
+    else if (d.go) { flush(); tab = d.go; tabs(); draw(); $('adm').scrollTop = 0; }
     else if (d.see) x.openModels('', d.see, true); else if (b.id === 'mPick') x.openModels('', '', true);
-    else if (d.drop) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; setTimeout(() => { if (b.isConnected) draw(); }, 3000); } else if (await run('unkey', { p: d.drop, i: +d.i })) toast('The key is removed.'); }
+    else if (d.drop) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Remove'; }, 3000); } else if (await run('unkey', { p: d.drop, i: +d.i })) toast('Removed.'); }
     else if (b.id === 'kMove') {
       b.disabled = true; let n = 0;
       for (const p of KEYED) for (const k of [...ownKeys(p)]) { try { A = await api('admin/key', { p, key: k }); } catch (x) { if (!A.keys[p]?.includes(k.slice(-4))) { toast(x?.error || 'A key could not be moved.'); continue; } } setKeys(p, ownKeys(p).filter(o => o !== k)); n++; }
@@ -105,13 +130,24 @@ export function adminPage(x) {
     if (f.id === 'gForm') return set({ google: { id: $('gId').value, secret: $('gSecret').value } });
     if (f.id === 'sForm') { const v = { id: skill.id, name: $('sName').value.trim(), when: $('sWhen').value.trim(), text: $('sText').value }; if (!v.name || !v.when || !v.text.trim()) return toast('Fill in all three fields.'); const was = skill; skill = null; if (!await run('set', { skill: v })) skill = was; else toast('The skill is saved.'); return; }
     if (f.id !== 'kAdd') return;
-    const k = $('kText').value.trim(), p = $('kSvc').value, n = SERVICES[p].name, bad = t => { $('kErr').textContent = t; $('kErr').hidden = false; }; $('kErr').hidden = true;
+    const id = adding?.id || '', p = $('kSvc').value, k = $('kText')?.value.trim(), bad = t => { if (!$('kErr')) return toast(t); $('kErr').textContent = t; $('kErr').hidden = false; }; $('kErr').hidden = true;
+    if (id || p === OTHER || apiOf(p)) { // a service with a base URL. The server asks it for its models before it is saved.
+      const more = !id && p !== OTHER, v = more ? { id: p, key: k } : { ...(id ? { id } : { key: k }), name: $('kName').value.trim(), url: $('kUrl').value.trim(), models: $('kNames').value };
+      if (!more && !v.name) return bad('Give this API a name.'); if (!more && !v.url) return bad('Paste the base URL first.');
+      if (!id && !/^[\x21-\x7e]{8,400}$/.test(k)) return bad('Paste your whole key first.'); if (more && A.keys[p]?.length > 9) return bad(`You can keep up to 10 keys for ${SERVICES[p].name}.`);
+      const say = $('kOk').textContent; $('kOk').disabled = true; $('kOk').textContent = 'Checking…';
+      try { const r = await api('admin/api', v); adding = null; fresh = id || more ? '' : r.added || ''; got(r); x.loadList(id || r.added || p).catch(() => {}); toast(id ? 'Saved.' : more ? `The key for ${SERVICES[p].name} is added.` : `${v.name} is added.`); }
+      catch (e) { if (e?.code === 'list' && $('kMods')) { $('kMods').dataset.on = 1; $('kMods').hidden = false; } bad(e?.error || 'Could not check this API. Try again.'); }
+      finally { if ($('kOk')) { $('kOk').disabled = false; $('kOk').textContent = say; } }
+      return;
+    }
+    const n = SERVICES[p].name;
     if (!/^[\x21-\x7e]{8,400}$/.test(k)) return bad('Paste your whole key first.'); if ((A.keys[p] || []).length > 9) return bad(`You can keep up to 10 keys for ${n}.`);
     $('kOk').disabled = true;
     try {
       // Z.ai is asked with a tiny message, because its list of models is not in its documents.
       if (p === 'zai') await x.call(p, 'chat', { key: k, body: { model: SPARE.zai.models[0].id, max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] } }).catch(e => { if (e?.status !== 429) throw e; });
-      else await x.call(p, p === 'openrouter' || p === 'pollinations' ? 'key' : 'models', { key: k }); got(await api('admin/key', { p, key: k })); toast(p === 'pollinations' ? 'Pollinations is added. Turn on its pictures for users under Models.' : `${n} is added.`); }
+      else await x.call(p, p === 'openrouter' || p === 'pollinations' ? 'key' : 'models', { key: k }); A = await api('admin/key', { p, key: k }); adding = null; fresh = p === 'pollinations' || A.keys[p].length > 1 ? '' : p; got(A); toast(p === 'pollinations' ? 'Pollinations is added. Turn on its pictures for users under Models.' : `${n} is added.`); }
     catch (x) { bad([400, 401, 403].includes(x.status) ? `${n} did not accept this key. Check the service, and that you copied all of the key.` : x.code === 'request' ? 'You already added this key.' : x.shown || x.error || 'Could not check this key. Try again.'); }
     finally { if ($('kOk')) $('kOk').disabled = false; }
   });
