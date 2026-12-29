@@ -162,7 +162,7 @@ public class Hands extends AccessibilityService {
     for (;;) {
       if (rest > 0 || before != null) SystemClock.sleep(before == null ? 150 : 200); if (!live(mine)) return say(OFF); if (Build.VERSION.SDK_INT >= 33) clearCache();
       r = root(); long now = SystemClock.elapsedRealtime(), all = now - start;
-      if (r == null) { if (all < 7000) { before = ""; continue; } items = new ArrayList<>(); itemsOf = ""; opening = ""; return say(did + "\nThe screen cannot be read now."); } pkg = str(r.getPackageName()); // no window can be read while an app starts
+      if (r == null) { if (all < (rest == 0 ? 1500 : 4000)) { before = ""; continue; } items = new ArrayList<>(); itemsOf = ""; opening = ""; return say(did + "\nThe screen cannot be read now. The phone may show a question of its own, such as a right that an app wants, which only the user can answer."); } pkg = str(r.getPackageName()); // no window can be read while an app starts
       if (Rules.never(pkg, getPackageName()) && (rest == 0 || all > 1500)) { items = new ArrayList<>(); itemsOf = ""; return say(did + "\n" + name(pkg) + " is open. Olad does not look at or work in this app. The user has to do this part. You can open another app."); }
       out = new StringBuilder(); list = new ArrayList<>(); loading = false; if (!Rules.never(pkg, getPackageName())) walk(r, out, list, 0, false);
       String text = pkg + out; if (!text.equals(before)) since = now; before = text;
