@@ -23,9 +23,9 @@ const LIST = MODELS.map(m => ({ id: m.id, name: m.name, sees: m.sees, tools: m.t
 const answer = (x, status = 200) => Response.json(x, { status });
 const refuse = (status, message) => answer({ error: { code: status, message } }, status);
 // Workers AI throws its errors, with a number of its own in the text.
-const STATUS = { 3036: 429, 3040: 503, 3041: 503, 5035: 403, 3042: 404, 5007: 404, 5028: 404, 3006: 413, 3007: 408, 3008: 408, 5004: 400, 5005: 400, 5006: 400 };
+const STATUS = { 3036: 429, 4006: 429, 3040: 503, 3041: 503, 5035: 403, 3042: 404, 5007: 404, 5028: 404, 3006: 413, 3007: 408, 3008: 408, 5004: 400, 5005: 400, 5006: 400 };
 function broke(e) {
-  const t = String(e?.message || e), n = t.match(/\b([35]\d{3})\b/)?.[1];
+  const t = String(e?.message || e), n = t.match(/\b([345]\d{3})\b/)?.[1];
   return refuse(/context (window|length)|too many tokens|maximum context/i.test(t) ? 413 : STATUS[n] || 502, t.slice(0, 300));
 }
 
