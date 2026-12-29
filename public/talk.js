@@ -12,7 +12,7 @@ export const learn = apis => { for (const a of apis || []) NAMES[a.id] = a.name 
 // Cloudflare's own models: no key, and a free amount for each day that everyone on this Olad shares.
 const CLOUD = {
   403: 'Cloudflare keeps this model for its paid plan. Pick another model.', 404: 'Cloudflare no longer has this model. Pick another model.', 413: 'This chat is too long for this model. Start a new chat, or pick another model.',
-  429: 'Today’s free Cloudflare amount is used up. It starts again at midnight UTC. Until then, pick a model from another service.', 503: 'This model is busy right now. Try again, or pick another model.',
+  429: 'Today’s free Cloudflare amount is used up. It starts again at midnight UTC. Until then, pick a model from another service. The owner can add one with a key in Admin settings, under API keys.', 503: 'This model is busy right now. Try again, or pick another model.',
 };
 export function explain(p, status, msg) {
   if (p === 'cloudflare' && CLOUD[status]) return CLOUD[status];
