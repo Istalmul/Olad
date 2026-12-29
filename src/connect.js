@@ -296,6 +296,18 @@ export function connect(links, c) {
     stranger: name => own.get(name)?.l.k !== 'blender' && name !== 'find_app_tools', // its answers are not the user's words
   };
 }
+// After signing in, Olad may only change the repositories that the user chose on GitHub, although it can see every public one.
+async function allowed(l, name) {
+  const who = name.split('/')[0].toLowerCase(), is = (await ghj(l, '/user/installations?per_page=100')).installations?.find(i => i.account?.login?.toLowerCase() === who); if (!is) return false;
+  if (is.repository_selection === 'all') return true;
+  for (let n = 1; n < 11; n++) { const list = (await ghj(l, `/user/installations/${is.id}/repositories?per_page=100&page=${n}`)).repositories || []; if (list.some(r => r.full_name.toLowerCase() === name.toLowerCase())) return true; if (list.length < 100) return false; }
+  return true;
+}
+// Looks up the repository that the user named, with or without its owner.
+export async function repoOf(l, { use, fresh }) {
+  const full = String(use).includes('/') ? String(use) : `${(await ghj(l, '/user')).login}/${use}`; if (!REPO.test(full)) return { missing: true, use: String(use) };
+  try { const name = (await ghj(l, '/repos/' + full)).full_name || full; return l.slug && !await allowed(l, name) ? { missing: true, use: name } : { use: name }; } catch (e) { if (![403, 404].includes(e?.status)) throw String(e); return fresh ? { use: full, fresh: true } : { missing: true, use: full }; }
+}
 // Checks a new connection. Gives what the page keeps about it.
 export async function check(l, c) {
   if (l.k === 'github') return { about: (await ghj(l, '/user')).login };
