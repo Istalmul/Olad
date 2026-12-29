@@ -182,11 +182,7 @@ export function adminPage(x) {
       got(A); test(...own); toast(`Moved ${count(n, 'key', 'keys')}. They answer all users now.`);
     }
     else if (b.id === 'ghGone') { if (b.classList.contains('armed')) set({ github: null }, 'Removed. Users who connected this way have to connect again.'); else { b.classList.add('armed'); b.textContent = 'Tap again to remove it'; } }
-    else if (b.id === 'ghMake') {
-      const state = crypto.randomUUID(), o = location.origin, f = document.createElement('form'); try { localStorage.setItem('olad.ghapp', state); } catch { return toast('This browser does not let Olad remember this step. Turn off private browsing and try again.'); }
-      const app = { name: 'Olad ' + Math.random().toString(36).slice(2, 7), url: o, description: 'Lets Olad work with the repositories you choose.', redirect_url: o + '/admin', callback_urls: [o + '/'], setup_url: o + '/', setup_on_update: true, public: true, default_permissions: { contents: 'write', pull_requests: 'write', issues: 'write', administration: 'write', workflows: 'write', metadata: 'read' }, default_events: [] };
-      f.method = 'post'; f.action = 'https://github.com/settings/apps/new?state=' + state; f.innerHTML = '<input type="hidden" name="manifest">'; f.firstChild.value = JSON.stringify(app); document.body.append(f); f.submit();
-    }
+    else if (b.id === 'ghMake') github();
     else if (b.id === 'sNew') { skill = { id: 'own-' + Math.random().toString(36).slice(2, 9), name: '', when: '', text: '' }; draw(); $('sName').focus(); }
     else if (d.skill) { skill = A.skills.find(s => s.id === d.skill); draw(); $('adm').scrollTop = 0; }
     else if (b.id === 'sBack') { skill = null; draw(); }
@@ -218,14 +214,20 @@ export function adminPage(x) {
     catch (x) { bad([400, 401, 403].includes(x.status) ? `${n} did not accept this key. Check the service, and that you copied all of the key.` : x.code === 'request' ? 'You already added this key.' : x.shown || x.error || 'Could not check this key. Try again.'); }
     finally { if ($('kOk')) $('kOk').disabled = false; }
   });
+  // Opens GitHub with a new app filled in. chat: the chat that asked for it, which goes on with signing in afterwards.
+  function github(chat = '') {
+    const state = crypto.randomUUID(), o = location.origin, f = document.createElement('form'); try { localStorage.setItem('olad.ghapp', state); localStorage.setItem('olad.ghchat', chat); } catch { return toast('This browser does not let Olad remember this step. Turn off private browsing and try again.'); }
+    const app = { name: 'Olad ' + Math.random().toString(36).slice(2, 7), url: o, description: 'Lets Olad work with the repositories you choose.', redirect_url: o + '/admin', callback_urls: [o + '/'], setup_url: o + '/', setup_on_update: true, public: true, default_permissions: { contents: 'write', pull_requests: 'write', issues: 'write', administration: 'write', workflows: 'write', metadata: 'read' }, default_events: [] };
+    f.method = 'post'; f.action = 'https://github.com/settings/apps/new?state=' + state; f.innerHTML = '<input type="hidden" name="manifest">'; f.firstChild.value = JSON.stringify(app); document.body.append(f); f.submit();
+  }
   // GitHub sends the owner back here after they made the app.
   async function made() {
     const p = new URLSearchParams(location.search), code = p.get('code'); if (!code || !x.lab) return; let was = ''; try { was = localStorage.getItem('olad.ghapp'); localStorage.removeItem('olad.ghapp'); } catch {}
-    if (!was || was !== p.get('state')) return; history.replaceState(history.state, '', '/admin');
-    try { got(await api('admin/github', { code })); toast('GitHub is set up. Users can connect it now.'); open('apps'); } catch (e) { toast(e?.error || 'GitHub could not be set up. Try again.'); }
+    if (!was || was !== p.get('state')) return; history.replaceState(history.state, '', '/admin'); let next = ''; try { next = localStorage.getItem('olad.ghchat') || ''; localStorage.removeItem('olad.ghchat'); } catch {}
+    try { got(await api('admin/github', { code })); toast('GitHub is set up. Users can connect it now.'); const c = next && x.chats.find(c => c.id === next); c ? await x.links.connect(c, 'GitHub') : open('apps'); } catch (e) { toast(e?.error || 'GitHub could not be set up. Try again.'); }
   }
   return {
-    open, set, made, run, addOne, skills() { if ($('adm').open && tab === 'skills' && !skill) draw(); },
+    open, set, made, github, run, addOne, skills() { if ($('adm').open && tab === 'skills' && !skill) draw(); },
     // The instructions that the owner wrote before there was an admin page become the overall ones. This happens once,
     // without showing them, and the owner's own chats go on following them.
     async first() {

@@ -376,6 +376,7 @@ async function bridge(req, env, what) {
 async function link(op, x, env, url, s, db) {
   const google = /^(login|finish|renew)$/.test(op) ? (await db.google()) : null, self = url.hostname, c = { self, bridge: code => bridgeAt(env, code), zone: x.zone, files: (o, y) => boxAt(env, s.name).files(o, s.key, y, self) };
   try {
+    if (op === 'repo') return json(await apps.repoOf(x.link, x));
     if (op === 'check') return json(await apps.check(x.link, c));
     if (op === 'login') return json(await apps.login(x, url.origin + '/', google, self));
     if (op === 'finish') return json({ link: await apps.finish(x.pending, x.code, google, self) });
@@ -449,7 +450,7 @@ export default {
       }
       const r = await db.manage(token, 'api', api); return r.error ? fail(r.error) : json({ ...r, added: api.id });
     }
-    const linked = path.match(/^\/api\/link\/(check|login|finish|renew|call|skill)$/)?.[1];
+    const linked = path.match(/^\/api\/link\/(check|login|finish|renew|call|repo|skill)$/)?.[1];
     if (linked) {
       if (+(req.headers.get('Content-Length') || 0) > 3e6) return fail('request');
       const s = token && await db.driveKey(token, url.searchParams.get('user'), 'link'); if (!s) return fail('session'); if (s.error) return fail(s.error);
