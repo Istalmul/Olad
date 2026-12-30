@@ -146,6 +146,10 @@ async function hear(p, body, msg, io, state, signal, head, wait) {
   return { cut, details, think, calls: calls.filter(c => c.function.name && (!cut || whole(c))).map(({ index, ...c }, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` })) };
 }
 
+// How a service is asked to answer without thinking first, in the order to try. Nearly all the time of a phone task went into thinking.
+const calm = p => ({ openrouter: [{ reasoning: { enabled: false } }, { reasoning: { effort: 'low' } }, {}], zai: [{ thinking: { type: 'disabled' } }, {}], google: [{ reasoning_effort: 'low' }, {}], groq: [{ reasoning_effort: 'low' }, {}], cloudflare: [{ reasoning: { effort: 'low' } }, {}] })[p]
+  || (/^own/.test(p) ? [{ chat_template_kwargs: { enable_thinking: false, thinking: false } }, { reasoning_effort: 'low' }, {}] : [{}]);
+
 // Web searches use a cheap model, because its reply is not used.
 export function cheapest(all) {
   return all.map(m => ({ id: m.id, cost: +(m.cost ?? m.pricing?.prompt) })).filter(m => m.cost > 0 && /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/.test(m.id)).sort((a, b) => a.cost - b.cost)[0]?.id;
@@ -212,7 +216,8 @@ export function oldScreens(messages) {
      sys                        the system message with tools and without, each before and after a website's words came in
      able, on, research         may use tools, may use the web, is deep research
      canSearch, cheap           has an OpenRouter key, and the model to search with
-     fast                       a phone task with an automatic model: when a model is slow, a quicker one goes on
+     fast                       a phone task: models answer without thinking first, and when one is slow, another one goes on. 'own': the user chose the model
+     look                       the task needs eyes (photos, charts), so pictures of the screen come along
      quick                      asks a model that thinks first to think less
      next                       models that take over, in order, when one fails: [{ p, model, quick }]
      words, texts, links        the user's message, and what decides which addresses may be opened
@@ -307,7 +312,7 @@ export async function talk(job, msg, io) {
     const s = step({ k: 'app', q: phone ? 'Phone: ' + (typeof x?.goal === 'string' && x.goal.trim() || name.slice(6)).slice(0, 90) : name.replace(/__/g, ': ').replace(/_/g, ' ') }, phone ? 'Using your phone' : name === 'blender_run' ? 'Working in Blender' : `Using ${name.split('_')[0]}`);
     const r = await apps.run(name, x || {}); signal.throwIfAborted(); if (apps.stranger(name)) state.guarded = true; s.ok = true;
     if (typeof r === 'string') return r; if (r.shot && name === 'blender_run') io.picture(r.shot);
-    return { text: r.text, ...(r.shot && job.sees.includes('image') ? { shot: r.shot, about: phone ? SCREEN : 'The picture that the tool gave:' } : {}) };
+    return { text: r.text, done: r.done, off: r.off, ...(r.shot && job.sees.includes('image') ? { shot: r.shot, about: phone ? SCREEN : 'The picture that the tool gave:' } : {}) };
   }
   function tell(said, got = []) {
     const m = messages.findLast(m => m.role === 'user'), parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
@@ -317,6 +322,7 @@ export async function talk(job, msg, io) {
   }
   // One request, and more of them when the model stops too early. What it wrote stays, and the next one goes on from there.
   async function ask(from) {
+    if (job.fast) { const got = await race(from); if (got) return got; }
     const base = body.messages; let fails = 0, cuts = 0;
     for (;;) {
       const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
@@ -345,12 +351,38 @@ export async function talk(job, msg, io) {
       }
     }
   }
-  // A task on the phone takes several answers. After a slow one the next model tries, twice at most, and then the quickest of them stays.
-  function quicker(ms) {
-    const me = { p, model: body.model, quick: !!body.reasoning }, seen = state.pace ||= [], had = seen.find(m => m.p === me.p && m.model === me.model); if (had) had.ms = ms; else seen.push({ ...me, ms });
-    if (ms < 8000) return; const fresh = seen.length < 3 && next.find(m => m.model !== 'openrouter/free' && !seen.some(s => s.p === m.p && s.model === m.model)), to = fresh || [...seen].sort((a, b) => a.ms - b.ms)[0];
-    if (to.p === me.p && to.model === me.model) return;
-    next = [...next.filter(m => m !== to), me]; use(to); state.use = { p, model: body.model, quick: !!body.reasoning }; state.next = next;
+  // A task on the phone takes several answers, and each should come at once. A model that has not answered after some
+  // seconds gets company: the next one is asked the same, and the first to finish goes on with the task. Null when none of them did.
+  async function race(from) {
+    const same = (a, b) => a.p === b.p && a.model === b.model, me = { p, model: body.model, quick: !!body.reasoning }, line = [me, ...next.filter(m => m.model !== 'openrouter/free' && !same(m, me))].slice(0, 4), head = msg.content.slice(0, from), thought = msg.think || '';
+    const { reasoning, ...plain } = body, began = [], stops = line.map(() => new AbortController), dead = new Set; let won = -1, timer;
+    const after = job.fast === 'own' ? 1e4 : 3500; // a model that the user chose gets more time
+    const lead = i => { won = i; clearTimeout(timer); stops.forEach((c, k) => { if (k !== i) c.abort(); }); };
+    const got = await new Promise((ok, no) => {
+      const go = i => {
+        clearTimeout(timer); if (won >= 0 || i >= line.length || signal.aborted) return; began[i] = Date.now(); timer = setTimeout(() => go(began.length), after);
+        const m = line[i], own = { content: '', think: '' }, show = () => { msg.content = head + own.content; io.change(); }, ways = calm(m.p), key = m.p + ' ' + m.model;
+        const its = { ...io, note() {}, signal: AbortSignal.any([signal, stops[i].signal]), change() { if (won < 0 && state.phone && own.content.length > 160) lead(i); if (won === i) show(); } };
+        (async () => {
+          for (let k = state.calm?.[key] || 0; ; k++) try { const got = await listen(m.p, { ...plain, model: m.model, ...ways[k] }, own, its, state, 15e3, 15e3); if (!got.calls.length && !own.content.trim()) throw { shown: 'The model sent nothing.' }; return got; }
+          catch (e) { if (![400, 422].includes(e?.status) || k + 1 >= ways.length) throw e; (state.calm ||= {})[key] = k + 1; } // not every model lets its thinking be turned off
+        })().then(got => {
+          if (won >= 0 && won !== i) return;
+          // Some models say that they cannot use a phone, without trying.
+          if (won < 0 && !got.calls.length && !state.phone && dead.size + 1 < line.length && /\b(can(no|['’])t|unable|not able|don['’]t have|do not have)\b/i.test(own.content.slice(0, 300))) throw { shown: 'The model did not try.' };
+          if (won < 0) lead(i); if (own.model) msg.model = own.model; msg.think = [thought, own.think].filter(Boolean).join('') || undefined; show(); ok(got);
+        }).catch(e => {
+          if (signal.aborted) return no(signal.reason); if (won >= 0 && won !== i) return; // it was stopped, because another one was quicker
+          dead.add(i); if (won === i) { msg.content = head; won = -1; return ok(null); } if (dead.size >= line.length) return ok(null);
+          if (dead.size >= began.filter(Boolean).length) go(began.length);
+        });
+      };
+      signal.addEventListener('abort', () => { clearTimeout(timer); no(signal.reason); }, { once: true }); go(0);
+    }).finally(() => clearTimeout(timer));
+    const now = Date.now(); line.forEach((m, i) => { if (began[i] && !dead.has(i) && (i === won || now - began[i] > 5000)) io.pace?.(m.p, m.model, now - began[i]); });
+    const rest = [...line.filter((m, i) => i !== won && !dead.has(i)), ...next.filter(m => !line.some(l => same(l, m)))];
+    if (won >= 0) { use(line[won]); next = rest; } else if (rest.length) { use(rest[0]); next = rest.slice(1); }
+    state.use = { p, model: body.model, quick: !!body.reasoning }; state.next = next; return got;
   }
   // A model that asks in plain text, without the tool for it: its questions become buttons too. If that fails, the text stays.
   async function buttons() {
@@ -365,14 +397,24 @@ export async function talk(job, msg, io) {
   }
   const most = box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.phone ? 40 : state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
   if (job.on && !able) await ahead();
+  // What is clear from the user's words is done on the phone at once, before a model has read them. Often that is all.
+  const first = job.fast && apps?.instant && !state.round && !state.phone && apps.instant(job.words);
+  if (first) {
+    const { say, ...x } = first, r = await useApp('phone_do', x); delete state.tapped;
+    if (r.off || r.done && say && !/App: Android( System)?\./.test(r.text)) { msg.content = r.off ? 'Your phone is not connected right now. Open the Olad Phone app on it and tap Turn on, then ask me again.' : say; return { done: true }; }
+    messages.push({ role: 'assistant', content: null, tool_calls: [{ id: 'phone0001', type: 'function', function: { name: 'phone_do', arguments: JSON.stringify(x) } }] }, { role: 'tool', tool_call_id: 'phone0001', content: r.text || r });
+    if (r.shot) messages.push({ role: 'user', content: pictureOf(r) });
+  }
+  // A long list of other tools makes small models slow and confuses them, so a phone task gets those only when its words ask for them.
+  const slim = job.fast && !/\b(files?|folders?|pdf|docx?|documents?|slides?|code|website|github|notion|calendar|blender|remind\w*|schedul\w*|every)\b/i.test(job.words || '');
   for (; ; state.round++) {
-    if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
+    if (able && slim) { body.tools = [...apps?.tools.filter(t => t.function.name.startsWith('phone_')) || [], ...(job.on && NEEDS_WEB.test(job.words || '') ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, false)] : [])]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; }
+    else if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
     const system = sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0];
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
     io.note(!w.steps.length ? '' : /^(file|look)$/.test(w.steps.at(-1).k) ? 'Working on the files' : w.steps.at(-1).k === 'app' ? 'Thinking' : 'Thinking about what was found');
     let got; const from = msg.content.length;
-    const began = Date.now();
-    try { got = await ask(from); if (job.fast) quicker(Date.now() - began); }
+    try { got = await ask(from); }
     catch (e) {
       if (state.final && !signal.aborted) { msg.content = state.final; delete msg.err; await box?.finish(); return { done: true }; } // the website is finished, only the check was not
       const refused = !state.round && [400, 404, 413, 415, 422].includes(e?.status);

@@ -42,6 +42,8 @@ export class Shared {
   // Shows models to users or hides them: one with an id, or all of a service.
   putOpen({ p, id, on }) { const w = this.get('works'); if (Object.hasOwn(w, String(p))) this.put('works', { ...w, [p]: { ...w[p], list: w[p].list.map(m => id === undefined || m.id === id ? { ...m, on: on === true } : m) } }); }
   broke(p, id) { const w = this.get('works'); if (Object.hasOwn(w, p) && w[p].list.some(m => m.id === id && !m.down)) this.put('works', { ...w, [p]: { ...w[p], list: w[p].list.map(m => m.id === id ? { ...m, down: Date.now() } : m) } }); }
+  // How long a model really took for a step on the phone. Automatic asks the quick ones first.
+  pace(p, id, ms) { const w = this.get('works'), m = Object.hasOwn(w, p) && w[p].list.find(m => m.id === id); if (!m || !(ms > 0 && ms < 1e6)) return; const now = Math.round(m.ms ? (m.ms + ms) / 2 : ms); if (m.ms && Math.abs(now - m.ms) < m.ms * .2) return; this.put('works', { ...w, [p]: { ...w[p], list: w[p].list.map(x => x === m ? { ...x, ms: now } : x) } }); }
   // What every page may know. Users see the names of the models that they may choose, and no keys.
   setup(admin) {
     const keys = this.get('keys'), main = this.get('main'), paid = this.get('paid'), paint = this.get('paint');
