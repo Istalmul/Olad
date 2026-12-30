@@ -24,14 +24,15 @@ export function search(words) {
 export function spoken(x, code, cfg) {
   const words = search(str(x.words, 2000)), seen = str(x.screen?.text, 12000), shot = seen && PIC.test(x.screen.picture || '') && !(READ.test(words) && seen.split('\n').length > 5) ? x.screen.picture : '', eye = !!shot || byEye(words), zone = (() => { try { clock(x.zone); return x.zone; } catch { return 'UTC'; } })();
   const ready = (cfg.models || []).filter(m => (!m.pay || cfg.paid) && (m.p === 'cloudflare' || cfg.keys[m.p]?.length)), see = eye ? ready.filter(m => m.sees?.includes('image')) : [];
-  const line = [...best(shot || see.length ? see : ready, null, 'phone', eye && see.length ? 'image' : '').slice(0, 5).map(m => ({ p: m.p, m: m.id })), BACKUP].filter((m, i, l) => l.findIndex(o => o.p === m.p && o.m === m.m) === i);
+  const blind = see.length ? best(ready.filter(m => !m.sees?.includes('image')), null, 'phone').slice(0, 3).map(m => ({ p: m.p, m: m.id, dark: true })) : []; // they go on with the words of the screen when none that sees pictures answers
+  const line = [...best(shot || see.length ? see : ready, null, 'phone', eye && see.length ? 'image' : '').slice(0, 5).map(m => ({ p: m.p, m: m.id })), ...blind, BACKUP].filter((m, i, l) => l.findIndex(o => o.p === m.p && o.m === m.m) === i);
   const past = (Array.isArray(x.past) ? x.past : []).slice(-6).flatMap(t => [{ role: 'user', content: str(t?.u, 600) }, { role: 'assistant', content: str(t?.a, 1200) }]).filter(m => m.content);
   const sys = `The user talks to you by voice through the Olad Phone app on their Android phone, and speech recognition wrote down their words, so some may be misheard. Your reply is ${x.aloud ? 'read aloud to them' : 'shown to them on a small card over the app that they are in'}. You have tools that see and use this phone. It is now ${clock(zone)} (${zone}).`;
   const ask = seen ? `${words}\n\n[The app added what the phone showed when the user said this${shot ? ', with a picture' : ''}.]\n${outside(seen, 'an app on the user’s phone')}` : words;
   const messages = [...past, { role: 'user', content: shot ? [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + shot } }] : ask }], [first, ...next] = line;
   return {
-    p: first.p, model: first.m, next: next.map(m => ({ p: m.p, model: m.m })), keys: Object.fromEntries(line.map(m => [m.p, [m.p === 'cloudflare' ? 'workers-ai' : SHARED]])),
-    messages, base: messages.length, sys: { tools: [sys, sys], plain: [sys, sys] }, sees: line.slice(0, -1).every(m => ready.find(r => r.p === m.p && r.id === m.m)?.sees?.includes('image')) ? ['text', 'image'] : ['text'],
+    p: first.p, model: first.m, next: next.map(m => ({ p: m.p, model: m.m, ...(m.dark ? { dark: true } : {}) })), keys: Object.fromEntries(line.map(m => [m.p, [m.p === 'cloudflare' ? 'workers-ai' : SHARED]])),
+    messages, base: messages.length, sys: { tools: [sys, sys], plain: [sys, sys] }, sees: line.slice(0, -1).every(m => m.dark || ready.find(r => r.p === m.p && r.id === m.m)?.sees?.includes('image')) ? ['text', 'image'] : ['text'],
     able: true, on: false, fast: true, look: eye, words, guarded: !!seen, texts: [...past.filter(m => m.role === 'user').map(m => m.content), words], links: [], pageTools: [], chat: x.id, skills: [], offers: [], linked: {}, how: '', asked: [], folders: [], got: [],
     apps: [{ k: 'phone', id: 'phone', token: code, name: 'Android phone' }], zone, voice: true, bring: {}, msg: { content: '', n: 1 },
   };

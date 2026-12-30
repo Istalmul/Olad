@@ -101,6 +101,10 @@ function fit(p, body) {
     return m;
   }) };
 }
+// The chat without its pictures, for a model that takes none.
+const unseen = l => l.map(m => Array.isArray(m.content) && m.content.some(x => x.type !== 'text') ? { ...m, content: m.content.map(x => x.type === 'text' ? x.text : '[A picture that you cannot see]').join('\n') } : m);
+// A failure that can be over in a moment, unlike a refusal or an amount for the day that is used up.
+const passing = e => !e?.status ? !!e?.again : e.status === 408 || e.status >= 500 || e.status === 429 && !/per[- ]day|daily|free (cloudflare )?amount|credit/i.test(e.shown || '');
 async function hear(p, body, msg, io, state, signal, head, wait) {
   const res = await io.call(p, 'chat', { signal, body: fit(p, body) }), rd = res.body.getReader(), dec = new TextDecoder, calls = [], details = [];
   let buf = '', done = false, cut = false, think = '', more = '';
@@ -324,13 +328,13 @@ export async function talk(job, msg, io) {
   }
   // One request, and more of them when the model stops too early. What it wrote stays, and the next one goes on from there.
   async function ask(from) {
-    if (job.fast) { const got = await race(from); if (got) return got; }
+    if (job.fast) return race(from);
     const base = body.messages; let fails = 0, cuts = 0;
     for (;;) {
       const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
       body.messages = said ? [...base, { role: 'assistant', content: said }, { role: 'user', content: CONTINUE }] : base;
       try {
-        const got = await listen(p, body, msg, io, state, next.length ? state.phone || job.fast ? 15e3 : 30e3 : free ? 60e3 : 240e3, free ? 60e3 : 240e3);
+        const got = await listen(p, body, msg, io, state, next.length ? state.phone ? 15e3 : 30e3 : free ? 60e3 : 240e3, free ? 60e3 : 240e3);
         if (!got.cut || got.calls.length) return got;
         if (msg.content.length - from - said.length < 200 || ++cuts > 3) { msg.err = 'The reply was cut off at the model’s length limit. Ask it to go on, or pick a model that can write longer replies.'; return got; }
         io.note('Writing the rest');
@@ -354,37 +358,70 @@ export async function talk(job, msg, io) {
     }
   }
   // A task on the phone takes several answers, and each should come at once. A model that has not answered after some
-  // seconds gets company: the next one is asked the same, and the first to finish goes on with the task. Null when none of them did.
+  // seconds gets company: the next one is asked the same, and the first to finish goes on with the task. A slow one is not
+  // given up while nobody else has answered, and one that only failed for the moment is asked again, also in later steps.
   async function race(from) {
-    const same = (a, b) => a.p === b.p && a.model === b.model, me = { p, model: body.model, quick: !!body.reasoning }, line = [me, ...next.filter(m => m.model !== 'openrouter/free' && !same(m, me))].slice(0, 4), head = msg.content.slice(0, from), thought = msg.think || '';
-    const { reasoning, ...plain } = body, began = [], stops = line.map(() => new AbortController), dead = new Set; let won = -1, timer;
-    const after = job.fast === 'own' ? 1e4 : 3500; // a model that the user chose gets more time
-    const lead = i => { won = i; clearTimeout(timer); stops.forEach((c, k) => { if (k !== i) c.abort(); }); };
-    const got = await new Promise((ok, no) => {
-      const go = i => {
-        clearTimeout(timer); if (won >= 0 || i >= line.length || signal.aborted) return; began[i] = Date.now(); timer = setTimeout(() => go(began.length), after);
-        const m = line[i], own = { content: '', think: '' }, show = () => { msg.content = head + own.content; io.change(); }, ways = calm(m.p), key = m.p + ' ' + m.model;
-        const its = { ...io, note() {}, signal: AbortSignal.any([signal, stops[i].signal]), change() { if (won < 0 && state.phone && own.content.length > 160) lead(i); if (won === i) show(); } };
-        (async () => {
-          for (let k = state.calm?.[key] || 0; ; k++) try { const got = await listen(m.p, { ...plain, model: m.model, ...ways[k] }, own, its, state, 15e3, 15e3); if (!got.calls.length && !own.content.trim()) throw { shown: 'The model sent nothing.' }; return got; }
-          catch (e) { if (![400, 422].includes(e?.status) || k + 1 >= ways.length) throw e; (state.calm ||= {})[key] = k + 1; } // not every model lets its thinking be turned off
-        })().then(got => {
-          if (won >= 0 && won !== i) return;
-          // Some models say that they cannot use a phone, without trying.
-          if (won < 0 && !got.calls.length && !state.phone && dead.size + 1 < line.length && /\b(can(no|['’])t|unable|not able|don['’]t have|do not have)\b/i.test(own.content.slice(0, 300))) throw { shown: 'The model did not try.' };
-          if (won < 0) lead(i); if (own.model) msg.model = own.model; msg.think = [thought, own.think].filter(Boolean).join('') || undefined; show(); ok(got);
-        }).catch(e => {
-          if (signal.aborted) return no(signal.reason); if (won >= 0 && won !== i) return; // it was stopped, because another one was quicker
-          dead.add(i); if (won === i) { msg.content = head; won = -1; return ok(null); } if (dead.size >= line.length) return ok(null);
-          if (dead.size >= began.filter(Boolean).length) go(began.length);
-        });
-      };
-      signal.addEventListener('abort', () => { clearTimeout(timer); no(signal.reason); }, { once: true }); go(0);
-    }).finally(() => clearTimeout(timer));
-    const now = Date.now(); line.forEach((m, i) => { if (began[i] && !dead.has(i) && (i === won || now - began[i] > 5000)) io.pace?.(m.p, m.model, now - began[i]); });
-    const rest = [...line.filter((m, i) => i !== won && !dead.has(i)), ...next.filter(m => !line.some(l => same(l, m)))];
-    if (won >= 0) { use(line[won]); next = rest; } else if (rest.length) { use(rest[0]); next = rest.slice(1); }
-    state.use = { p, model: body.model, quick: !!body.reasoning }; state.next = next; return got;
+    const id = m => m.p + ' ' + m.model, me = { p, model: body.model, quick: !!body.reasoning, ...(state.use?.dark ? { dark: true } : {}) }, seen = new Set, head = msg.content.slice(0, from), thought = msg.think || '';
+    const whole = [me, ...next].filter(m => !seen.has(id(m)) && seen.add(id(m)) && !state.out?.[id(m)]), errs = new Map, pictures = body.messages.some(m => Array.isArray(m.content) && m.content.some(x => x.type !== 'text'));
+    const { reasoning, ...plain } = body, after = job.fast === 'own' ? 1e4 : 3500; // a model that the user chose gets more time
+    let got = null, won = null, line = whole;
+    for (let turn = 0; line.length && turn < 3; turn++) {
+      if (turn) await new Promise((ok, no) => { const t = setTimeout(ok, line.some(m => errs.get(id(m))?.status === 429) ? 8000 * turn : 1500 * turn); signal.addEventListener('abort', () => { clearTimeout(t); no(signal.reason); }, { once: true }); });
+      [got, won] = await heat(line); if (got) break;
+      line = line.filter(m => passing(errs.get(id(m))));
+    }
+    if (!got) throw lost(whole, errs);
+    // The one that answered goes on. Those that failed for the moment come last.
+    const rest = whole.filter(m => m !== won && !state.out?.[id(m)]); next = [...rest.filter(m => !errs.has(id(m))), ...rest.filter(m => errs.has(id(m)))]; use(won);
+    state.use = { p, model: body.model, quick: !!body.reasoning, ...(won.dark ? { dark: true } : {}) }; state.next = next; return got;
+
+    async function heat(line) {
+      const began = [], stops = line.map(() => new AbortController), dead = new Set, t0 = Date.now(); let won = -1, timer;
+      const lead = i => { won = i; clearTimeout(timer); stops.forEach((c, k) => { if (k !== i) c.abort(); }); };
+      const got = await new Promise((ok, no) => {
+        const go = i => {
+          clearTimeout(timer); if (won >= 0 || i >= line.length || signal.aborted) return;
+          // No more than four at once. One that sees no pictures waits longer for those that do.
+          const busy = began.length - dead.size, early = line[i].dark && busy ? t0 + 12e3 - Date.now() : 0; if (busy > 3 || early > 0) { timer = setTimeout(() => go(i), Math.max(early, 1000)); return; }
+          began[i] = Date.now(); timer = setTimeout(() => go(began.length), after);
+          const m = line[i], key = id(m), own = { content: '', think: '' }, show = () => { msg.content = head + own.content; io.change(); }, ways = calm(m.p);
+          const its = { ...io, note() {}, signal: AbortSignal.any([signal, stops[i].signal]), change() { if (won < 0 && state.phone && own.content.length > 160) lead(i); if (won === i) show(); } };
+          (async () => {
+            let k = state.calm?.[key] || 0, dark = !pictures || m.dark || state.dark?.[key];
+            for (;;) try { const got = await listen(m.p, { ...plain, messages: dark ? unseen(plain.messages) : plain.messages, model: m.model, ...ways[k] }, own, its, state, 60e3, 30e3); if (!got.calls.length && !own.content.trim()) throw { again: true, shown: 'The model sent nothing.' }; return got; }
+            catch (e) {
+              const s = e?.status, last = k + 1 >= ways.length; if (its.signal.aborted) throw e;
+              // Many models take no pictures, or only small ones, whatever the list says. The words of the screen are enough to go on.
+              if (!dark && (s === 413 || s === 415 || [400, 404, 422, 500].includes(s) && (last || /image|picture|vision|modal/i.test(e.shown || '')))) { dark = true; if (s !== 500) (state.dark ||= {})[key] = true; }
+              else if ([400, 422].includes(s) && !last) (state.calm ||= {})[key] = ++k; // not every model lets its thinking be turned off
+              else throw e;
+            }
+          })().then(got => {
+            if (won >= 0 && won !== i) return;
+            // Some models say that they cannot use a phone, without trying.
+            if (won < 0 && !got.calls.length && !state.phone && dead.size + 1 < line.length && /\b(can(no|['’])t|unable|not able|don['’]t have|do not have)\b/i.test(own.content.slice(0, 300))) throw { again: true, shown: 'The model did not try.' };
+            if (won < 0) lead(i); if (own.model) msg.model = own.model; msg.think = [thought, own.think].filter(Boolean).join('') || undefined; show(); ok(got);
+          }).catch(e => {
+            if (signal.aborted) return no(signal.reason); if (won >= 0 && won !== i) return; // it was stopped, because another one was quicker
+            if (!e?.shown) return no(e);
+            dead.add(i); errs.set(key, e); if (!passing(e) && whole.length > 1) (state.out ||= {})[key] = true;
+            if (won === i) { msg.content = head; won = -1; return ok(null); } if (dead.size >= line.length) return ok(null);
+            if (dead.size >= began.length) go(began.length);
+          });
+        };
+        signal.addEventListener('abort', () => { clearTimeout(timer); no(signal.reason); }, { once: true }); go(0);
+      }).finally(() => clearTimeout(timer));
+      const now = Date.now(); line.forEach((m, i) => { if (began[i] && !dead.has(i) && (i === won || now - began[i] > 5000)) io.pace?.(m.p, m.model, now - began[i]); });
+      return [got, line[won]];
+    }
+  }
+  // What to say when no model answered: the reasons of the user's own models, not only that of the last backup.
+  function lost(line, errs) {
+    const all = line.map(m => ({ ...m, e: errs.get(m.p + ' ' + m.model) })).filter(x => x.e), mine = all.filter(x => !/^(openrouter|cloudflare)$/.test(x.p)), some = (mine.length ? mine : all).slice(0, 3);
+    if (line.length === 1 && all.length) return all[0].e;
+    if (!all.length) return { shown: 'No model could go on with this task. Try again, or pick another model.' };
+    if (!mine.length && all.every(x => !passing(x.e))) return { shown: `Today’s free AI is used up. It starts again at ${midnight(job.zone)}. (${all.at(-1).e.shown})` };
+    return { shown: `No model answered, so the task stopped here. ${some.map(x => `${x.model.split('/').pop()}: ${x.e.shown}`).join(' ')}${mine.length && all.length > mine.length ? ' The free backup models did not answer either.' : ''}` };
   }
   // A model that asks in plain text, without the tool for it: its questions become buttons too. If that fails, the text stays.
   async function buttons() {

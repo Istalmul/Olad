@@ -89,7 +89,7 @@ export class Run {
       this.close(); await this.storage.deleteAlarm(); await this.storage.deleteAll(); return;
     }
     if (end.done || end.error) links.finish(end.error ? 'Olad could not finish this. Your chat says why.' : this.shown().content, this.phoned).catch(e => console.error(e));
-    if (!this.lab && end.error) end.error = plainly(end.error, zone) + (cfg.admin && this.hit ? ' To see which limit it was, open Admin.' : '');
+    if (!this.lab && end.error) end.error = plainly(end.error, zone) + (cfg.admin ? /^No model answered/.test(end.error) ? ` Only you see this, as the owner: ${end.error}` : this.hit ? ' To see which limit it was, open Admin.' : '' : '');
     this.flush();
     try {
       const msg = this.shown(), { pics } = this, all = Buffer.from(JSON.stringify({ msg, pics, end })), parts = Math.ceil(all.length / PART);

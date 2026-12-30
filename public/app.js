@@ -535,7 +535,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       return { p, model: id, image: { model: id, prompt: last?.content || 'Improve this picture', refs } };
     }
     if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(fmt, conv.isDeck(fmt) ? 'presentation' : FMT[fmt][0], pics.length) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
-    const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
+    const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, ...(x.dark ? { dark: true } : {}), quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
     if (by && able) looks ??= !by.edit ? [] : (await Promise.all(pics.map(async f => ({ name: f.name, url: await small(f).catch(() => '') })))).filter(x => x.url);
     const offers = !msg.n && !draws && !msg.run.pack && /\b(connect\w*|link|log ?in|sign ?in|github|git|repo\w*|push|calendar|blender|gmail|e-?mails?|drive|notion|todoist|linear|airtable|gamma|netlify|cloudflare|supabase|neon|sentry|stripe|calendly|hugging ?face|android|my phone|whats ?app|phone apps?)\b/i.test(said(history)) ? links.offers() : [];
     const both = tools => [false, true].map(guarded => [system(research && tools, guarded, sketch && !tools, past, project ? proj.about(project) : ''), tools && byHand && dev.about(), tools && able && !msg.n && !draws && (S.links.length || offers.length) && links.about(S.links.filter(l => l.k !== 'phone' || !c.helper))].filter(Boolean).join('\n\n'));
@@ -671,10 +671,11 @@ function pickFor(m, chat) {
   const kind = kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content), phone }).replace('draw', keyOf('pollinations') || !pays() ? 'chat' : 'draw'), o = { paid: pays(), router: !!keyOf('openrouter'), others: pays() ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
   let l = kinds.includes('video') ? choose(facts.picks, kind === 'draw' ? 'chat' : kind, { ...o, need: 'video' }) : [];
   if (!l.length) l = choose(facts.picks, kind, { ...o, need: kinds.some(k => /^(image|video|frames)$/.test(k)) || kind === 'draw' && kinds.includes('image') ? 'image' : '' });
-  if (kind !== 'draw' && !kinds.includes('video')) { const see = eye ? tested(kind, 'image') : [], t = (see.length ? see : tested(kind, seen ? 'image' : '')).slice(0, 4); if (eye && l.some(x => x.sees.includes('image'))) l = l.filter(x => x.sees.includes('image')); else if (see.length) l = []; l = [...t, ...l.filter(x => !t.some(y => sameModel(x, y)))].slice(0, 6); }
-  const all = l.map(x => ({ p: x.p, m: x.id }));
+  // Models that see no pictures wait behind those that do: the words of the screen still help.
+  if (kind !== 'draw' && !kinds.includes('video')) { const see = eye ? tested(kind, 'image') : [], t = see.length ? [...see.slice(0, 4), ...tested(kind, '').filter(x => !x.sees.includes('image')).slice(0, 3).map(x => ({ ...x, dark: true }))] : tested(kind, seen ? 'image' : '').slice(0, 4); if (eye && l.some(x => x.sees.includes('image'))) l = l.filter(x => x.sees.includes('image')); else if (see.length) l = []; l = [...t, ...l.filter(x => !t.some(y => sameModel(x, y)))].slice(0, 8); }
+  const all = l.map(x => ({ p: x.p, m: x.id, ...(x.dark ? { dark: true } : {}) }));
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
-  const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
+  const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.dark || x.sees.includes(k)) : k !== 'video');
   const build = kind === 'site' && !kinds.some(k => /^(image|video|frames)$/.test(k)) && !web.typed(last.content).length;
   if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...spares(setup.spare || [], kinds.some(k => /^(image|video|frames)$/.test(k))), ...(build ? [BUILDER] : []), ...BACKUP); if (keyOf('openrouter')) all.push({ p: 'openrouter', m: FREE.id }); }
   return { ...all[0], next: all.slice(1), ...(kind === 'phone' ? { fast: true, ...(eye && sees.includes('image') ? { look: true } : {}) } : {}), sees: build && !l.length ? ['text'] : sees };
