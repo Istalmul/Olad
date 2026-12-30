@@ -97,7 +97,6 @@
 <main>
   <header>
     <button id="menu" class="icon" aria-label="Show chats"></button>
-    <button id="model" title="Change model"></button>
     <button id="where" hidden></button>
     <button id="new2" class="icon" aria-label="New chat"></button>
   </header>
@@ -109,10 +108,12 @@
     <div id="talkBar" role="status" hidden><span id="talkText"></span><button type="button" id="talkYes"></button><button type="button" id="talkNo"></button><button type="button" id="talkX" class="icon" aria-label="Close"></button></div>
     <div id="devBar" role="status" hidden><span><b>Full access is on.</b> <span id="devText"></span></span><button type="button" id="devAdd" hidden>Choose folder</button><button type="button" id="devOff">Turn off</button></div>
     <div id="card">
+      <div id="skBar" hidden></div>
       <div id="tray" hidden></div>
       <textarea id="box" rows="1" placeholder="Message Olad" aria-label="Message"></textarea>
       <div class="tools">
-        <button type="button" id="plus" class="icon" aria-label="Add pictures, videos or files"></button>
+        <button type="button" id="plus" class="icon" aria-label="Add pictures, files or skills"></button>
+        <button type="button" id="model" aria-haspopup="dialog"></button>
         <button type="button" id="web"></button>
         <button type="button" id="dev"></button>
         <span class="gap"><button type="button" id="teamBtn" hidden></button></span>
@@ -276,6 +277,11 @@
   <ol id="getSteps"></ol>
   <button id="getLink" class="line">Copy link to Olad</button>
   <p class="hint">Olad needs the internet to reply, also as an app.</p>
+</dialog>
+
+<dialog id="skDlg" class="page" aria-labelledby="skTitle">
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="skTitle" tabindex="-1">Skills</h2></header>
+  <section id="skBody"></section>
 </dialog>
 
 <dialog id="selDlg" class="page" aria-labelledby="selTitle">

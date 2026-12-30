@@ -1,7 +1,7 @@
 // The tools that normally run in the user's page, for when no page is open or the phone has paused it: drawing with code, running code and
 // making files. Without this, a task would wait until the user comes back.
 import { mark } from '../public/mark.js';
-import { keepMade } from '../public/made.js';
+import { keepMade, ready } from '../public/made.js';
 const NAMES = /^(draw_picture|run_code|make_file)$/, FORMATS = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }, KINDS = { pdf: 'PDF file', word: 'Word file', slides: 'PowerPoint file', deck: 'PDF presentation' };
 const LOOKS = /^(modern|executive|editorial|fresh|bold|sunset|plain)$/, MOST = 6e6; // bytes that go into one job
 export const canAlone = calls => calls.length > 0 && calls.every(c => NAMES.test(c.function.name));
@@ -16,7 +16,7 @@ export async function alone(call, x) {
     if (!own && !from) return { text: 'There is no text in this chat yet. Call the tool again with the complete text in "content".' };
     msg.doc = own ? { fmt, title: String(a.title || 'Document').slice(0, 80), md: own, own: true, ...(designed ? {} : { seed: 1 + Math.floor(Math.random() * 4e9) }) } : { ...from, fmt: fmt === 'pdf' && /^(slides|deck)$/.test(from.fmt) ? 'deck' : fmt };
     if (LOOKS.test(a.look)) msg.doc.look = a.look;
-    return { text: `The ${KINDS[msg.doc.fmt]} is ready, and the user can see it in the chat, open it and download it.` };
+    return { text: ready(KINDS[msg.doc.fmt]) };
   }
   const draw = name === 'draw_picture', code = String(a.code || ''), files = []; let room = MOST;
   if (draw && (x.state.drawn = (x.state.drawn || 0) + 1) > 5) return { text: 'This tool cannot be used again in this reply. Answer with what you have.' };
@@ -30,7 +30,7 @@ export async function alone(call, x) {
   const got = await x.browse({ draw, lang: a.language, code, width: a.width, height: a.height, files, kit: x.kit || [] }); if (got.shown) throw 'page';
   const bad = draw ? 'The picture was not made. ' : 'The code stopped with an error:\n'; if ('error' in got) return { text: bad + (got.error || 'Something went wrong in the app.') };
   for (const p of got.pictures.slice(0, 6)) if (/^image\/(png|jpeg|webp|gif)$/.test(p.type)) x.picture(`data:${p.type};base64,${p.data}`);
-  if (draw) return { text: `The picture is finished and the user can see it.${got.text ? ' The code printed: ' + got.text.slice(0, 2000) : ''}`, small: x.sees && got.small ? 'data:image/jpeg;base64,' + got.small : '' };
+  if (draw) return { text: `The picture is finished and the user can see it. Make another one only if the user asked for several in their last message.${got.text ? ' The code printed: ' + got.text.slice(0, 2000) : ''}`, small: x.sees && got.small ? 'data:image/jpeg;base64,' + got.small : '' };
   return { text: await keepMade({ ...got, files: got.files.slice(0, 20).map(f => ({ name: String(f.name), bytes: Buffer.from(f.data, 'base64') })) }, { have: files.map(f => f.name), folder: String(a.save_to || bring.folder || 'results'), drive: x.files, msg }) };
 }
 

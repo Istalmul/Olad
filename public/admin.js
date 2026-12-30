@@ -3,9 +3,11 @@
 import { SPARE } from './pick.js';
 export function adminPage(x) {
   const { $, S, ICON, SERVICES, KEYED, esc, api, toast, show, nav, count, ownKeys, setKeys } = x;
+  let listAt = 0; // where the list of skills was before one was opened
   let A = null, tab = 'over', skill = null, timer = 0;
   let adding = null; // the open form for an API: { p } or { id } of one to change
-  const got = r => { A = r; x.setup = { ...r.setup, admin: true }; if ($('adm').open) draw(); }, run = async (what, body = {}) => { try { got(await api('admin/' + what, body)); return true; } catch (e) { toast(e?.error || 'This could not be saved. Try again.'); return false; } };
+  const dying = new Set(); let queue1 = Promise.resolve(); // skills that are being deleted
+  const got = r => { r.skills = r.skills.filter(s => !dying.has(s.id)); A = r; x.setup = { ...r.setup, admin: true }; if ($('adm').open) draw(); }, run = async (what, body = {}) => { try { got(await api('admin/' + what, body)); return true; } catch (e) { toast(e?.error || 'This could not be saved. Try again.'); return false; } };
   const set = async (v, say = 'Saved for all users.') => { if (await run('set', v)) say && toast(say); };
   for (const [id, icon, text] of [['admBtn', 'key', 'Admin settings'], ['toUser', 'eye', 'Open the user page'], ['toAdmin', 'key', 'Admin']]) $(id).innerHTML = ICON[icon] + `<span>${text}</span>`;
   $('admBtn').onclick = () => open(); $('toUser').onclick = () => { location.href = '/'; }; $('toAdmin').onclick = () => { location.href = '/admin'; };
@@ -147,7 +149,7 @@ export function adminPage(x) {
     },
     skills() {
       if (skill) return `<button class="back" id="sBack">${ICON.go}<span>Skills</span></button><form id="sForm"><label for="sName">Name</label><input id="sName" maxlength="80" value="${esc(skill.name)}"><label for="sWhen">When should Olad use it?</label><input id="sWhen" maxlength="400" value="${esc(skill.when)}" placeholder="For example: Writing invoices for my shop"><label for="sText">What should it know or do?</label><textarea id="sText" rows="14" maxlength="60000">${esc(skill.text)}</textarea><div class="btns"><button class="solid">Save skill</button>${skill.own ? `<button type="button" class="line" id="sGone">${skill.built ? 'Back to the original' : 'Delete skill'}</button>` : ''}</div></form>`;
-      return `<p>Olad opens a skill by itself when a task needs it. Turn them off, change them, or write your own.</p><button class="line" id="sNew">Write a skill</button>${x.skills.box(true)}<h3>All skills (${A.skills.length})</h3>${x.skills.filter(A.skills.length)}<ul class="rows">${A.skills.map(s => `<li><button data-skill="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.when)}${s.own ? s.built ? ' · changed by you' : ' · yours' : ''}</small></button><label class="switch"><input type="checkbox" role="switch" data-on="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.on ? 'checked' : ''}></label></li>`).join('')}</ul>`;
+      return `<p>Olad opens a skill by itself when a task needs it. Turn them off, change them, or write your own.</p><button class="line" id="sNew">Write a skill</button>${x.skills.box(true)}<h3>All skills (<span id="sN">${A.skills.length}</span>)</h3>${x.skills.filter(A.skills.length)}<ul class="rows">${A.skills.map(s => `<li><button data-skill="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.when)}${s.own ? s.built ? ' · changed by you' : ' · yours' : ''}</small></button><label class="switch"><input type="checkbox" role="switch" data-on="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.on ? 'checked' : ''}></label><button class="bad" data-del="${esc(s.id)}" aria-label="Delete ${esc(s.name)}">Delete</button></li>`).join('')}</ul>${A.skills.length > 1 ? '<button class="bad" id="sWipe">Delete all</button>' : ''}${A.hidden ? `<button class="line" id="sBring">Bring back Olad’s own skills (${A.hidden})</button>` : ''}`;
     },
     apps() {
       return `<p>Calendars, Blender and most other apps need nothing here. Each user connects their own in Settings, under Connections.</p><h3>GitHub</h3>
@@ -163,7 +165,7 @@ export function adminPage(x) {
         <label class="switch"><input type="checkbox" role="switch" id="gApps" ${g.apps ? 'checked' : ''}><span><b>Users can also connect Gmail, Calendar and Drive</b><small>For this, also turn on the ${to('apis/library', 'APIs')} for them, with their MCP servers. Google shows a warning until it has checked your app.</small></span></label>
         <p class="err" id="gErr" role="alert" hidden></p><button class="solid" id="gOk">Save</button></form>${g.id ? '<p class="hint" style="margin-top:14px">If you empty the client ID, people who signed up with Google cannot log in until you add it again.</p>' : ''}`;
   }
-  function draw() { if (timer) return; $('admBody').innerHTML = VIEW[tab](); if (tab === 'keys') link(); if (tab === 'skills') x.skills.sift(); }
+  function draw() { if (timer) return; const y = $('adm').scrollTop; $('admBody').innerHTML = VIEW[tab](); $('adm').scrollTop = y; if (tab === 'keys') link(); if (tab === 'skills') x.skills.sift(); }
   function flush() { if (!timer) return; clearTimeout(timer); timer = 0; const v = $('aText')?.value, c = $('aCode')?.value; if (v !== undefined && (v !== A.instructions || c !== A.codeText)) return api('admin/set', { instructions: v, codeText: c }).then(r => { A = r; if ($('aSaved')) $('aSaved').textContent = 'Saved for all users.'; }, e => toast(e?.error || 'The instructions could not be saved. Try again.')); }
   $('adm').addEventListener('close', flush);
   $('admBody').addEventListener('input', e => {
@@ -193,10 +195,17 @@ export function adminPage(x) {
     }
     else if (b.id === 'ghGone') { if (b.classList.contains('armed')) set({ github: null }, 'Removed. Users who connected this way have to connect again.'); else { b.classList.add('armed'); b.textContent = 'Tap again to remove it'; } }
     else if (b.id === 'ghMake') github(); else if (b.id === 'gCopy') x.copy(location.origin + '/', b);
-    else if (b.id === 'sNew') { skill = { id: 'own-' + Math.random().toString(36).slice(2, 9), name: '', when: '', text: '' }; draw(); $('sName').focus(); }
-    else if (d.skill) { const s = A.skills.find(s => s.id === d.skill); b.disabled = true; api('admin/skill', { id: s.id }).then(r => { if (tab !== 'skills') return; skill = { ...s, text: r.text }; draw(); $('adm').scrollTop = 0; }, e => { b.disabled = false; toast(e?.error || 'This skill could not be opened. Try again.'); }); }
-    else if (b.id === 'sBack') { skill = null; draw(); }
-    else if (b.id === 'sGone') { const id = skill.id; skill = null; set({ skill: { id, gone: true } }, ''); }
+    else if (b.id === 'sNew') { listAt = 0; skill = { id: 'own-' + Math.random().toString(36).slice(2, 9), name: '', when: '', text: '' }; draw(); $('sName').focus(); }
+    else if (d.skill) { const s = A.skills.find(s => s.id === d.skill); b.disabled = true; api('admin/skill', { id: s.id }).then(r => { if (tab !== 'skills') return; listAt = $('adm').scrollTop; skill = { ...s, text: r.text }; draw(); $('adm').scrollTop = 0; }, e => { b.disabled = false; toast(e?.error || 'This skill could not be opened. Try again.'); }); }
+    else if (b.id === 'sBack') { skill = null; draw(); $('adm').scrollTop = listAt; }
+    else if (d.del) {
+      // Its row goes at once and the list stays where it is. The server hears of one after the other.
+      const id = d.del, li = b.closest('li'), next = li.nextElementSibling || li.previousElementSibling; dying.add(id); A.skills = A.skills.filter(s => s.id !== id); li.remove(); $('sN').textContent = A.skills.length; next?.querySelector('[data-del]')?.focus({ preventScroll: true });
+      queue1 = queue1.then(() => api('admin/set', { skill: { id, hide: true } })).then(r => { A.hidden = r.hidden; if (!dying.delete(id) || dying.size) return; got(r); }, e => { dying.delete(id); toast(e?.error || 'This skill could not be deleted. Try again.'); return run('show'); });
+    }
+    else if (b.id === 'sWipe') { if (x.skills.armed(b, `Tap again to delete all ${A.skills.length} for everyone`)) set({ allSkills: 'gone' }, 'All skills are deleted.'); }
+    else if (b.id === 'sBring') set({ allSkills: 'back' }, 'Olad’s own skills are back.');
+    else if (b.id === 'sGone') { const id = skill.id; skill = null; set({ skill: { id, gone: true } }, '').then(() => { $('adm').scrollTop = listAt; }); }
   });
   $('admBody').addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target;
@@ -206,7 +215,7 @@ export function adminPage(x) {
       catch (e) { if ($('gErr')) { $('gErr').textContent = e?.error || 'This could not be saved. Try again.'; $('gErr').hidden = false; $('gOk').disabled = false; $('gOk').textContent = 'Save'; } }
       return;
     }
-    if (f.id === 'sForm') { const v = { id: skill.id, name: $('sName').value.trim(), when: $('sWhen').value.trim(), text: $('sText').value }; if (!v.name || !v.when || !v.text.trim()) return toast('Fill in all three fields.'); const was = skill; skill = null; if (!await run('set', { skill: v })) skill = was; else toast('The skill is saved.'); return; }
+    if (f.id === 'sForm') { const v = { id: skill.id, name: $('sName').value.trim(), when: $('sWhen').value.trim(), text: $('sText').value }; if (!v.name || !v.when || !v.text.trim()) return toast('Fill in all three fields.'); const was = skill; skill = null; if (!await run('set', { skill: v })) skill = was; else { $('adm').scrollTop = listAt; toast('The skill is saved.'); } return; }
     if (f.id !== 'kAdd') return;
     const id = adding?.id || '', p = $('kSvc').value, k = $('kText')?.value.trim(), bad = t => { if (!$('kErr')) return toast(t); $('kErr').textContent = t; $('kErr').hidden = false; }; $('kErr').hidden = true;
     if (id || p === OTHER || apiOf(p)) { // a service with a base URL. The server asks it for its models before it is saved.

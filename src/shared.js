@@ -10,7 +10,7 @@ import { OWN } from './apis.js';
 
 // The page sends this word in place of a key when the owner's key should be used.
 export const SHARE = 'olad-shared';
-const START = { instructions: '', coder: null, codeText: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], google: { id: '', secret: '' }, lockbox: '', github: null, vapid: null, limits: {}, spare: [], apis: [], works: {} };
+const START = { instructions: '', coder: null, codeText: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], hidden: [], google: { id: '', secret: '' }, lockbox: '', github: null, vapid: null, limits: {}, spare: [], apis: [], works: {} };
 const FREE = /^[^:]+:free$|^openrouter\/free$/, CHEAP = /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/;
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 
@@ -37,7 +37,7 @@ export class Shared {
     let o = this.get('owner'); if (!o) { o = id(['SELECT id FROM users ORDER BY created LIMIT 1']); if (o) this.put('owner', o); }
     return o || null;
   }
-  skills() { const off = new Set(this.get('off')), own = this.sql.exec('SELECT id, head FROM skills ORDER BY n').toArray().map(r => ({ id: r.id, ...JSON.parse(r.head) })), ids = new Set(own.map(s => s.id)); return [...SKILLS.filter(s => !ids.has(s.id)).map(({ text, ...s }) => ({ ...s, files: 0, own: false })), ...own.map(s => ({ ...s, own: true, built: SKILLS.some(b => b.id === s.id) }))].map(s => ({ ...s, on: !off.has(s.id) })); }
+  skills() { const hid = new Set(this.get('hidden')), off = new Set(this.get('off')), own = this.sql.exec('SELECT id, head FROM skills ORDER BY n').toArray().map(r => ({ id: r.id, ...JSON.parse(r.head) })), ids = new Set(own.map(s => s.id)); return [...SKILLS.filter(s => !ids.has(s.id) && !hid.has(s.id)).map(({ text, ...s }) => ({ ...s, files: 0, own: false })), ...own.map(s => ({ ...s, own: true, built: SKILLS.some(b => b.id === s.id) }))].map(s => ({ ...s, on: !off.has(s.id) })); }
 
   // The services with a key whose free models may help out.
   spare() { const keys = this.get('keys'), on = this.get('spare'); return Object.keys(SPARE).filter(p => keys[p]?.length && (SPARE[p].always || on.includes(p))); }
@@ -73,7 +73,7 @@ export class Shared {
   // The same for the admin page, where keys show only their last letters.
   show() {
     const g = this.get('google');
-    return { apis: this.get('apis'), works: this.get('works'), bases: SERVICES, spare: this.spare(), limits: this.get('limits'), instructions: this.get('instructions'), codeText: this.get('codeText'), coder: this.get('coder'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret, apps: this.apps() } };
+    return { apis: this.get('apis'), works: this.get('works'), bases: SERVICES, spare: this.spare(), limits: this.get('limits'), instructions: this.get('instructions'), codeText: this.get('codeText'), coder: this.get('coder'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), hidden: this.get('hidden').length, github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret, apps: this.apps() } };
   }
   set(x) {
     if (str(x.instructions, 40000) && !(x.first && this.has('instructions'))) this.put('instructions', x.instructions);
@@ -87,12 +87,15 @@ export class Shared {
     if (x.open && typeof x.open === 'object') this.putOpen(x.open);
     if (x.works && typeof x.works === 'object') { const r = this.putWorks(x.works); if (r.error) return r; }
     if (x.github === null) this.put('github', null);
+    if (x.allSkills === 'gone') { this.sql.exec('DELETE FROM skills'); this.put('off', []); this.put('hidden', SKILLS.map(s => s.id)); }
+    if (x.allSkills === 'back') this.put('hidden', []); // the ones that Olad came with
     for (const k of Array.isArray(x.skills) ? x.skills.slice(0, 100) : x.skill ? [x.skill] : []) { const r = this.setSkill(k); if (r.error) return r; }
     return {};
   }
-  setSkill({ id, name, when, text, files, from, on, gone }) {
+  setSkill({ id, name, when, text, files, from, on, gone, hide }) {
     if (!str(id, 40) || !/^[\w-]+$/.test(id)) return { error: 'request' }; const off = i => this.get('off').filter(o => o !== i);
     if (gone) { this.sql.exec('DELETE FROM skills WHERE id=?', id); this.put('off', off(id)); return {}; }
+    if (hide) { this.sql.exec('DELETE FROM skills WHERE id=?', id); this.put('off', off(id)); if (SKILLS.some(s => s.id === id)) this.put('hidden', [...new Set([...this.get('hidden'), id])]); return {}; }
     if (text !== undefined) {
       const link = str(from, 300) ? from : ''; let old = this.sql.exec('SELECT head FROM skills WHERE id=?', id).toArray()[0]; old &&= JSON.parse(old.head);
       const at = s => s.replace(/\/tree\/[^/]+/, ''); if (link && old?.from && at(old.from) !== at(link)) { id = `${id.slice(0, 33)}-${createHash('sha256').update(link).digest('hex').slice(0, 6)}`; old = this.sql.exec('SELECT 1 FROM skills WHERE id=?', id).toArray()[0]; } // another skill with the same name
