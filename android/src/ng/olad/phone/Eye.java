@@ -23,8 +23,8 @@ final class Eye extends View {
     lid.reset(); lid.moveTo(cx - w, cy); lid.quadTo(cx, cy - h * 1.35f, cx + w, cy); lid.quadTo(cx, cy + h * 1.35f, cx - w, cy); lid.close();
     p.setStyle(Paint.Style.FILL); p.setColor(0xFFFFFFFF); c.drawPath(lid, p);
     c.save(); c.clipPath(lid); float ix = cx + x * 6.5f * dp, iy = cy + y * 2.5f * dp;
-    p.setColor(0xFF1F6BFF); c.drawCircle(ix, iy, 7 * dp, p); p.setColor(0xFF0B1430); c.drawCircle(ix + x * dp, iy + y * dp * .6f, 3.2f * dp, p); p.setColor(0xFFFFFFFF); c.drawCircle(ix - 2 * dp, iy - 2.4f * dp, 1.4f * dp, p); c.restore();
-    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.6f * dp); p.setColor(0xFF12307A); c.drawPath(lid, p);
+    p.setColor(0xFF8C8E90); c.drawCircle(ix, iy, 7 * dp, p); p.setColor(0xFF0A0A0A); c.drawCircle(ix + x * dp, iy + y * dp * .6f, 3.2f * dp, p); p.setColor(0xFFFFFFFF); c.drawCircle(ix - 2 * dp, iy - 2.4f * dp, 1.4f * dp, p); c.restore();
+    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.6f * dp); p.setColor(0xFF3A3A3C); c.drawPath(lid, p);
     boolean busy = Math.abs(toX - x) + Math.abs(toY - y) > .02f || now >= blink; if (busy) postInvalidateOnAnimation(); else postInvalidateDelayed(Math.max(16, Math.min(look, blink) - now + 1)); // draws only when it moves, to save the battery
   }
 }

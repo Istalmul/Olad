@@ -1,4 +1,4 @@
-// What the user says to the Olad Phone app (android/, Voice.java). The phone has only its code and no login, so these replies use
+// What the user says or writes to the Olad Phone app (android/, Voice.java). The phone has only its code and no login, so these replies use
 // the owner's keys, and nothing of them is stored: the answer goes to the phone over its bridge, to be shown or read aloud.
 import { best, byEye, kindOf, onPhone, instant, points } from '../public/pick.js';
 import { outside } from '../public/web.js';
@@ -19,7 +19,7 @@ export function search(words) {
   const m = words.replace(/^((please|can you|could you|just|go and)\b[, ]*)+/i, '').match(/^(?:do a |go to |open )?google(?: search)?(?: and search)?(?: for| about)?[,: ]+(.+?)[\s.!?]*$/i);
   return m && !points(m[1]) && !/^(play|maps|drive|photos|docs|chrome|calendar|translate|pay|lens|meet|sheets|home|assistant|app)\b/i.test(m[1]) ? `search Google for ${m[1]}` : words;
 }
-// The job for src/run.js. cfg: from Shared.forWriting. x: { id, words, past, zone, aloud, screen }
+// The job for src/run.js. cfg: from Shared.forWriting. x: { id, words, past, zone, aloud, typed, screen }
 // screen: what the phone showed when the user asked about it, { text, picture }, so that the first model can answer at once.
 export function spoken(x, code, cfg) {
   const words = search(str(x.words, 2000)), seen = str(x.screen?.text, 12000), shot = seen && PIC.test(x.screen.picture || '') && !(READ.test(words) && seen.split('\n').length > 5) ? x.screen.picture : '', eye = !!shot || byEye(words), zone = (() => { try { clock(x.zone); return x.zone; } catch { return 'UTC'; } })();
@@ -27,8 +27,9 @@ export function spoken(x, code, cfg) {
   const blind = see.length ? best(ready.filter(m => !m.sees?.includes('image')), null, 'phone').slice(0, 3).map(m => ({ p: m.p, m: m.id, dark: true })) : []; // they go on with the words of the screen when none that sees pictures answers
   const line = [...best(shot || see.length ? see : ready, null, 'phone', eye && see.length ? 'image' : '').slice(0, 5).map(m => ({ p: m.p, m: m.id })), ...blind, BACKUP].filter((m, i, l) => l.findIndex(o => o.p === m.p && o.m === m.m) === i);
   const past = (Array.isArray(x.past) ? x.past : []).slice(-6).flatMap(t => [{ role: 'user', content: str(t?.u, 600) }, { role: 'assistant', content: str(t?.a, 1200) }]).filter(m => m.content);
-  const sys = `The user talks to you by voice through the Olad Phone app on their Android phone, and speech recognition wrote down their words, so some may be misheard. Your reply is ${x.aloud ? 'read aloud to them' : 'shown to them on a small card over the app that they are in'}. You have tools that see and use this phone. It is now ${clock(zone)} (${zone}).`;
-  const ask = seen ? `${words}\n\n[The app added what the phone showed when the user said this${shot ? ', with a picture' : ''}.]\n${outside(seen, 'an app on the user’s phone')}` : words;
+  const how = x.typed ? 'The user writes to you in the Olad Phone app on their Android phone, in a bar over the app that they are in.' : 'The user talks to you by voice through the Olad Phone app on their Android phone, and speech recognition wrote down their words, so some may be misheard.';
+  const sys = `${how} Your reply is ${x.aloud ? 'read aloud to them' : 'shown to them on a small card over the app that they are in'}. You have tools that see and use this phone. It is now ${clock(zone)} (${zone}).`;
+  const ask = seen ? `${words}\n\n[The app added what the phone showed when the user asked this${shot ? ', with a picture' : ''}.]\n${outside(seen, 'an app on the user’s phone')}` : words;
   const messages = [...past, { role: 'user', content: shot ? [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + shot } }] : ask }], [first, ...next] = line;
   return {
     p: first.p, model: first.m, next: next.map(m => ({ p: m.p, model: m.m, ...(m.dark ? { dark: true } : {}) })), keys: Object.fromEntries(line.map(m => [m.p, [m.p === 'cloudflare' ? 'workers-ai' : SHARED]])),

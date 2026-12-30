@@ -3,8 +3,8 @@
   <string name="app">Olad Phone</string>
   <string name="service">Olad Phone</string>
   <string name="short_about">Lets your Olad chats use this phone while you have it turned on</string>
-  <string name="about">When you turn it on in the Olad Phone app, Olad can see the screen, tap, type and open apps to do what you ask in your own chats. With voice, you can also say what to do. What is on the screen is then sent to Olad and to the AI service that writes the replies. In the app you choose when it asks you first, and whether it helps while you write. A small blue eye shows the whole time, and a tap on it stops Olad. It does nothing while it is turned off in the app.</string>
-  <color name="brand">#2A3FE0</color>
+  <string name="about">When you turn it on in the Olad Phone app, Olad can see the screen, tap, type and open apps to do what you ask in your own chats. With voice, you can also say what to do. What is on the screen is then sent to Olad and to the AI service that writes the replies. In the app you choose when it asks you first, and whether it helps while you write. A small eye shows the whole time. A tap on it opens a bar to ask about the screen or to turn Olad off. It does nothing while it is turned off in the app.</string>
+  <color name="brand">#0D0D0D</color>
   <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight"><item name="android:windowNoTitle">true</item><item name="android:windowActionBar">false</item></style>
   <style name="Clear" parent="@android:style/Theme.Translucent.NoTitleBar"/>
 </resources>

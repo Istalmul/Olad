@@ -18,14 +18,16 @@ createServer(async (q, r) => {
 let bad = 0; const lines = [], ok = (name, yes, more = '') => { if (!yes) bad++; const l = `${yes ? 'PASS' : 'FAIL'} ${name}${yes ? '' : ': ' + String(more).slice(0, 900)}`; lines.push(l); console.log(l); };
 const pic = n => writeFileSync(`${dir}/${n}.png`, adb('exec-out', 'screencap', '-p'));
 // The middle of everything on the screen that has one colour.
-function find(hex, least = 1500) {
+function find(hex, least = 1500, part = 1) { // part: how much of the screen counts, from the top
   const b = adb('exec-out', 'screencap'), w = b.readUInt32LE(0), h = b.readUInt32LE(4), from = b.length - w * h * 4, want = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)); let n = 0, x = 0, y = 0;
-  for (let i = 0; i < w * h; i++) { const p = from + i * 4; if (want.every((v, k) => Math.abs(b[p + k] - v) < 4)) { n++; x += i % w; y += Math.floor(i / w); } } return n > least ? [Math.round(x / n), Math.round(y / n)] : null;
+  for (let i = 0; i < w * Math.floor(h * part); i++) { const p = from + i * 4; if (want.every((v, k) => Math.abs(b[p + k] - v) < 4)) { n++; x += i % w; y += Math.floor(i / w); } } return n > least ? [Math.round(x / n), Math.round(y / n)] : null;
 }
 async function press(hex, ms = 15000) { for (const end = Date.now() + ms; Date.now() < end; await wait(400)) { const p = find(hex); if (p) { await wait(900); sh(`input tap ${p[0]} ${p[1]}`); return true; } } return false; }
-const ALLOW = '4a5cff', DENY = '343a5a', DOT = '1f6bff';
-// The blue eye blinks, so it is looked for a few times.
-async function dot() { for (let i = 0; i < 12; i++) { const p = find(DOT, 400); if (p) return p; await wait(150); } return null; }
+const ALLOW = 'ecedea', DENY = '2c2c2f', DOT = '8c8e90', LEAVE = '343437', CHIP = '232325';
+// The eye blinks, so it is looked for a few times.
+async function dot() { for (let i = 0; i < 12; i++) { const p = find(DOT, 250, .14); if (p) return p; await wait(150); } return null; }
+const eye = async (hold = false) => { const [x, y] = await dot() || [0, 0]; sh(hold ? `input swipe ${x} ${y} ${x} ${y} 1100` : `input tap ${x} ${y}`); };
+const wide = +sh('wm size').match(/(\d+)x\d+/)[1], halt = async () => { const [x, y] = await dot() || [0, 0]; sh(`input tap ${wide - x} ${y}`); }; // the stop button is as far from the right as the eye is from the left
 let chat = 'one', words = 'Look at my phone'; const link = () => connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j), look: async () => at(c).state() }), chat, words, sees: true });
 const run = async (name, x) => { const r = await link().run(name, { goal: 'Testing', ...x }); return typeof r === 'string' ? { text: r } : r; };
 // Does a step, and answers the cards that come up on the phone.
@@ -46,7 +48,7 @@ try {
   for (let i = 0; i < 5; i++) { give(); await wait(3000); if (given()) break; } ok('gets the right', given(), sh('settings get secure enabled_accessibility_services; dumpsys accessibility | grep -i services; logcat -d | grep -iE "olad|restricted" | tail -15')); sh('settings put system screen_off_timeout 1800000'); sh('input keyevent 82');
   sh(`am start -W -n ${PKG}/.Main`); await wait(3000); pic('1-app'); ok('the app opens', /ng\.olad\.phone/.test(sh('dumpsys activity activities | grep -i resumed')));
   ok('Connect', await own('Connect')); await wait(4000);
-  ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the blue eye shows', !!await dot());
+  ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the eye shows', !!await dot());
   ok('says which phone', /Android/.test(at(code).state().about), at(code).state().about);
 
   let r = await step('phone_screen', {}, [DENY]); ok('“Don’t allow” stops the task', /did not allow/.test(r.text), r.text);
@@ -71,7 +73,7 @@ try {
   n = item(r.text, /field.*(first name|name)/i) || item(r.text, form); r = await step('phone_do', { action: 'type', item: n, text: 'Ada Test' }); ok('types', /Typed/.test(r.text) && /Ada Test/.test(r.text), n + ' ' + r.text); pic('6-typed');
 
   words = 'Something else'; r = await step('phone_screen', {}, [ALLOW]); ok('a new message is asked again', /App: /.test(r.text), r.text);
-  { const [x, y] = await dot() || [0, 0]; p = run('phone_do', { action: 'wait' }); await wait(300); sh(`input tap ${x} ${y}`); } r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !await dot()); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
+  { p = run('phone_do', { action: 'wait' }); await wait(300); pic('6-stop'); await halt(); } r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !await dot()); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
   ok('turns on again', await turnOn()); sh('input keyevent 223'); await wait(4000); ok('locking the screen turns it off', !at(code).state().on); sh('input keyevent 224'); sh('input keyevent 82');
 
   // "Only before paying, trading ...": a contact named Sell stands for the button of a trading app.
@@ -81,7 +83,7 @@ try {
   words = 'Sell it'; r = await run('phone_do', { goal: 'Open', steps: [{ action: 'open_app', app: 'Contacts' }] }); // Contacts sometimes asks first where to save
   for (let i = 0; i < 3 && (n = item(r.text, /device only|skip|cancel|no thanks/i)); i++) r = await run('phone_do', { goal: 'Close the question', steps: [{ action: 'tap', item: n }] });
   p = run('phone_do', { goal: 'Sell', steps: [{ action: 'open_app', app: 'Contacts' }, { action: 'tap', find: 'Sell' }] }); for (let k = 0; k < 30 && !find(ALLOW); k++) await wait(500); pic('6-trade'); const askedTrade = !!find(ALLOW); if (askedTrade) await press(DENY); r = await p; ok('asks before Sell', askedTrade && /did not allow/.test(r.text), r.text);
-  { const [x, y] = await dot() || [0, 0]; sh(`input tap ${x} ${y}`); await wait(2000); ok('off again', !at(code).state().on); }
+  await link().finish('', true); await wait(3000); await eye(); await wait(1800); pic('6-off'); ok('the bar has a button that turns Olad off', !!find(LEAVE, 1500, .5) && await press(LEAVE)); await wait(1500); ok('off again', !at(code).state().on && !await dot());
 
   // Without questions: several steps in one go.
   sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 500 300'); await wait(1000); ok('chooses Never', await own('Never. Just do what I ask')); await wait(1200); pic('7-never'); ok('says what that means', await own('Work without asking')); await wait(1000); pic('8-chosen');
@@ -104,6 +106,17 @@ try {
   await link().finish('**Yes.** The phone is on the internet.', true); await wait(2500); pic('13-done'); ok('goes back to where the user was', front() === was, `${front()} not ${was}`); await wait(9000); pic('14-after');
   words = 'Open the settings'; r = await run('phone_do', { goal: 'x', steps: [{ action: 'open_app', app: 'Settings' }] }); await link().finish('The settings are open.', true); await wait(1500); pic('15-stays'); ok('stays in the app when the user wanted it', /settings/.test(front()), front());
 
+  // The bar that opens from the eye, with voice still off.
+  { const shot = (x, n) => x?.picture && writeFileSync(`${dir}/${n}.jpg`, Buffer.from(x.picture, 'base64')), until = async (f, s = 15) => { for (let i = 0; i < s * 4; i++) { if (await f()) return true; await wait(250); } return false; };
+    await wait(12000); const n = told.length; await eye(); await wait(2500); pic('31-bar'); ok('the eye opens a bar with ready questions', !!find(CHIP, 1500, .5)); ok('the keyboard is there', /mInputShown=true/.test(sh('dumpsys input_method | grep mInputShown'))); ok('Olad stays on', at(code).state().on); ok('nothing is sent before a question', told.length === n);
+    sh('input text "how%sdo%sI%schange%sthe%ssound"'); await wait(1200); pic('32-written'); t = Date.now(); sh('input keyevent 66'); await until(() => told.length > n); console.log(`typed question: ${Date.now() - t} ms`); let x = told[n]; shot(x?.screen, '33-seen');
+    ok('sends the typed question with the screen below the bar', x?.words === 'how do I change the sound' && x.typed === true && !x.aloud && /^App: Settings/.test(x.screen?.text) && x.screen.picture?.length > 5000, JSON.stringify(x)?.slice(0, 600)); await wait(3500); pic('34-answer'); ok('the keyboard is gone', !/mInputShown=true/.test(sh('dumpsys input_method | grep mInputShown')));
+const inBar = async () => (await dot())?.[0] < wide / 4, inPill = async () => (await dot())?.[0] > wide / 4;
+    await wait(33000); pic('35-still'); ok('the answer stays until it is closed', await inBar()); await halt(); await wait(1200); ok('the bar closes', await inPill()); // its Close button is where the pill has Stop
+    await eye(); await wait(2200); const c = find(CHIP, 1500, .5); if (c) sh(`input tap ${Math.round(wide * .2)} ${c[1]}`); await until(() => told.length > n + 1); x = told[n + 1]; shot(x?.screen, '36-seen'); ok('a ready question works', x?.words === 'What is this on my screen?' && /^App: Settings/.test(x.screen?.text), JSON.stringify(x)?.slice(0, 400)); ok('it knows what was asked before', x?.past?.at(-1)?.u === 'how do I change the sound', JSON.stringify(x?.past)); await wait(3000); await halt(); await wait(1200);
+    await eye(); await wait(2200); sh('input keyevent 4'); await wait(1500); if (await inBar()) sh(`input tap ${wide >> 1} 1500`); await wait(1500); pic('37-outside'); ok('a tap beside the empty bar closes it', await inPill());
+    await eye(true); await wait(2000); ok('holding the eye turns Olad off', !at(code).state().on && !await dot()); ok('turns on after that', await turnOn());
+  }
   // Help while the user writes: nothing leaves the phone before it is turned on, and never from the settings.
   const down = async () => { sh(`am start -W -n ${PKG}/.Main`); await wait(1500); for (let i = 0; i < 2; i++) { sh('input swipe 540 1700 540 500 300'); await wait(700); } }, fresh = () => sh('am force-stop com.google.android.contacts; am force-stop com.android.contacts; am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact');
   const seek = async label => { for (let i = 0; i < 8; i++) { if (await own(label, 2)) return true; sh('input swipe 540 900 540 1400 400'); await wait(700); } return false; }; // from the bottom of the screen upwards

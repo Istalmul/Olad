@@ -31,10 +31,10 @@ public class Main extends Activity {
   private boolean dark() { return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES; }
   private static android.graphics.drawable.GradientDrawable shape(int color, int r) { android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setColor(color); g.setCornerRadius(r); return g; }
   private TextView text(String s, int size, boolean bold) {
-    TextView t = new TextView(this); t.setTextColor(dark() ? (bold ? 0xFFF3F4FB : 0xFFC6CAE0) : bold ? 0xFF12152B : 0xFF454B68); t.setText(s); t.setTextSize(size); t.setLineSpacing(0, 1.2f); if (bold) t.setTypeface(null, android.graphics.Typeface.BOLD); t.setPadding(0, dp(8), 0, dp(8)); return t;
+    TextView t = new TextView(this); t.setTextColor(dark() ? (bold ? 0xFFF4F4F4 : 0xFFBDBDBD) : bold ? 0xFF0D0D0D : 0xFF4A4A4A); t.setText(s); t.setTextSize(size); t.setLineSpacing(0, 1.2f); t.setTypeface(Bar.face(this, bold)); t.setPadding(0, dp(8), 0, dp(8)); return t;
   }
-  private void paint(Button b, boolean main) { b.setTextColor(main ? 0xFFFFFFFF : dark() ? 0xFFDDE1FF : 0xFF2A3FE0); b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33808AC0), shape(main ? 0xFF2A3FE0 : dark() ? 0xFF262B45 : 0xFFECEEFC, dp(16)), null)); }
-  private Button button(String s, View.OnClickListener l) { Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setTextSize(17); b.setMinHeight(dp(56)); b.setOnClickListener(l); b.setStateListAnimator(null); paint(b, false);
+  private void paint(Button b, boolean main) { b.setTextColor(main != dark() ? 0xFFFFFFFF : 0xFF0D0D0D); b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33808AC0), shape(main ? dark() ? 0xFFF4F4F4 : 0xFF0D0D0D : dark() ? 0xFF242424 : 0xFFF0F0F0, dp(18)), null)); }
+  private Button button(String s, View.OnClickListener l) { Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setTextSize(17); b.setTypeface(Bar.face(this, true)); b.setMinHeight(dp(56)); b.setOnClickListener(l); b.setStateListAnimator(null); paint(b, false);
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); p.topMargin = p.bottomMargin = dp(5); b.setLayoutParams(p); return b; }
 
   @Override protected void onCreate(Bundle b) {
@@ -43,7 +43,7 @@ public class Main extends Activity {
     box.addView(text("Olad Phone", 30, true));
     box.addView(state = text("", 17, false));
     box.addView(go = button("Turn on", v -> { if (Hands.me == null) rights(); else if (Hands.me.on()) Hands.me.off("Turned off"); else if (!Hands.me.turnOn()) Toast.makeText(this, "Connect your Olad account first.", Toast.LENGTH_LONG).show(); show(); }));
-    box.addView(text("1. Connect your Olad account", 19, true));
+    box.addView(text("Tap the eye at the top of your screen to ask about what you see, in any app.", 16, false)); box.addView(text("1. Connect your Olad account", 19, true));
     box.addView(text("This opens Olad, where you confirm that this phone is yours.", 16, false));
     box.addView(link = button("Connect", v -> { Code.keep(this); try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Site.URL + "/#phone=" + Code.of(this)))); } catch (android.content.ActivityNotFoundException e) { Toast.makeText(this, "This phone has no browser. Copy the code instead.", Toast.LENGTH_LONG).show(); } }));
     box.addView(button("Copy the code for another device", v -> {
@@ -61,20 +61,20 @@ public class Main extends Activity {
     for (int i = 0; i < 3; i++) { int n = i; box.addView(helps[i] = button(HELPS[i], v -> help(n))); }
     box.addView(known = button("What Olad learned", v -> known()));
     box.addView(text("5. Talk to Olad", 19, true));
-    box.addView(text("Tell Olad what to do while you are in any app, such as “open WhatsApp” or “what is the latest message?”. Tap the microphone beside the eye, or say “Hey Olad”.", 16, false));
+    box.addView(text("Tell Olad what to do while you are in any app, such as “open WhatsApp” or “what is the latest message?”. Tap the microphone beside the eye, or say “Hey Olad”. You can also tap the eye and write.", 16, false));
     for (int i = 0; i < 3; i++) { int n = i; box.addView(talks[i] = button(TALKS[i], v -> talk(n))); }
     box.addView(word = button("Listen for “Hey Olad”", v -> word()));
     box.addView(ears = text("", 16, false));
     box.addView(text("What it does", 19, true));
-    box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou choose above when it asks you first.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nA small blue eye shows at the top while it is on. It turns off when you tap the eye, when the screen locks, and after 20 minutes without work. With “Hey Olad” it stays on until you turn it off.", 16, false));
+    box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou choose above when it asks you first.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nA small eye shows at the top while it is on. Tap it to ask about what is on your screen, or to turn Olad off. Holding your finger on the eye turns it off at once. It also turns off when the screen locks, and after 20 minutes without work. With “Hey Olad” it stays on until you turn it off.", 16, false));
     box.addView(button("Disconnect: make a new code", v -> { if (Hands.me != null) Hands.me.off("Disconnected"); Code.forget(this); Toast.makeText(this, "The old code no longer works.", Toast.LENGTH_LONG).show(); show(); }));
-    paint(go, true); ScrollView s = new ScrollView(this); s.setBackgroundColor(dark() ? 0xFF0F1120 : 0xFFFFFFFF); s.addView(box); s.setFitsSystemWindows(true);
+    paint(go, true); ScrollView s = new ScrollView(this); s.setBackgroundColor(dark() ? 0xFF0D0D0D : 0xFFFCFCFC); s.addView(box); s.setFitsSystemWindows(true);
     s.setOnApplyWindowInsetsListener((v, i) -> { android.graphics.Insets n = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()); v.setPadding(n.left, n.top, n.right, n.bottom); return i; });
     setContentView(s);
   }
   private void choose(int n) {
     if (n == Code.level(this)) return; if (n != Code.NEVER) { Code.level(this, n); show(); return; }
-    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings. It can also buy and sell in trading apps, and you can lose money if it misreads a chart or a button.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA small blue eye stays at the top of the screen. Tap it to stop Olad. Olad still stays out of the bank, money and password apps that it knows.")
+    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings. It can also buy and sell in trading apps, and you can lose money if it misreads a chart or a button.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA small eye stays at the top of the screen, with a stop button beside it while Olad works. Hold your finger on the eye to turn Olad off. Olad still stays out of the bank, money and password apps that it knows.")
       .setPositiveButton("Work without asking", (d, w) -> { Code.level(this, n); show(); }).setNegativeButton("Keep asking", null).show();
   }
   private void set(int n) { Code.help(this, n); if (Hands.me != null) Hands.me.helpChanged(); show(); }
