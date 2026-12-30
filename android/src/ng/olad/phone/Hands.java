@@ -67,7 +67,7 @@ public class Hands extends AccessibilityService {
   /** With "Hey Olad" it stays on in the dark, but every task ends there. */
   private void dark() { task = ""; CountDownLatch a = asking; if (a != null) a.countDown(); drop(card); card = null; drop(done); done = null; uncover(false); help.forget(); voice.rest(); }
 
-  @Override protected void onServiceConnected() { me = this; registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); if (Site.TEST) { BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { voice.overheard(str(i.getStringExtra("words"))); } }; if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD"), Context.RECEIVER_EXPORTED); else registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD")); } }
+  @Override protected void onServiceConnected() { me = this; registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); if (Site.TEST) { BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { voice.spokenIn(str(i.getStringExtra("words"))); } }; if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD"), Context.RECEIVER_EXPORTED); else registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD")); } }
   final Voice voice = new Voice(this); void redraw() { if (on) { drop(stop); showStop(); } }
   private final Help help = new Help(this); private volatile boolean working;
   @Override public void onAccessibilityEvent(AccessibilityEvent e) { help.event(e); }

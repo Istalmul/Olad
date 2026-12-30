@@ -79,7 +79,7 @@ final class Voice {
     busy = true; int mine = turn; ui.postDelayed(() -> { if (mine != turn) return; ear = SpeechRecognizer.createSpeechRecognizer(h); ear.setRecognitionListener(new Heard() {
       @Override public void onPartialResults(Bundle b) { String t = best(b); if (mine == turn && !t.isEmpty()) show(t, "", 0); }
       @Override void end(String t, int error) {
-        if (mine != turn) return; if (ear != null) { ear.destroy(); ear = null; } busy = false; if (!t.isEmpty()) { heard(t); return; }
+        if (mine != turn) return; if (ear != null) { ear.destroy(); ear = null; } busy = false; if (!t.isEmpty()) { result(t); return; }
         if (error != 0 && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && !noLive && Code.word(h) && Ear.me != null) { noLive = true; listen(said); return; } drop(); set(IDLE);
       } }); ear.startListening(ask()); }, Code.word(h) ? 200 : 0); // the sentence catcher lets go of the microphone first
   }
@@ -115,6 +115,11 @@ final class Voice {
     if (!on() || state == SPEAKING || busy) return; String rest = Rules.called(t); boolean mine = next && state == LISTENING; if (rest == null && !mine) return; if (rest == null) rest = t;
     if (rest.isEmpty()) { if (state == THINKING) return; if (dark()) { wake(""); return; } listen(true); return; } next = false; ui.removeCallbacks(deaf); if (state == THINKING && !Rules.halt(rest)) end(); heard(rest);
   }
+
+  /** Words said right to the microphone. The user may still have said Olad's name first. */
+  private void result(String t) { String rest = Rules.called(t); if (rest == null) heard(t); else if (rest.isEmpty()) listen(true); else heard(rest); }
+  /** Only for the tests: words as if someone had spoken them, to whichever of the two has the microphone. */
+  void spokenIn(String t) { if (busy) { quiet(); result(t); } else overheard(t); }
 
   /* ---- Doing it ---- */
   private boolean dark() { return h.getSystemService(KeyguardManager.class).isKeyguardLocked() || !h.getSystemService(PowerManager.class).isInteractive(); }
