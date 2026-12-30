@@ -75,7 +75,7 @@ public class Main extends Activity {
   private void help(int n) {
     if (n == Code.help(this)) return; if (n == Code.OFF) { set(n); return; } boolean all = n == Code.EVERYTHING;
     new android.app.AlertDialog.Builder(this).setTitle(all ? "Observe everything?" : "Help while you write?").setMessage((all ? "While Olad is on, it reads the words on the screen in every app, also when you are not writing, and suggests something when it can help. The sign “Observing” stays at the top." : "When you are writing in an app, Olad reads what you write and the words on that screen, and suggests a reply or better words.")
-      + "\n\nThese words are sent to Olad and to the AI service that writes the suggestions. They can include messages that other people sent you.\n\nOlad leaves out screens with a password field, the phone’s settings, and the bank, money and password apps that it knows. It can miss a private app that it does not know.\n\nWhat it learns about how you write stays on this phone. You can see and delete it here.")
+      + "\n\nThese words are sent to Olad and to the AI service that writes the suggestions. They can include messages that other people sent you.\n\nOlad leaves out screens with a password field, the phone’s settings, and the bank, money and password apps that it knows. It can miss a private app that it does not know.\n\nWhat it learns about how you write is kept only on this phone, and goes along when it asks for a suggestion. You can see and delete it here.")
       .setPositiveButton("Turn on", (d, w) -> set(n)).setNegativeButton("Cancel", null).show();
   }
   private void known() {
