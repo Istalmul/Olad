@@ -8,6 +8,7 @@ import * as web from './web.js';
 import { Shared, SHARE, may } from './shared.js';
 import { Bridge } from './bridge.js';
 import { write } from './write.js';
+import { Work } from './alone.js';
 import * as apps from './connect.js';
 import { read } from '../public/web.js';
 import { Run } from './run.js';
@@ -204,7 +205,7 @@ export class Accounts extends DurableObject {
       const max = this.shared.get('daily'), left = (Math.floor(Date.now() / DAY) + 1) * DAY - Date.now(), all = this.allow('runs ' + s.user, max * 5, left), ok = more || this.allow('day ' + s.user, max, left);
       if (!(all && ok) && !this.admin(s.user)) return { error: 'daily' };
     }
-    return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) };
+    return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s), files: this.fileKey(token, claimed).key };
   }
   // A scheduled task counts like a message.
   taskKey(token, claimed) { const s = this.session(token, claimed); return !s ? { error: 'session' } : !this.allow('tasks ' + s.user, 300, 60 * MIN) ? { error: 'many' } : { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) }; }
@@ -242,7 +243,7 @@ export class Accounts extends DurableObject {
   get box() { return this.drive ??= new Drive(this.ctx.storage, this.site); }
   async files(op, key, x, site) { this.site ||= site; this.box.self ||= site; return this.box.ask(op, key, x); }
   get run() {
-    return this.reply ??= new Run(this.env, this.ctx.storage, (url, o) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web ' + this.ctx.id.name.split(' ')[1])).readSite(url, o, this.site));
+    return this.reply ??= new Run(this.env, this.ctx.storage, (url, o) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web ' + this.ctx.id.name.split(' ')[1])).readSite(url, o, this.site), (w, x) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')).tellUser(w.user, x, w.site));
   }
   async fetch(req) {
     const at = new URL(req.url), what = at.pathname.slice(1), key = Buffer.from(req.headers.get('X-Key') || '', 'base64');
@@ -253,6 +254,10 @@ export class Accounts extends DurableObject {
       return !r ? new Response(null, { status: 404 }) : r.go ? new Response(null, { status: 302, headers: { Location: r.go } }) : new Response(r.bytes, { status: r.status, headers: r.headers });
     }
     if (what === 'stop') { await this.run.stop(); return json({}); }
+    if (what === 'here') { this.run.claim?.(true); return json({}); }
+    if (what === 'work') { // Cloudflare's browser asks for a job of this reply, or brings the result
+      const x = await req.json(), job = this.work?.take(x.token); if (!job) return fail('lost'); return json(x.out ? { ok: this.work.give(x.token, x.out) } : job);
+    }
     let r;
     if (what === 'start') {
       this.site = req.headers.get('X-Site');
@@ -261,6 +266,16 @@ export class Accounts extends DurableObject {
       this.run.locked = req.headers.get('X-Lock') || '';
       this.run.shared = { cfg, picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
       const whose = this.ctx.id.name.split(' ')[1]; this.run.told = x => accounts.tellUser(whose, x, this.site); this.run.skill = getSkills; this.run.limit = (k, x) => accounts.limit(k, x); this.run.broke = (p, id) => accounts.broke(p, id); this.run.pace = (p, id, ms) => accounts.pace(p, id, ms);
+      this.run.who = { user: whose, site: this.site };
+      const mine = req.headers.get('X-Files'), origin = req.headers.get('X-Origin') || `https://${this.site}`; this.work ??= new Work(this.env.BROWSER);
+      if (open) this.run.alone = {
+        browse: job => this.work.run(job, this.ctx.id.name.slice(4), origin, this.run.ctl.signal),
+        bytes: async path => { const r = await boxAt(this.env, name).fetch('https://drive/send?' + new URLSearchParams({ path, fmt: 'file' }), { headers: { 'X-Key': open } }); return r.ok ? Buffer.from(await r.arrayBuffer()) : null; },
+        old: async f => { // a file of the chat, once the page has saved it to the account
+          if (!mine || !/^[\w-]{1,40}$/.test(f?.id || '')) return null; const box = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('files ' + whose)), all = [];
+          for (let n = 1, i = 0; i < n && i < MAX_PARTS; i++) { const p = await box.getPart(Buffer.from(mine, 'base64'), f.id, i); if (p.error) return null; n = p.parts; all.push(Buffer.from(p.data)); } return Buffer.concat(all);
+        },
+      };
       this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
       if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
         const r = await this.run.files('see', { folder, probe: true }); if (r.error) return r;
@@ -438,6 +453,11 @@ export default {
     // Other sites cannot send these requests in a visitor's name.
     if (req.headers.get('Origin') !== url.origin) return fail('request');
 
+    if (/^\/api\/work\/(get|done)$/.test(path)) { // public/work.js, with the secret of one job
+      if (+(req.headers.get('Content-Length') || 0) > MAX_RUN * 2) return fail('heavy'); const x = await req.json().catch(() => null);
+      if (!/^[\w-]{1,60} [\w-]{8,40}$/.test(x?.reply || '') || !/^[0-9a-f]{48}$/.test(x?.token || '')) return fail('request');
+      return env.ACCOUNTS.get(env.ACCOUNTS.idFromName('run ' + x.reply)).fetch('https://run/work', { method: 'POST', body: JSON.stringify({ token: x.token, ...(path.endsWith('done') ? { out: x.out || {} } : {}) }) });
+    }
     if (path === '/api/logout') {
       if (token) await db.logout(token);
       return json({}, 200, cookie('', 0));
@@ -492,14 +512,14 @@ export default {
       const r = await boxAt(env, s.name).files(op, s.key, x, url.hostname);
       return json(op === 'see' && r.token ? { ...r, token: undefined, url: `/see/${s.name}/${r.token}/` } : r);
     }
-    const reply = path.match(/^\/api\/run\/(start|watch|stop)$/)?.[1];
+    const reply = path.match(/^\/api\/run\/(start|watch|stop|here)$/)?.[1];
     if (reply) {
       const ids = (url.searchParams.get('id') || '').split(',').filter(x => /^[\w-]{8,40}$/.test(x)).slice(0, reply === 'stop' ? 40 : 1);
       if (!ids.length) return fail('request');
       if (+(req.headers.get('Content-Length') || 0) > MAX_RUN) return fail('heavy');
       const s = token ? await db.runKey(token, url.searchParams.get('user'), reply === 'start', url.searchParams.has('more')) : { error: 'session' };
       if (s.error) return fail(s.error);
-      const tell = (id, body) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${id}`)).fetch(`https://run/${reply}`, { method: 'POST', body, headers: { 'X-Key': Buffer.from(s.key).toString('base64'), 'X-Site': url.hostname, 'X-Drive': `${s.box.name} ${Buffer.from(s.box.key).toString('base64')}` } });
+      const tell = (id, body) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${id}`)).fetch(`https://run/${reply}`, { method: 'POST', body, headers: { 'X-Key': Buffer.from(s.key).toString('base64'), 'X-Site': url.hostname, 'X-Origin': url.origin, 'X-Files': Buffer.from(s.files).toString('base64'), 'X-Drive': `${s.box.name} ${Buffer.from(s.box.key).toString('base64')}` } });
       if (reply === 'stop') { await Promise.all(ids.map(id => tell(id))); return json({}); }
       return tell(ids[0], reply === 'start' ? req.body : undefined);
     }
