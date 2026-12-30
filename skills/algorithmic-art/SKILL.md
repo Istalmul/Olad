@@ -29,7 +29,7 @@ Do not copy a living artist's work.
 
 ## 2. The code
 
-Open `templates/viewer.html`. It is a finished, working page with a flow field. Copy it whole, save it with write_file as `<name>/index.html`, and change only the parts between the marks `ART` and `END ART`: the title, `CONTROLS`, `COLOURS` and the drawing. The page builds the sliders, the seed buttons and the saving of the picture by itself.
+Open `templates/viewer.html`. It is a finished, working page with a flow field. Copy it with use_skill, `file` and `save_as` `<name>/index.html`. Then change with edit_file only the parts between the marks `ART` and `END ART`: the title, `CONTROLS`, `COLOURS` and the drawing. The page builds the sliders, the seed buttons and the saving of the picture by itself.
 
 - `P.name` is the value of a slider, `P.colours` the list of colours.
 - `start()` runs for each new picture, `step()` at every frame. The random numbers are already seeded, so the same seed always gives the same picture. Use p5's `random()` and `noise()`, never `Math.random()`.

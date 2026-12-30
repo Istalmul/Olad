@@ -31,6 +31,7 @@ description: Checks invoices from suppliers against the order. Use it when the u
 - **description:** at most 400 letters. It decides whether the skill is used at all, because Olad sees only this line until it opens the skill. Say what it does and when to use it, with words that the user really types. Say when not to use it, if another skill is close.
 - **The guide:** under 500 lines, best under 100. Write orders ("Put the total first"). Give the reason when it is not clear, because a reason also helps in cases that you did not think of. Show one good example. Leave out what any AI knows already.
 - **Name real tools:** make_file for PDF, Word and slides, draw_picture, run_code (Python and JavaScript, no internet, no installing), write_file and edit_file, look_at_website, open_website, ask_choice.
+- **Scripts:** a Python file beside the guide can be imported in run_code and draw_picture (`from tax import *`) while the skill is open. Give each function a first line that says what it does.
 - **More files:** put long lists, examples or scripts beside it, such as `examples/letter.md`, and say in the guide when to open which. Everything together is at most 60 KB and 30 files.
 - No surprises: a skill does what its description says, and holds no keys, passwords or private data.
 
@@ -42,6 +43,6 @@ Compare the results with what the user wanted. Repair the guide where it was unc
 
 ## 4. Hand over
 
-Save it with write_file as `skills/<name>/SKILL.md`, and give it with send_files. Tell the user the two ways to add it:
+Save it with write_file as `<name>/SKILL.md`, and call add_skill with that `folder`. The user gets a card to read it and add it, and you have it from their next message on. Other ways:
 - In a public GitHub repository: paste the link to the folder in Settings, Skills. github_push can put it there if GitHub is connected.
 - The owner can also paste the name, when to use it, and the text in Admin, Skills.

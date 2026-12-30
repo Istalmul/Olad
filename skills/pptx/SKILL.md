@@ -12,7 +12,7 @@ license: Apache-2.0
 | Their template filled in | Copy and delete slides with `copy_slide` and `drop_slide`, then `replace`. |
 | A new deck in exact colours, or charts that can be edited in PowerPoint | Build it with the pieces in `deck.py`. |
 
-Open `deck.py` of this skill and put it at the top of your code.
+`deck.py` of this skill is ready to import: start your code with `from deck import *`.
 
 ## Change a file
 

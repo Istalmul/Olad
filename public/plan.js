@@ -12,13 +12,14 @@ const CHAT = tool('start_chat', 'Start another chat in this project that works o
 const DATE = tool('add_to_calendar', 'Give the user a card that puts an event in their own calendar with one tap.', { title: text('Name of the event'), start: text('Local time, such as 2027-01-15T14:30, or only the day for the whole day'), end: text('Default one hour later'), place: text('Where'), notes: text('More about it') }, ['title', 'start']);
 const TASK = now => tool('schedule_task', `Give the user a card that sets up a task you do by yourself later or again and again, while they are away. It is now ${now}.`, { name: text('A few words'), task: text('The complete task, as a message to you. You will not know this chat then.'), every: { type: 'string', enum: ['once', 'hour', 'day', 'work', 'week', 'month'], description: 'work: Monday to Friday' }, time: text('Local time, such as 08:00'), date: text('Only for once: the day, such as 2027-01-15'), day: text('For week: the name of the day. For month: 1 to 31') }, ['name', 'task', 'every', 'time']);
 const LINK = names => tool('connect_app', `Connect one of the user's apps to you, or change which repository, project or page you use in it. Use it when a task needs an app that is not connected yet. You can connect: ${names.join(', ')}. The app asks the user what is missing and shows the button to sign in. Afterwards you get its tools.`, { app: { type: 'string', enum: names }, place: text('Only if the user named it: the repository on GitHub as owner/name, or the project, page or site in another app. Never guess it.'), new_place: { type: 'boolean', description: 'true when the user wants it to be made' } }, ['app']);
-const ADD = tool('add_skill', 'Look up skills on GitHub that the user wants you to have, and give them a card to add them. The link is a repository or a folder with a SKILL.md.', { link: text('The GitHub link that the user gave') }, ['link']);
+const ADD = tool('add_skill', 'Give the user a card to add skills to you: from GitHub, or a new one that you wrote for them. A skill is a folder with a SKILL.md. For a new one, first save it with write_file as my-skill/SKILL.md, which starts with ---, the lines name: and description: (when to use it), and ---.', { link: text('The GitHub link that the user gave: a repository or a folder'), folder: text('Instead of a link: the folder in the user’s files, such as my-skill') }, []);
 const cut = (s, n) => String(s ?? '').trim().slice(0, n);
 
-// skills: [{ id, name, when }]. openSkill gives the text and files of one. words: what the user asks for, to find the skills that fit. work: this is a bigger task. ask: the user is there to answer questions. project: the chat is in a project. helper: it was started by another chat.
-export function plan({ msg, skills = [], work, ask, project, helper, dates, plans, zone, offers = [], linked = {}, asked = [], how = '', texts = [], words = '', openSkill, skill, change }) {
+// kept: the skills and what was opened of them (shelf in know.js). words: what the user asks for, to find the skills that fit. work: this is a bigger task. ask: the user is there to answer questions. project: the chat is in a project. helper: it was started by another chat.
+export function plan({ msg, kept, work, ask, project, helper, dates, plans, zone, offers = [], linked = {}, asked = [], how = '', texts = [], words = '', skill, change }) {
+  const { skills } = kept;
   const know = listing(skills, words), extra = skills.some(s => s.files !== undefined || s.f);
-  const SKILL = tool('use_skill', `Read know-how for a kind of task before you start on it. Use it when one of these fits:\n${know.text}`, { skill: know.all ? { type: 'string', enum: skills.map(s => s.id) } : text('The name of the skill, as in the list'), ...(extra ? { file: text('Only to open one of the files that belong to the skill') } : {}), ...(know.all ? {} : { search: text('Instead of a name: a few English words about the task, to find other skills') }) }, know.all ? ['skill'] : []);
+  const SKILL = tool('use_skill', `Read know-how for a kind of task before you start on it. Use it when one of these fits:\n${know.text}`, { skill: know.all ? { type: 'string', enum: skills.map(s => s.id) } : text('The name of the skill, as in the list'), ...(extra ? { file: text('Only to open one of the files that belong to the skill'), save_as: text('Only together with "file": copies that file into the user’s files under this path, such as my-app/index.html') } : {}), ...(know.all ? {} : { search: text('Instead of a name: a few English words about the task, to find other skills') }) }, know.all ? ['skill'] : []);
   const DO = {
     show_steps({ steps }) {
       const l = (Array.isArray(steps) ? steps : []).slice(0, 20).map(s => ({ t: cut(s?.text ?? s, 160), s: ['done', 'now'].includes(s?.state) ? s.state : 'next' })).filter(s => s.t); if (!l.length) return 'Give the list of steps.';
@@ -50,16 +51,15 @@ export function plan({ msg, skills = [], work, ask, project, helper, dates, plan
       if (placeIn(n) && !p && !asked.includes(n)) { msg.place = { app: n, ask: true }; change(); return { stop: true, say: question(n), text: 'The user was asked for it. Stop here.' }; }
       if (p) msg.place = p; if (!(msg.connect ||= []).includes(n)) msg.connect.push(n); change(); return { stop: true, say: signIn(n, p || {}, how), text: 'The user sees the button. Stop here. You go on when it is connected.' };
     },
-    async add_skill({ link }) {
+    async add_skill({ link, folder }) {
+      if (typeof folder === 'string' && folder.trim() && !link) link = 'files:' + folder.trim().replace(/^\/+|\/+$|\/SKILL\.md$/gi, '').slice(0, 280);
       let l; try { l = await skill(link); } catch (e) { return typeof e === 'string' ? e : 'The skill could not be read. Try again.'; }
       (msg.found ||= []).push({ link: cut(link, 300), names: l.map(s => s.name).slice(0, 60) }); change(); return `Found ${l.length}: ${l.slice(0, 30).map(s => cut(s.name, 60)).join(', ')}. The user has a card to look at ${l.length > 1 ? 'them and pick' : 'it'}. You have a skill only after they add it, from their next message on.`;
     },
-    async use_skill({ skill, file, search }) {
-      const s = skills.find(s => s.id === skill || s.name === skill);
+    async use_skill({ skill, file, save_as, search }) {
+      const s = kept.find(skill);
       if (!s) { const l = rank(skills, search || skill || '').filter(x => x.p > 0).slice(0, 10).map(x => `- ${x.s.id}: ${x.s.when}`); return l.length ? `${search ? 'These may fit. Open one with "skill":' : 'There is no skill with this name. These are close:'}\n${l.join('\n')}` : 'There is no skill for this. Go on without one.'; }
-      let x; try { x = s.text !== undefined ? s : await openSkill(s); } catch (e) { console.error(e); } if (!x?.text) return 'This skill could not be opened. Go on without it.';
-      if (!(msg.used ||= []).includes(s.name)) msg.used.push(s.name); change(); if (file) return x.files?.find(f => f.path === file)?.text || 'There is no such file in this skill.';
-      return x.text + (x.files?.length ? `\n\n[Files of this skill, which use_skill opens with "file": ${x.files.map(f => f.path).join(', ')}. To run a script, open it and give it to run_code.]` : '');
+      if (!file) return kept.open(s); await kept.open(s); return kept.file(s, String(file), typeof save_as === 'string' && save_as.trim());
     },
   };
   return { tools: [...(skills.length ? [SKILL] : []), ...(work ? [STEPS] : []), ...(work || ask ? [ASK] : []), ...(dates ? [DATE] : []), ...(plans ? [TASK(clock(zone))] : []), ...(offers.length ? [LINK(offers)] : []), ...(skill ? [ADD] : []), ...(project ? [NOTE, ...(helper ? [] : [CHAT])] : [])], run: (name, x) => Object.hasOwn(DO, name) ? DO[name](x || {}) : '' };

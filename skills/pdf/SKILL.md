@@ -5,9 +5,10 @@ license: Apache-2.0
 ---
 # PDF files
 
-A new PDF is made with make_file. For the user's own PDF, use run_code in Python with pypdf, and Matplotlib to draw on pages. Open `sheets.py` of this skill and put it at the top of your code.
+A new PDF is made with make_file. For the user's own PDF, use run_code in Python with pypdf, and Matplotlib to draw on pages. `sheets.py` of this skill is ready to import.
 
 ```python
+from sheets import *
 r = PdfReader('form.pdf')
 print(look(r))     # pages, sizes, fields, and whether there is text or only a scan
 ```

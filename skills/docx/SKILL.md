@@ -16,9 +16,10 @@ Old `.doc` files cannot be opened. Ask the user to save it as `.docx`.
 
 ## Change a file
 
-Open `word.py` of this skill and put it at the top of your code.
+`word.py` of this skill is ready to import.
 
 ```python
+from word import *
 doc = Document('contract.docx')
 print(outline(doc))                                  # look first: every paragraph with its number and style
 n = replace(doc, {'[NAME]': 'Ada Obi', '2025': '2026'})   # keeps bold, size and colour; also in tables, headers and footers

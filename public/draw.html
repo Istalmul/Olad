@@ -21,6 +21,15 @@ def _clear():
     import shutil
     os.chdir('/'); shutil.rmtree(WORK, ignore_errors=True); os.makedirs(WORK); os.chdir(WORK)
 
+def _kit(names):
+    # Files of skills, so that "from gif import *" works. What an earlier run left is forgotten.
+    import importlib
+    sys.dont_write_bytecode = True
+    for n, m in list(sys.modules.items()):
+        if str(getattr(m, '__file__', None) or '').startswith(WORK): del sys.modules[n]
+    sys.path[:] = [WORK] + sorted({os.path.dirname(f'{WORK}/{n}') for n in names if n.endswith('.py') and '/' in n}) + [p for p in sys.path if not p.startswith(WORK)]
+    importlib.invalidate_caches()
+
 def _setup():
     if 'PIL' in sys.modules or _has('PIL'):
         from PIL import Image, ImageFont
@@ -98,7 +107,7 @@ def _run(code, plain=False):
 `;
 // Libraries that Pyodide does not have. They come from Olad itself, in public/vendor/py.
 const MORE = [[/openpyxl|_excel\(|ExcelWriter|\.xlsx/, ['et_xmlfile', 'openpyxl'], []], [/xlsxwriter/, ['xlsxwriter'], []], [/\bpptx\b/, ['xlsxwriter', 'pptx'], ['pillow', 'lxml', 'typing-extensions']], [/\bdocx\b/, ['docx'], ['lxml', 'typing-extensions']], [/\bpypdf\b/i, ['pypdf'], []]], have = new Set;
-async function python(code, pictures, files, plain) {
+async function python(code, pictures, files, plain, kit) {
   if (!py) {
     const [main, core, lock] = await Promise.all(['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide-lock.json'].map(need));
     const { loadPyodide } = await import(blobUrl(main, 'text/javascript')), createPyodideModule = (await import(blobUrl(core, 'text/javascript'))).default;
@@ -106,12 +115,13 @@ async function python(code, pictures, files, plain) {
     py.FS.mkdir('/fonts'); await Promise.all([['regular', 'NotoSans_400Regular.ttf'], ['bold', 'NotoSans_700Bold.ttf']].map(async ([n, f]) => py.FS.writeFile(`/fonts/${n}.ttf`, new Uint8Array(await need(f)))));
     py.runPython(START);
   }
-  if (!plain) await py.loadPackage('pillow'); await py.loadPackagesFromImports(code).catch(() => {});
-  for (const [r, wheels, needs] of MORE) if (r.test(code)) { await py.loadPackage(needs); for (const w of wheels) if (!have.has(w)) { py.unpackArchive(await need(w + '.whl'), 'wheel', { extractDir: py.runPython('import site; site.getsitepackages()[0]') }); have.add(w); } }
+  if (!plain) await py.loadPackage('pillow'); const helpers = kit.filter(f => /\.py$/.test(f.name) && code.includes(f.name.split('/').pop().slice(0, -3))), all = [code, ...helpers.map(f => f.text)]; for (const c of all) await py.loadPackagesFromImports(c).catch(() => {});
+  for (const [r, wheels, needs] of MORE) if (r.test(all.join('\n'))) { await py.loadPackage(needs); for (const w of wheels) if (!have.has(w)) { py.unpackArchive(await need(w + '.whl'), 'wheel', { extractDir: py.runPython('import site; site.getsitepackages()[0]') }); have.add(w); } }
   if (have.size) py.runPython('import importlib; importlib.invalidate_caches()');
   py.globals.get('_clear')();
-  for (const f of files) { const p = '/home/pyodide/work/' + f.name; py.FS.mkdirTree(p.slice(0, p.lastIndexOf('/'))); py.FS.writeFile(p, new Uint8Array(f.data)); }
+  for (const f of [...kit.map(f => ({ name: f.name, data: new TextEncoder().encode(f.text) })), ...files]) { const p = '/home/pyodide/work/' + f.name; py.FS.mkdirTree(p.slice(0, p.lastIndexOf('/'))); py.FS.writeFile(p, new Uint8Array(f.data)); }
   for (const [i, b] of pictures.entries()) py.FS.writeFile(`/home/pyodide/work/picture${i + 1}.png`, new Uint8Array(await b.arrayBuffer()));
+  const names = py.toPy(kit.map(f => f.name)); py.globals.get('_kit')(names); names.destroy();
   port.postMessage({ running: true });
   py.globals.get('_setup')();
   const r = py.globals.get('_run')(code, plain), [err, text, found, others] = r.toJs(); r.destroy();
@@ -142,7 +152,7 @@ self.onmessage = ({ ports }) => {
   port = ports[0];
   port.onmessage = async ({ data: m }) => {
     if (m.need) { const [ok, no] = waiting.get(m.need) || []; waiting.delete(m.need); return m.data ? ok?.(m.data) : no?.(new Error(m.need + ' could not be downloaded')); }
-    try { const r = await (m.lang === 'python' ? python(m.code, m.pictures, m.files || [], !!m.plain) : m.plain ? script(m.code, m.files || []) : javascript(m.code, m.w, m.h, m.pictures)); port.postMessage(r, [...r.pictures, ...r.files || []].map(p => p.data)); }
+    try { const r = await (m.lang === 'python' ? python(m.code, m.pictures, m.files || [], !!m.plain, m.kit || []) : m.plain ? script(m.code, [...(m.kit || []).map(f => ({ name: f.name, data: new TextEncoder().encode(f.text) })), ...m.files || []]) : javascript(m.code, m.w, m.h, m.pictures)); port.postMessage(r, [...r.pictures, ...r.files || []].map(p => p.data)); }
     catch (e) { port.postMessage({ error: typeof e === 'string' ? e : `${e?.name || 'Error'}: ${e?.message || e}` }); }
   };
 };

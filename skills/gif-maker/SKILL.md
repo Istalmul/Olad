@@ -5,10 +5,10 @@ license: Apache-2.0
 ---
 # Make an animated GIF
 
-Use draw_picture with language "python". Open the file `gif.py` of this skill, put it at the top of your code, then draw the frames and save. The GIF appears in the chat.
+Use draw_picture with language "python". The file `gif.py` of this skill is ready to import. Draw the frames and save. The GIF appears in the chat.
 
 ```python
-# …the text of gif.py…
+from gif import *
 def frame(t, d, img):                 # t goes from 0 to 1 over the loop
     y = move(60, 330, t, 'bounce')
     d.ellipse([190, y, 290, y + 100], fill='#ff7a2f', outline='#7a2c00', width=6)

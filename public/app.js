@@ -287,7 +287,7 @@ function msgHTML(m, i) {
     + (m.learned?.length ? `<button class="learned" data-a="learned">${ICON.mind}<span>Remembered: ${esc(m.learned.join(' '))}</span></button>` : '')
     + (busy ? '' : `<div class="acts">${m.content ? act('copy', 'copy', 'Copy') + act('export', 'save', 'Save as PDF or Word') : ''}${last && !run ? act('retry', 'again', 'Try again') : ''}${m.model && LAB ? `<span>${esc(m.before?.length ? `${[...new Set(m.before)].join(', ')}, finished by ${m.model}` : m.model)}</span>` : ''}</div>${tabs && last && !run ? '<p class="hint">The chat continues from the answer you have open.</p>' : ''}`);
 }
-const stepsHTML = (m, busy) => (m.steps ? `<ol class="steps" aria-label="Steps">${m.steps.map(s => `<li class="${s.s === 'now' && !busy ? 'next' : s.s}">${s.s === 'done' ? ICON.ok : ''}<span>${esc(s.t)}</span></li>`).join('')}</ol>` : '') + (LAB && m.used ? `<p class="hint">Skill: ${esc(m.used.join(', '))}</p>` : '');
+const stepsHTML = (m, busy) => (m.steps ? `<ol class="steps" aria-label="Steps">${m.steps.map(s => `<li class="${s.s === 'now' && !busy ? 'next' : s.s}">${s.s === 'done' ? ICON.ok : ''}<span>${esc(s.t)}</span></li>`).join('')}</ol>` : '') + (m.used?.length ? `<p class="hint skill">${ICON.mind}<span>${m.used.length > 1 ? 'Skills' : 'Skill'}: ${esc(m.used.join(', '))}</span></p>` : '');
 // What waits for the user: things to allow in a connected app, a question with buttons, dates for the calendar.
 function asksHTML(m, open) {
   return (m.asks || []).map((q, n) => q.state ? `<p class="hint">${q.state === 'no' ? 'Not allowed: ' : 'Allowed: '}${esc(q.what)}</p>` : `<div class="ask"><b>${esc(q.what)}?</b>${q.detail ? `<details><summary>See exactly what</summary><pre>${esc(q.detail)}</pre></details>` : ''}${open ? `<div class="btns"><button class="solid" data-a="allow" data-n="${n}">Allow</button><button class="line" data-a="always" data-n="${n}">Always for ${esc(q.app)}</button><button class="line" data-a="deny" data-n="${n}">Don’t allow</button></div>` : '<p class="hint">Not done.</p>'}</div>`).join('')
@@ -478,11 +478,11 @@ async function addPicture(msg, url) {
 async function addFile(msg, blob, name, kind) { const id = files.newId(); await files.put(id, blob); todo.push(id); (msg.files ??= []).push({ id, name, kind, type: blob.type, size: blob.size }); }
 
 // Runs drawing code and adds the finished pictures to the message. Gives what the model gets to know about it.
-async function drawPicture(msg, { language, code, title, width, height, replace }, pics, r) {
+async function drawPicture(msg, { language, code, title, width, height, replace }, pics, r, kit) {
   const say = t => { msg.drawing = t; r.note = t; drawLive(); };
   try {
     const pictures = await Promise.all(/^svg$/i.test(language) ? [] : pics.map(async f => { const b = await files.get(f); return b.type === 'image/png' ? b : files.toImage(b, 'image/png', 3000); }));
-    const out = await art.run({ lang: language, code, width, height, pictures, signal: r.ctl.signal, note: say }), name = slug(String(title || 'Picture')), lang = art.LANGS[language.toLowerCase()];
+    const out = await art.run({ lang: language, code, width, height, pictures, kit, signal: r.ctl.signal, note: say }), name = slug(String(title || 'Picture')), lang = art.LANGS[language.toLowerCase()];
     if (replace === true) { const old = (msg.files || []).filter(f => f.code), last = old.filter(f => f.code === old.at(-1).code); if (last.length) { msg.files = msg.files.filter(f => !last.includes(f)); sweep([{ files: last }]); } }
     for (const [i, b] of out.pictures.entries()) { await addFile(msg, b, `${name}${i ? ' ' + (i + 1) : ''}.${b.type.split('/')[1].replace('jpeg', 'jpg')}`, 'image'); Object.assign(msg.files.at(-1), { code, lang }); }
     return out;
@@ -514,6 +514,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   // A clear request for a photo or art goes straight to the picture model, so a busy chat model cannot stop it.
   const mine = (last?.files || []).filter(f => f.kind === 'image').slice(0, 4), shown = (history.findLast(m => m.role === 'assistant')?.files || []).filter(f => f.kind === 'image' && !f.code).slice(-1);
   const other = (last?.files || []).some(f => f.kind !== 'image'), asks = !by || msg.run.fast || fmt || research || other || mine.length && !by.edit ? '' : art.request(last?.content || '', { first: history.length < 2, picture: by.edit && (mine.length || shown.length) });
+  const before = history.findLast(m => m.role === 'assistant'); // its skills stay at hand
   const wish = asks === 'new' && S.memory.on && chats.length > 1 && PAST.test(last.content) ? 'ask' : asks; // it is about another chat
   const direct = by && (wish === 'new' || wish === 'change' || sketch && !able && (by.edit || !mine.length) && kindOf(last.content, { picture: true }) === 'draw');
   const past = S.memory.on && last ? recall(chats.filter(x => !!x.lab === !!c.lab && (x.project || '') === (c.project || '')), c, history.filter(m => m.role === 'user').slice(-2).map(m => m.content).join('\n')) : '';
@@ -539,23 +540,24 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: msg.run.fast || false, look: !!msg.run.look, words: last?.content || '',
-      texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : []), ...(byHand ? dev.tools() : [])],
+      texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), art.codeTool(loose.map(f => f.name)), ...(byHand ? dev.tools() : [])],
       title: c.title, chat: c.id, skills: msg.n || draws ? [] : await own.forJob([...history.filter(m => m.role === 'user').slice(-3).map(m => m.content), last?.content || ''].join('\n').slice(-6000), !!msg.run.pack), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, ask: !msg.run.pack && !!last?.content, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      used: before?.used, answers: !!before?.choice,
       drive: !msg.n && !fmt && !draws, folders: [...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
       bring: { from: (x => x && copyOf(x, 'pdf', c))(able && !fmt && conv.source(history)), loose: loose.map(({ id, name }) => ({ id, name })), pics: pics.map(({ id, name, type }) => ({ id, name, type })), folder: project?.folder || '' }, // for the server, when this page is closed or paused
       msg: Object.fromEntries(['content', 'think', ...MADE].filter(k => msg[k] !== undefined).map(k => [k, msg[k]])),
     };
   }
-  async function tool(call) {
+  async function tool(call, kit) {
     let x; try { x = JSON.parse(call.function.arguments || '{}') || {}; } catch { return 'The request was not valid JSON.'; }
     if (dev.is(call.function.name)) return dev.run(call.function.name, x, { m: msg, r, sees: a.sees.includes('image'), stranger: () => !!last?.stranger || !!msg.web?.steps.some(s => s.k !== 'file' && s.k !== 'look') });
     if (call.function.name === 'make_file') return makeFile(x, msg, c);
-    if (call.function.name === 'run_code') return compute(x, msg, r, loose, project);
+    if (call.function.name === 'run_code') return compute(x, msg, r, loose, project, kit);
     if (drawn++ >= 5) return SPENT;
     try {
-      const out = await drawPicture(msg, x, pics, r), said = out.text ? ' The code printed: ' + out.text.slice(0, 2000) : '';
+      const out = await drawPicture(msg, x, pics, r, kit), said = out.text ? ' The code printed: ' + out.text.slice(0, 2000) : '';
       if (!a.sees.includes('image')) return 'The picture is finished and the user can see it.' + said;
       const small = await files.toImage(out.pictures.at(-1), 'image/jpeg', 768);
       return { text: 'The picture is finished and the user can see it. If something in it is wrong, draw it again with replace on.' + said, drawn: await files.dataUrl(small) };
@@ -577,7 +579,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     if (!end.calls) return end.done;
     // Drawing and making files need this page. After that the server goes on.
     base ??= await build(history, a); more = end.messages; state = end.state;
-    const results = await Promise.all(end.calls.map(tool)), made = results.filter(x => x.drawn);
+    const results = await Promise.all(end.calls.map(c => tool(c, end.kit || []))), made = results.filter(x => x.drawn);
     more.push(...end.calls.map((call, i) => ({ role: 'tool', tool_call_id: call.id, content: results[i].text || results[i] })), ...end.after);
     if (made.length) more.push({ role: 'user', content: made.flatMap(x => [{ type: 'text', text: x.about || 'The picture made by the draw_picture tool:' }, { type: 'image_url', image_url: { url: x.drawn } }]) });
     nextRun(c, msg);
@@ -868,14 +870,14 @@ function tell(c, m) { c.msgs.push({ role: 'assistant', content: '', ...m }); if 
 // Adds a message for the user, or one from the app about something they allowed ("auto"), and gets the reply.
 function say(c, m) { if (runs.has(c)) return; c.msgs.push({ role: 'user', ...m }); if (m.files) todo.push(...m.files.map(f => f.id)); save(c); if (c === chat) draw(); ask(c); }
 // The run_code tool: runs in the sandbox of this page, with the files it needs, and keeps what it made in the user's files.
-async function compute({ language, code, files: want, save_to }, msg, r, loose, project) {
+async function compute({ language, code, files: want, save_to }, msg, r, loose, project, kit) {
   const note = t => { msg.drawing = t; r.note = t; drawLive(); };
   try {
     const have = [], paths = []; let room = 25e6;
     for (const f of loose) if (String(code).includes(f.name)) { const b = await files.get(f); if ((room -= b.size) > 0) have.push({ name: f.name, data: await b.arrayBuffer() }); }
     for (const p of (Array.isArray(want) ? want : []).slice(0, 20)) { const l = await drive('list', { folder: p, max: 60 }); if (l.error) return `There is no file or folder "${p}".`; paths.push(...l.list); }
     for (const f of paths.slice(0, 80)) { if ((room -= f.size) < 0) break; note('Opening the files'); const x = await fetch(linkTo(f.path, 'file'), { signal: r.ctl.signal }); if (x.ok) have.push({ name: f.path, data: await x.arrayBuffer() }); }
-    const names = have.map(h => h.name), out = await art.compute({ lang: language, code, files: have, signal: r.ctl.signal, note });
+    const names = have.map(h => h.name), out = await art.compute({ lang: language, code, files: have, kit, signal: r.ctl.signal, note });
     for (const b of out.pictures) await addFile(msg, b, `picture-${(msg.files?.length || 0) + 1}.${b.type.split('/')[1].replace('jpeg', 'jpg')}`, 'image');
     return await keepMade(out, { have: names, folder: String(save_to || project?.folder || 'results'), drive, msg });
   } catch (e) { if (r.ctl.signal.aborted || e?.shown) throw e; if (typeof e !== 'string') console.error(e); return 'The code stopped with an error:\n' + (typeof e === 'string' ? e : e?.error || 'Something went wrong in the app.'); }
@@ -1187,7 +1189,7 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, tell, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: l => adm.run('set', { skills: l }),
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, tell, write: t => { $('set').close(); nav(false); $('box').value = t; fit(); $('box').focus(); }, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: l => adm.run('set', { skills: l }),
   // Files that belong to the settings, such as skills. They are saved to the account like the files of chats.
   keepFiles: async l => { const ids = []; for (const b of l) { const id = files.newId(); await files.put(id, b); ids.push(id); } return ids; }, sendFiles: ids => { todo.push(...ids); }, waits: id => todo.includes(id),
   dropFiles: ids => { const used = inUse(), l = ids.filter(id => id && !used.has(id)); if (!l.length) return; files.drop(l); trash.push(...l.filter(id => !todo.includes(id))); todo = todo.filter(id => !l.includes(id)); keep(); queueSync(); }, admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
