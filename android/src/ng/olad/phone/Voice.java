@@ -43,10 +43,20 @@ import org.json.JSONObject;
 final class Voice {
   static final int IDLE = 0, LISTENING = 1, THINKING = 2, SPEAKING = 3; private static final long LONG = 4 * 60_000L;
   private final Hands h; private final Handler ui = new Handler(Looper.getMainLooper()); private final ExecutorService out = Executors.newCachedThreadPool();
-  private volatile int state = IDLE; private volatile boolean busy, next; private boolean noLocal, noLive; // busy: the microphone belongs to the phone's speech service. next: the next sentence is meant for Olad
+  private volatile int state = IDLE; private volatile boolean busy, next; private boolean noLive, noLang; // busy: the microphone belongs to the phone's speech service. next: the next sentence is meant for Olad
   private AudioFocusRequest focus; private TextToSpeech tts; private boolean speaks; private SpeechRecognizer ear, local; private Bar card; private String id = "", asked = "", waiting = null; private int turn; private final List<JSONObject> past = new ArrayList<>(); private long lastSaid;
   private final Runnable late = () -> { if (state == THINKING) { id = ""; show("", "No answer came. Try again.", 6000); set(IDLE); } }, away = this::drop, deaf = () -> { next = false; if (state == LISTENING) set(IDLE); };
   Voice(Hands h) { this.h = h; }
+
+  /* ---- What is wrong, for the app's own screen. What was heard is kept only while that screen is open, and never saved. ---- */
+  static volatile boolean watched; static volatile String wrong = "", last = ""; private boolean told;
+  private static void note(String t) { if (watched) last = Hands.str(t); }
+  static String report(Hands h) {
+    if (h == null || !h.on()) return "Tap Turn on at the top. Then Olad can hear you."; if (!allowed(h)) return "Olad may not use the microphone. Allow it in the phone’s App info, under Permissions.";
+    if (!wrong.isEmpty()) return "Problem: " + wrong; if (!Code.word(h)) return "Tap the microphone beside the blue eye and speak. For “Hey Olad”, turn it on above.";
+    if (Ear.me == null) return "The microphone is off. Turn Olad off and on again."; if (Ear.talks) return "I hear you…"; if (last.isEmpty()) return "The microphone is on. Say “Hey Olad, open WhatsApp” to test it.";
+    return "Last heard: “" + (last.length() > 120 ? last.substring(0, 120) + "…" : last) + "”" + (Rules.called(last) == null ? "\nThat did not start with “Hey Olad”." : "");
+  }
 
   boolean on() { return h.on() && Code.voice(h) != Code.OFF; }
   int state() { return state; }
@@ -62,7 +72,7 @@ final class Voice {
 
   /** Olad was turned on in its own screen, which is the moment when Android gives the microphone. */
   void start() {
-    if (!on() || !allowed(h)) return; Ear.stop(h); Ear.start(h);
+    wrong = ""; told = false; if (!on() || !allowed(h)) return; Ear.stop(h); Ear.start(h);
     if (tts == null && Code.voice(h) == Code.ALOUD) tts = new TextToSpeech(h, ok -> ui.post(() -> { speaks = ok == TextToSpeech.SUCCESS && tts != null; if (!speaks) return;
       if (tts.setLanguage(Locale.getDefault()) < TextToSpeech.LANG_AVAILABLE) tts.setLanguage(Locale.US); tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
       tts.setOnUtteranceProgressListener(new UtteranceProgressListener() { @Override public void onStart(String u) {} @Override public void onDone(String u) { ui.postDelayed(() -> spoke(u), 350); } @Override public void onError(String u) { onDone(u); } @Override public void onStop(String u, boolean cut) {} }); }));
@@ -83,10 +93,17 @@ final class Voice {
     busy = true; int mine = turn; ui.postDelayed(() -> { if (mine != turn) return; ear = SpeechRecognizer.createSpeechRecognizer(h); ear.setRecognitionListener(new Heard() {
       @Override public void onPartialResults(Bundle b) { String t = best(b); if (mine == turn && !t.isEmpty()) show(t, "", 0); }
       @Override void end(String t, int error) {
-        if (mine != turn) return; if (ear != null) { ear.destroy(); ear = null; } busy = false; if (!t.isEmpty()) { result(t); return; }
-        if (error != 0 && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && !noLive && Code.word(h) && Ear.me != null) { noLive = true; listen(said); return; } drop(); set(IDLE);
-      } }); ear.startListening(ask()); }, Code.word(h) ? 200 : 0); // the sentence catcher lets go of the microphone first
+        if (mine != turn) return; if (ear != null) { ear.destroy(); ear = null; } busy = false; if (!t.isEmpty()) { wrong = ""; note(t); result(t); return; }
+        if (error != 0 && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && !noLive && Code.word(h) && Ear.me != null) { noLive = true; listen(said); return; }
+        if ((error == 12 || error == 13) && !noLang) { noLang = true; listen(said); return; } // the phone's language is not one that its speech service knows
+        drop(); set(IDLE); String why = trouble(error); if (error != 0 && !why.isEmpty()) wrong = why; if (said) show("", why.isEmpty() ? "I did not hear anything. Tap the microphone and speak." : why, 6000);
+      } }); ear.startListening(ask(noLang)); }, Code.word(h) ? 200 : 0); // the sentence catcher lets go of the microphone first
   }
+  private static String trouble(int e) {
+    switch (e) { case 0: case SpeechRecognizer.ERROR_NO_MATCH: case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return ""; case SpeechRecognizer.ERROR_NETWORK: case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: case SpeechRecognizer.ERROR_SERVER: return "The phone’s speech service could not be reached. Check your internet connection.";
+      case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "The phone’s speech service may not use the microphone. Allow it for Google in the phone’s settings, under Apps."; case SpeechRecognizer.ERROR_AUDIO: return "Another app has the microphone now."; case 12: case 13: return "The phone’s speech service does not know this language."; default: return "The phone’s speech service did not work (number " + e + ")."; }
+  }
+  private static Intent ask(boolean plain) { Intent i = ask(); if (plain) i.removeExtra(RecognizerIntent.EXTRA_LANGUAGE); return i; }
   private static Intent ask() { return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag()).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3); }
   private abstract static class Heard implements RecognitionListener {
     private boolean over; abstract void end(String t, int error); static String best(Bundle b) { ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); return l == null || l.isEmpty() ? "" : Hands.str(l.get(0)); }
@@ -95,19 +112,30 @@ final class Voice {
     @Override public void onReadyForSpeech(Bundle b) {} @Override public void onBeginningOfSpeech() {} @Override public void onRmsChanged(float r) {} @Override public void onBufferReceived(byte[] b) {} @Override public void onEndOfSpeech() {} @Override public void onPartialResults(Bundle b) {} @Override public void onEvent(int t, Bundle b) {}
   }
 
-  /** Someone near the phone said something (from Ear, on its own thread). The phone turns it into words by itself where it can. */
-  void clip(short[] pcm) { ui.post(() -> { if (!open()) return; if (Build.VERSION.SDK_INT >= 33 && !noLocal && SpeechRecognizer.isOnDeviceRecognitionAvailable(h)) here(pcm); else there(pcm); }); }
-  private void here(short[] pcm) {
-    if (local != null) return; ParcelFileDescriptor[] p; try { p = ParcelFileDescriptor.createPipe(); } catch (IOException e) { return; } boolean[] over = { false }; Intent i = ask().putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, p[0]).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, Ear.RATE);
+  /* Three ways to turn a sentence into words: on the phone itself, the phone's usual speech service, and Olad's. The first that gives words
+     is kept. Until then an empty answer counts for nothing, because some phones say that they can do it and then never do. */
+  private int way = 0; private boolean sure;
+  private boolean can(int w) { return w == 2 || Build.VERSION.SDK_INT >= 33 && (w == 0 ? SpeechRecognizer.isOnDeviceRecognitionAvailable(h) : SpeechRecognizer.isRecognitionAvailable(h)); }
+  /** Someone near the phone said something (from Ear, on its own thread). */
+  void clip(short[] pcm) { ui.post(() -> { if (open() && local == null) words(pcm, way); }); }
+  private void words(short[] pcm, int w) { while (!can(w)) w++; if (w == 2) there(pcm); else here(pcm, w); }
+  private void got(String t, int w) { way = w; sure = true; wrong = ""; note(t); overheard(t); }
+  private void here(short[] pcm, int w) {
+    if (local != null) return; ParcelFileDescriptor[] p; try { p = ParcelFileDescriptor.createPipe(); } catch (IOException e) { return; } boolean[] over = { false }; Intent i = ask(noLang).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, w == 0).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, p[0]).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, Ear.RATE);
     Heard l = new Heard() { @Override void end(String t, int error) {
-      if (over[0]) return; over[0] = true; if (local != null) { if (error == 13 && Build.VERSION.SDK_INT >= 33) local.triggerModelDownload(ask()); local.destroy(); local = null; } try { p[0].close(); } catch (IOException ignored) {}
-      if (!t.isEmpty()) overheard(t); else if (error != 0 && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { noLocal = true; there(pcm); }
+      if (over[0]) return; over[0] = true; if (local != null) { if (w == 0 && error == 13 && Build.VERSION.SDK_INT >= 33) try { local.triggerModelDownload(ask()); } catch (RuntimeException ignored) {} local.destroy(); local = null; } try { p[0].close(); } catch (IOException ignored) {}
+      if (!on()) return; if (!t.isEmpty()) { got(t, w); return; } boolean broken = error != 0 && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+      if (broken) { way = Math.max(way, w + 1); sure = false; } if (broken || !sure) words(pcm, w + 1);
     } };
-    local = SpeechRecognizer.createOnDeviceSpeechRecognizer(h); local.setRecognitionListener(l); local.startListening(i); ui.postDelayed(() -> l.onError(-1), 9000);
+    try { local = w == 0 ? SpeechRecognizer.createOnDeviceSpeechRecognizer(h) : SpeechRecognizer.createSpeechRecognizer(h); local.setRecognitionListener(l); local.startListening(i); } catch (RuntimeException e) { l.onError(-1); return; } ui.postDelayed(() -> l.onError(-1), 9000);
     out.execute(() -> { try (OutputStream o = new ParcelFileDescriptor.AutoCloseOutputStream(p[1])) { o.write(bytes(pcm, 0)); o.write(new byte[Ear.RATE]); } catch (IOException ignored) {} });
   }
   private void there(short[] pcm) {
-    String code = Code.of(h); out.execute(() -> { try { String t = Hands.str(Help.ask(code, "hear", new JSONObject().put("wav", Base64.encodeToString(bytes(pcm, 44), Base64.NO_WRAP)).put("lang", Locale.getDefault().getLanguage()), 20_000).optString("text")); if (!t.isEmpty()) ui.post(() -> overheard(t)); } catch (IOException | JSONException ignored) {} });
+    String code = Code.of(h); out.execute(() -> { JSONObject a; try { a = Help.ask(code, "hear", new JSONObject().put("wav", Base64.encodeToString(bytes(pcm, 44), Base64.NO_WRAP)).put("lang", Locale.getDefault().getLanguage()), 20_000); } catch (IOException | JSONException e) { a = null; } JSONObject r = a; ui.post(() -> {
+      if (!on()) return; String t = r == null ? "" : Hands.str(r.optString("text")); if (!t.isEmpty()) { got(t, 2); return; }
+      String why = r == null ? "Olad could not be reached. Check your internet connection." : r.optString("error"); if (why.isEmpty()) return; wrong = why;
+      if (!told && r != null && state == IDLE && !dark()) { told = true; show("", why, 9000); } // once, and not for every sound in the room
+    }); });
   }
   // The samples, with room for the head of a WAV file if it needs one.
   private static byte[] bytes(short[] pcm, int head) {
