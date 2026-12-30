@@ -18,3 +18,9 @@
 /olad.apk
   Content-Type: application/vnd.android.package-archive
   Cache-Control: no-cache
+/privacy
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+/terms
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
