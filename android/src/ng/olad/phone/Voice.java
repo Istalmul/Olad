@@ -147,7 +147,8 @@ final class Voice {
   /** Shows it, and says it aloud if the user wants both to talk. "more": then the user can go on without calling Olad again. */
   void say(String heard, String text, boolean more) {
     boolean aloud = Code.voice(h) == Code.ALOUD && speaks; show(heard, text, aloud ? 0 : Math.min(30_000, 5000 + text.length() * 60L)); if (!aloud) { set(id.isEmpty() ? IDLE : THINKING); return; }
-    int max = TextToSpeech.getMaxSpeechInputLength() - 1; set(SPEAKING); tts.speak(text.length() > max ? text.substring(0, max) : text, TextToSpeech.QUEUE_FLUSH, null, (more ? "more " : "one ") + ++turn);
+    int max = TextToSpeech.getMaxSpeechInputLength() - 1; set(SPEAKING); String u = (more ? "more " : "one ") + ++turn;
+    if (tts.speak(text.length() > max ? text.substring(0, max) : text, TextToSpeech.QUEUE_FLUSH, null, u) != TextToSpeech.SUCCESS) spoke(u); else ui.postDelayed(() -> spoke(u), 7000 + text.length() * 120L); // a voice that never ends must not keep the microphone closed
   }
   private void spoke(String u) { if (!on() || state != SPEAKING || !u.endsWith(" " + turn)) return; if (!id.isEmpty()) { drop(); set(THINKING); return; } set(IDLE); ui.postDelayed(away, 6000); if (u.startsWith("more ") && !dark()) listen(false); }
 
