@@ -355,3 +355,8 @@ a.line{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;bor
 #pop.near{width:250px;border:1px solid var(--line);border-radius:28px;padding:8px}#pop.near::backdrop{background:none}#pop.near svg{color:var(--ink)}#pop.near button{min-height:52px}
 #selText{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-size:17px;line-height:1.65}
 @media(pointer:coarse){.me .txt{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}}
+/* Skills in a chat */
+#skBar{display:flex;flex-wrap:wrap;gap:6px;padding:12px 12px 0}.skChip{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;height:40px;padding-left:12px;border-radius:20px;background:var(--fill);font-size:14px}.skChip b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.skChip svg{width:17px;height:17px;flex:none}.skChip .icon{width:40px;height:40px;min-height:0;flex:none}
+#skList svg,[data-use] svg{width:20px;height:20px;flex:none}#skWipe,#sWipe{margin:0 0 16px 4px}
+/* Long descriptions would push the next skill off the screen. */
+#skList small,#p-skill .rows:not(.found) small,#admBody [data-skill] small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}#skList h3{margin-left:18px}#skAll{margin:8px 0 24px}

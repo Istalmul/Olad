@@ -61,7 +61,7 @@ const FREE = { id: 'openrouter/free', name: 'Free models (automatic)' };
 // Settings that follow the account. "key" and "keys" hold the first key of each service, "more" the rest.
 // "pick" is the model that a user chose from the owner's list.
 // "model" answers every message, and the models in "team" answer beside it. "paid" lets the automatic choice cost credit.
-const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], pick: null, persona: { name: '', text: '' }, memory: { on: true, list: [], who: '' }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [], skills: [] };
+const DEFAULTS = { key: '', keys: {}, more: {}, model: AUTO, team: [], pick: null, persona: { name: '', text: '' }, memory: { on: true, list: [], who: '' }, web: 'on', quick: true, paid: false, painter: '', links: [], projects: [], skills: [], skillUse: 'best' };
 let S = structuredClone(DEFAULTS), chats = [], chat = null, tray = [], times = {}, gone = {};
 let deep = false; // deep research is chosen for one message at a time
 let todo = [], trash = []; // files still to upload, and files still to delete from the account
@@ -344,7 +344,7 @@ function draw() {
   log.innerHTML = chat.msgs.length ? chat.msgs.map((m, i) => `<div class="${m.role === 'user' ? 'me' : 'bot'}" data-i="${i}">${msgHTML(m, i)}</div>`).join('') : chat.project && proj.of(chat) ? proj.home(proj.of(chat)) : hello();
   hydrate(log); log.scrollTop = chat.msgs.length ? log.scrollHeight : 0;
   $('send').innerHTML = run ? ICON.stop : ICON.send; $('send').setAttribute('aria-label', run ? 'Stop' : 'Send');
-  drawSide(); drawWeb();
+  drawSide(); drawWeb(); own.chips();
 }
 function drawMsg(m) { const i = chat.msgs.indexOf(m), el = i >= 0 && $('log').querySelector(`[data-i="${i}"]`); if (el) { el.innerHTML = msgHTML(m, i); hydrate(el); } }
 // Long replies take longer to draw, so they are drawn less often. That leaves the phone time to receive them.
@@ -395,7 +395,7 @@ $('web').onclick = () => {
 
 /* ---- Attachments ---- */
 const pick = accept => { $('pick').accept = accept; $('pick').click(); };
-$('plus').onclick = () => menu($('plus'), [['pic', 'Pictures', () => pick('image/*')], ['vid', 'Videos', () => pick('video/*')], ['doc', 'Files', () => pick('')]]);
+$('plus').onclick = () => menu($('plus'), [['pic', 'Pictures', () => pick('image/*')], ['vid', 'Videos', () => pick('video/*')], ['doc', 'Files', () => pick('')], ['book', 'Skills', () => own.pick(), chat.skills?.length ? chat.skills.map(s => s.name).join(', ') : 'Choose one for this chat']]);
 $('pick').onchange = () => { attach([...$('pick').files]); $('pick').value = ''; };
 async function attach(list) {
   for (const file of list) {
@@ -553,7 +553,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: msg.run.fast || false, wait: !!msg.run.wait, look: !!msg.run.look, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), art.codeTool(loose.map(f => f.name)), ...(byHand ? dev.tools() : [])],
-      title: c.title, chat: c.id, skills: msg.n || draws ? [] : await own.forJob([...history.filter(m => m.role === 'user').slice(-3).map(m => m.content), last?.content || ''].join('\n').slice(-6000), !!msg.run.pack), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
+      title: c.title, chat: c.id, skills: msg.n || draws ? [] : await own.forJob([...history.filter(m => m.role === 'user').slice(-3).map(m => m.content), last?.content || ''].join('\n').slice(-6000), !!msg.run.pack), skillUse: S.skillUse, picked: (c.skills || []).map(s => s.id), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, ask: !msg.run.pack && !!last?.content, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       used: before?.used, answers: !!before?.choice,
       drive: !msg.n && !fmt && !draws, folders: [...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
@@ -876,6 +876,7 @@ async function submit() {
   if (!local && !app) { submit.busy = true; try { if (!await check()) return; } finally { submit.busy = false; } }
   const list = tray; tray = [];
   if (!chat.title) chat.title = (t || list[0].name).replace(/\s+/g, ' ').slice(0, 60);
+  if (!local && !app) await own.hear(chat, t);
   chat.msgs.push({ role: 'user', content: t, time: Date.now(), ...(list.length ? { files: list } : {}), ...(deep && !local ? { deep } : {}), ...(app ? app.mark : {}) });
   deep = false;
   todo.push(...list.map(f => f.id).filter(id => !todo.includes(id)));
@@ -1360,7 +1361,7 @@ const stuck = new Set(); let syncing = null, again = false, timer = 0;
 function mine(id) {
   if (id in DEFAULTS) return times[id] && { t: times[id], v: S[id] };
   const c = chats.find(c => c.id === id);
-  return c ? { t: c.t, v: { title: c.title, msgs: c.msgs, read: c.read, lab: c.lab, project: c.project, helper: c.helper, task: c.task, unread: c.unread } } : gone[id] && { t: gone[id], v: null };
+  return c ? { t: c.t, v: { title: c.title, msgs: c.msgs, read: c.read, lab: c.lab, project: c.project, helper: c.helper, task: c.task, unread: c.unread, skills: c.skills } } : gone[id] && { t: gone[id], v: null };
 }
 const running = id => runs.get(chats.find(c => c.id === id));
 function take({ id, t, v }) {
@@ -1368,7 +1369,7 @@ function take({ id, t, v }) {
   if (id in DEFAULTS) { S[id] = v ?? structuredClone(DEFAULTS[id]); times[id] = t; if (id === 'key' || id === 'keys' || id === 'more') for (const p in lists) delete lists[p]; }
   else {
     if (v && !Array.isArray(v.msgs)) return false;
-    const i = chats.findIndex(c => c.id === id), old = chats[i], c = v && { id, t, title: v.title || '', msgs: v.msgs, read: v.read, ...(v.lab ? { lab: true } : {}), ...(v.project ? { project: v.project } : {}), ...(v.helper ? { helper: true } : {}), ...(v.task ? { task: v.task, unread: !!v.unread } : {}) };
+    const i = chats.findIndex(c => c.id === id), old = chats[i], c = v && { id, t, title: v.title || '', msgs: v.msgs, read: v.read, ...(v.lab ? { lab: true } : {}), ...(v.project ? { project: v.project } : {}), ...(v.helper ? { helper: true } : {}), ...(v.skills?.length ? { skills: v.skills } : {}), ...(v.task ? { task: v.task, unread: !!v.unread } : {}) };
     if (i >= 0) chats.splice(i, 1);
     if (c) { chats.push(c); chats.sort((a, b) => a.id < b.id ? 1 : -1); delete gone[id]; } else gone[id] = t;
     if (old && old === chat) chat = c || blank(old.project);

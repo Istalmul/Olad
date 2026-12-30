@@ -31,6 +31,10 @@ export function named(skills, text) {
     return new RegExp(` (${x} skill|skill (called |named )?${x}${n.includes(' ') ? `|(use|using|with|open|try) (the |my |your )?${x}` : ''}) `, 'u').test(t);
   }).sort((a, b) => b.name.length - a.name.length)[0] || null;
 }
+// Which skills a reply may use. "off": only those that the user picked in the chat or names in the message.
+export const allowed = (skills, { skillUse, picked, words }) => { if (skillUse !== 'off') return skills; const p = skills.filter(s => (picked || []).includes(s.id)), n = named(skills, words || ''); return n && !p.includes(n) ? [...p, n] : p; };
+// "use the invoice skill for this chat": the skill then stays with the chat.
+export const forChat = t => /\bskill\b/i.test(t) && /\b((on|for|in|through|throughout) (this|my|the|our)( whole| entire)? (chat|conversation)|from now on)\b/i.test(t);
 // The skills that clearly fit a message, the best first. "sure" is true when one stands out.
 export function fitting(skills, text) {
   const l = rank(skills, text).filter(x => x.p >= 4 && (x.own && x.p >= 4.5 || x.n > 1)).slice(0, 3);
