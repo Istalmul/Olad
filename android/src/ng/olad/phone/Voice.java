@@ -4,7 +4,9 @@ import android.app.KeyguardManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -45,7 +47,7 @@ final class Voice {
   static final int IDLE = 0, LISTENING = 1, THINKING = 2, SPEAKING = 3; private static final long LONG = 4 * 60_000L;
   private final Hands h; private final Handler ui = new Handler(Looper.getMainLooper()); private final ExecutorService out = Executors.newCachedThreadPool();
   private volatile int state = IDLE; private volatile boolean busy, next; private boolean noLocal, noLive; // busy: the microphone belongs to the phone's speech service. next: the next sentence is meant for Olad
-  private TextToSpeech tts; private boolean speaks; private SpeechRecognizer ear, local; private LinearLayout card; private String id = "", asked = "", waiting = null; private int turn; private final List<JSONObject> past = new ArrayList<>(); private long lastSaid;
+  private AudioFocusRequest focus; private TextToSpeech tts; private boolean speaks; private SpeechRecognizer ear, local; private LinearLayout card; private String id = "", asked = "", waiting = null; private int turn; private final List<JSONObject> past = new ArrayList<>(); private long lastSaid;
   private final Runnable late = () -> { if (state == THINKING) { id = ""; show("", "No answer came. Try again.", 6000); set(IDLE); } }, away = this::drop, deaf = () -> { next = false; if (state == LISTENING) set(IDLE); };
   Voice(Hands h) { this.h = h; }
 
@@ -54,7 +56,12 @@ final class Voice {
   boolean busyWith(String run) { return !run.isEmpty() && run.equals(id); }
   /** May the sentence catcher use the microphone now? */
   boolean open() { return on() && !busy && state != SPEAKING; }
-  private void set(int s) { state = s; h.redraw(); }
+  private void set(int s) { state = s; h.redraw(); hold(s != IDLE); }
+  // A video or music stops while the user and Olad talk, if its app follows Android's rules, and goes on after that.
+  private void hold(boolean yes) {
+    AudioManager m = h.getSystemService(AudioManager.class); if (yes && focus == null) { focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).setOnAudioFocusChangeListener(c -> {}).build(); m.requestAudioFocus(focus); }
+    else if (!yes && focus != null) { m.abandonAudioFocusRequest(focus); focus = null; }
+  }
 
   /** Olad was turned on in its own screen, which is the moment when Android gives the microphone. */
   void start() {
@@ -64,7 +71,7 @@ final class Voice {
       tts.setOnUtteranceProgressListener(new UtteranceProgressListener() { @Override public void onStart(String u) {} @Override public void onDone(String u) { ui.postDelayed(() -> spoke(u), 350); } @Override public void onError(String u) { onDone(u); } @Override public void onStop(String u, boolean cut) {} }); }));
   }
   static boolean allowed(android.content.Context c) { return c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED; }
-  void stop() { quiet(); if (!id.isEmpty()) hush(id); id = ""; waiting = null; past.clear(); drop(); state = IDLE; Ear.stop(h); if (tts != null) { tts.shutdown(); tts = null; speaks = false; } if (local != null) { local.destroy(); local = null; } }
+  void stop() { quiet(); if (!id.isEmpty()) hush(id); id = ""; waiting = null; past.clear(); drop(); state = IDLE; hold(false); Ear.stop(h); if (tts != null) { tts.shutdown(); tts = null; speaks = false; } if (local != null) { local.destroy(); local = null; } }
   /** The screen went dark. What was going on ends, and Olad waits for its name again. */
   void rest() { quiet(); if (!id.isEmpty()) hush(id); id = ""; drop(); set(IDLE); }
   private void quiet() { turn++; ui.removeCallbacks(late); ui.removeCallbacks(deaf); next = false; busy = false; if (ear != null) { ear.destroy(); ear = null; } if (tts != null) tts.stop(); }
@@ -127,9 +134,10 @@ final class Voice {
     h.stay(); if (Rules.halt(words)) { end(); return; } if (Rules.sleep(words)) { h.off("You turned it off by voice"); return; }
     if (dark()) { wake(Rules.wake(words) ? "" : words); return; } if (Rules.wake(words)) { say("", "Your phone is open.", true); return; }
     quiet(); if (!id.isEmpty()) hush(id); StringBuilder b = new StringBuilder(); java.security.SecureRandom r = new java.security.SecureRandom(); for (int i = 0; i < 24; i++) b.append("abcdefghijkmnpqrstuvwxyz23456789".charAt(r.nextInt(32)));
-    String run = id = b.toString(), code = Code.of(h); asked = words; show(words, "", 2500); set(THINKING); ui.postDelayed(late, LONG); if (SystemClock.elapsedRealtime() - lastSaid > 10 * 60_000L) past.clear();
+    String run = id = b.toString(), code = Code.of(h); asked = words; boolean here = Rules.here(words); if (here) drop(); else show(words, "", 2500); set(THINKING); ui.postDelayed(late, LONG); if (SystemClock.elapsedRealtime() - lastSaid > 10 * 60_000L) past.clear();
     JSONObject q = new JSONObject(); try { q.put("id", run).put("words", words).put("past", new JSONArray(past)).put("zone", TimeZone.getDefault().getID()).put("aloud", Code.voice(h) == Code.ALOUD); } catch (JSONException ignored) {}
-    out.execute(() -> { JSONObject a; try { a = Help.ask(code, "say", q, 30_000); } catch (IOException | JSONException e) { a = null; } JSONObject got = a; ui.post(() -> {
+    out.execute(() -> { if (here) { JSONObject x = h.glance(); if (x != null) try { q.put("screen", x); } catch (JSONException ignored) {} ui.post(() -> { if (run.equals(id) && state == THINKING) show(words, "", 2500); }); } // the card would hide a part of the screen
+      JSONObject a; try { a = Help.ask(code, "say", q, 30_000); } catch (IOException | JSONException e) { a = null; } JSONObject got = a; ui.post(() -> {
       if (!run.equals(id)) return; if (got == null) answer(run, "Olad could not be reached. Check your internet connection."); else if (got.has("error")) answer(run, got.optString("error")); else if (got.has("page")) {
         id = ""; ui.removeCallbacks(late); drop(); set(IDLE); try { h.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Site.URL + "/#say=" + run)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (android.content.ActivityNotFoundException e) { show("", "This phone has no browser to open Olad in.", 6000); } }
     }); });

@@ -33,6 +33,10 @@ export const onPhone = text => !BUILDS.test(text) && (PHONE.test(text) && DO.tes
 // Work where the words on the screen are not enough: photos, designs, charts. Then only models that see pictures can help.
 export const byEye = text => /\b(photos?|pictures?|images?|videos?|selfie|edit|crop|design|flyer|poster|draw|charts?|graphs?|candles?|trading|trades?|forex|canva|capcut|picsart|lightroom|snapseed|photoroom|remini|inshot|tradingview|trading view|metatrader|mt[45]|exness|deriv|looks? like|colou?rs?)\b/i.test(text);
 
+// Words that point at something on the screen, so what to search for has to be read there first.
+const POINTS = /\b(this|that|these|those) (word|phrase|sentence|name|song|thing|person|man|woman|place|product|text)s?$|\bthe (word|phrase|sentence|text)$|(^|\b(of|is|are|about|does|do|for) )(it|this|that|these|those)( means?)?$/i;
+export const points = text => POINTS.test(String(text || '').replace(/[\s.!?]+$/, ''));
+
 const PLAIN = /^(Phone|X|Photos|Files|Messages|Camera|Settings|Calendar|Clock|Google|Threads|Contacts|Gallery|Maps|Claude|Chrome)$/; // words that also mean something else
 
 /* What the phone can start with before any model has answered. Gives { steps, goal, behind } for phone_do, and "say" when
@@ -45,7 +49,7 @@ export function instant(text) {
   const app = s => KNOWN.get(s.toLowerCase().replace(/^(the|my) /, '').replace(/ app$/, '').trim()), behind = /\b(tell me|let me know|come back|whether|has .{1,40} replied|summar\w+|what (it|they|he|she) (says?|said))\b/i.test(t);
   const A = `(?:the |my )?(?:${NAMED})(?: app)?`, more = /,? (?:and then|and|then) (?=(?:open|click|tap|press|play|tell|send|let|show|give|pick|choose|select|subscribe|like|share|save|download|read|come|reply|write|copy|scroll|watch|buy|add|summari[sz]e|compare|find out)\b)/i;
   const look = (name, q) => {
-    let [query, ...rest] = q.split(more); query = query.replace(/^(for|up)\s+/i, '').replace(/^["“'‘](.*)["”'’]$/, '$1').trim(); const to = APPS[name]; if (!query) return null;
+    let [query, ...rest] = q.split(more); query = query.replace(/^(for|up)\s+/i, '').replace(/^["“'‘](.*)["”'’]$/, '$1').trim(); const to = APPS[name]; if (!query || points(query)) return null;
     if (!to) return { steps: [{ action: 'open_app', app: name }], goal: `Open ${name}`, behind };
     return { steps: [{ action: 'open_link', url: to + encodeURIComponent(query) }], goal: `Search ${name} for ${query}`.slice(0, 150), behind, ...(rest.length || behind ? {} : { say: `${name} is open with the results for “${query}”.` }) };
   };

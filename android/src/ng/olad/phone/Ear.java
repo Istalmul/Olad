@@ -58,7 +58,7 @@ public class Ear extends Service {
           System.arraycopy(f, 0, said, n, got); n += got; loud = is ? loud + 1 : Math.max(0, loud - 1); if (loud >= 4) { talking = true; still = 0; } continue;
         }
         int fit = Math.min(got, MOST - n); System.arraycopy(f, 0, said, n, fit); n += fit; still = is ? 0 : still + 1;
-        if (still * 30 >= 800 || n >= MOST) { if (n > RATE * 3 / 4) h.voice.clip(java.util.Arrays.copyOf(said, n)); n = loud = still = 0; talking = false; }
+        if (still * 30 >= 600 || n >= MOST) { if (n > RATE * 3 / 4) h.voice.clip(java.util.Arrays.copyOf(said, n)); n = loud = still = 0; talking = false; }
       }
     } finally { if (rec != null) rec.release(); }
   }

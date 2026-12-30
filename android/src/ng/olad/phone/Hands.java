@@ -143,6 +143,8 @@ public class Hands extends AccessibilityService {
   }
   // How long a screen has to stay the same before it counts as finished. After these, new pages load.
   private static int rest(String action) { switch (action) { case "open_app": case "open_link": case "enter": return 900; case "tap": case "hold": case "back": return 450; case "wait": return 2500; default: return 250; } }
+  /** What the phone shows at the moment when the user asks about it, or null. The limits of every other look count here too. Not on the main thread. */
+  JSONObject glance() { try { if (!on || working || Rules.never(str(root() == null ? "" : root().getPackageName()), getPackageName())) return null; JSONObject x = screen("", true, 0, 0, turn); return x.optString("text").startsWith("App: ") ? x : null; } catch (JSONException | RuntimeException e) { return null; } }
   private AccessibilityNodeInfo root() { for (int i = 0; i < 12; i++) { AccessibilityNodeInfo r = getRootInActiveWindow(); if (r != null) return r; SystemClock.sleep(150); } return null; }
   static String str(CharSequence s) { return s == null ? "" : s.toString().replaceAll("\\s+", " ").trim(); }
   private static String cut(String s, int n) { return s.length() > n ? s.substring(0, n) + "…" : s; }
