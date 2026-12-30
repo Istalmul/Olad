@@ -90,14 +90,16 @@ final class Voice {
   /* ---- Listening ---- */
   private void listen(boolean said) { // said: the card says so. After an answer, that stays on the card instead
     quiet(); set(LISTENING); if (said) show("", "I’m listening", 0); if (noLive || !SpeechRecognizer.isRecognitionAvailable(h)) { if (!Code.word(h) || Ear.me == null) { show("", "This phone has no speech service. Turn on “Hey Olad” in the Olad Phone app.", 7000); set(IDLE); return; } next = true; ui.postDelayed(deaf, 9000); return; }
-    busy = true; int mine = turn; ui.postDelayed(() -> { if (mine != turn) return; ear = SpeechRecognizer.createSpeechRecognizer(h); ear.setRecognitionListener(new Heard() {
-      @Override public void onPartialResults(Bundle b) { String t = best(b); if (mine == turn && !t.isEmpty()) show(t, "", 0); }
+    busy = true; int mine = turn; ui.postDelayed(() -> { if (mine != turn) return; ear = SpeechRecognizer.createSpeechRecognizer(h); Heard l = new Heard() {
+      // Some speech services never say that they are finished. The microphone would stay taken, and Olad deaf.
+      private final Runnable stuck = () -> onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); void still() { ui.removeCallbacks(stuck); ui.postDelayed(stuck, 12_000); } { still(); }
+      @Override public void onPartialResults(Bundle b) { still(); String t = best(b); if (mine == turn && !t.isEmpty()) show(t, "", 0); }
       @Override void end(String t, int error) {
-        if (mine != turn) return; if (ear != null) { ear.destroy(); ear = null; } busy = false; if (!t.isEmpty()) { wrong = ""; note(t); result(t); return; }
+        ui.removeCallbacks(stuck); if (mine != turn) return; if (ear != null) { ear.destroy(); ear = null; } busy = false; if (!t.isEmpty()) { wrong = ""; note(t); result(t); return; }
         if (error != 0 && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && !noLive && Code.word(h) && Ear.me != null) { noLive = true; listen(said); return; }
         if ((error == 12 || error == 13) && !noLang) { noLang = true; listen(said); return; } // the phone's language is not one that its speech service knows
         drop(); set(IDLE); String why = trouble(error); if (error != 0 && !why.isEmpty()) wrong = why; if (said) show("", why.isEmpty() ? "I did not hear anything. Tap the microphone and speak." : why, 6000);
-      } }); ear.startListening(ask(noLang)); }, Code.word(h) ? 200 : 0); // the sentence catcher lets go of the microphone first
+      } }; ear.setRecognitionListener(l); ear.startListening(ask(noLang)); }, Code.word(h) ? 200 : 0); // the sentence catcher lets go of the microphone first
   }
   private static String trouble(int e) {
     switch (e) { case 0: case SpeechRecognizer.ERROR_NO_MATCH: case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return ""; case SpeechRecognizer.ERROR_NETWORK: case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: case SpeechRecognizer.ERROR_SERVER: return "The phone’s speech service could not be reached. Check your internet connection.";
