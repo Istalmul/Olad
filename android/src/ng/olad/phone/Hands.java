@@ -87,7 +87,7 @@ public class Hands extends AccessibilityService {
   /* ---- On and off. Both run on the main thread. ---- */
   synchronized boolean turnOn() {
     if (on) return true; if (!Code.kept(this)) return false;
-    on = true; code = Code.of(this); task = ""; tasked = 0; note = "Connecting"; last = SystemClock.elapsedRealtime(); int mine = ++turn; helpChanged(); android.widget.Toast.makeText(this, "Olad is on. Tap the eye to ask about your screen.", android.widget.Toast.LENGTH_LONG).show(); new Thread(() -> listen(mine), "olad").start(); voice.start(); return true;
+    on = true; code = Code.of(this); task = ""; tasked = 0; note = "Connecting"; last = SystemClock.elapsedRealtime(); int mine = ++turn; helpChanged(); redraw(); android.widget.Toast.makeText(this, "Olad is on. Tap the eye to ask about your screen.", android.widget.Toast.LENGTH_LONG).show(); new Thread(() -> listen(mine), "olad").start(); voice.start(); return true;
   }
   synchronized void off(String why) {
     if (!on) return; on = false; turn++; note = why; task = ""; CountDownLatch a = asking; if (a != null) a.countDown(); HttpURLConnection c = line;
