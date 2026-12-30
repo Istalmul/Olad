@@ -1230,7 +1230,7 @@ function getApp() {
 $('getLink').onclick = () => copy(location.origin, $('getLink'));
 
 /* ---- Accounts: ask for the email first, then sign up or log in ---- */
-let step = 'email';
+let step = 'email', withG = false, joining = ''; // withG: this Olad has a Google login. joining: what Google said, until the password is typed
 async function api(path, body) {
   let r, j;
   try { r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) } : { cache: 'no-store', signal: AbortSignal.timeout(30000) }); j = await r.json(); }
@@ -1241,17 +1241,20 @@ async function api(path, body) {
 const STEPS = {
   email: ['Log in or sign up', 'Enter your email. If you are new, you get an account.', 'Continue', 'Checking…'],
   login: ['Log in to your email', 'Welcome back. Enter your password.', 'Log in', 'Logging in…'],
+  google: ['Log in to your email', 'This account uses Google, so there is no password.', '', ''],
+  join: ['You already have an account', 'Enter its password once. After that, Google logs you in too.', 'Log in', 'Logging in…'],
   signup: ['Create your account', 'Choose a password for this email.', 'Create account', 'Creating your account…'],
   offline: ['Olad is not loading', '', 'Try again', 'Trying again…']
 };
 function showAuth(to, err = '') {
-  step = to; const [t, p, b] = STEPS[to], pw = to === 'login' || to === 'signup';
-  $('authTitle').textContent = t; $('authText').textContent = p; $('authText').hidden = !p; $('authOk').textContent = b;
-  $('email').readOnly = pw; $('email').hidden = document.querySelector('label[for=email]').hidden = to === 'offline';
-  $('passRow').hidden = $('authBack').hidden = !pw; $('pass').value = ''; $('passHint').hidden = to !== 'signup'; showPass(false); passLeft();
+  step = to; const [t, p, b] = STEPS[to], pw = to === 'login' || to === 'signup' || to === 'join', fixed = pw || to === 'google'; if (to !== 'join') joining = '';
+  $('authTitle').textContent = t; $('authText').textContent = to === 'email' && withG ? 'Use Google or your email. If you are new, you get an account.' : p; $('authText').hidden = !p; $('authOk').textContent = b;
+  $('gRow').hidden = !(withG && to === 'email') && to !== 'google'; $('gOr').hidden = to === 'google'; $('authOk').hidden = to === 'google'; $('gSkip').hidden = to !== 'join'; googleBusy(false);
+  $('email').readOnly = fixed; $('email').hidden = document.querySelector('label[for=email]').hidden = to === 'offline';
+  $('passRow').hidden = !pw; $('authBack').hidden = !fixed || to === 'join'; $('pass').value = ''; $('passHint').hidden = to !== 'signup'; showPass(false); passLeft();
   $('pass').autocomplete = to === 'signup' ? 'new-password' : 'current-password';
   authErr(err); $('authForm').hidden = false;
-  if (to !== 'offline') $(pw ? 'pass' : 'email').focus();
+  if (to === 'google') $('gBtn').focus(); else if (to !== 'offline') $(pw ? 'pass' : 'email').focus();
   look(); barColor(true);
 }
 // The phone's status bar takes the colour of the top of these pages, and the usual one after login.
@@ -1270,20 +1273,41 @@ function look() {
 for (const t of ['focusin', 'focusout', 'input']) $('authForm').addEventListener(t, () => requestAnimationFrame(look));
 $('authForm').addEventListener('input', () => { passLeft(); authErr(''); });
 $('passShow').onclick = () => { showPass($('pass').type === 'password'); $('pass').focus(); };
-$('authBack').onclick = () => showAuth('email');
+$('authBack').onclick = $('gSkip').onclick = () => showAuth('email');
+const googleBusy = on => { $('gBtn').disabled = on; $('gText').textContent = on ? 'Opening Google…' : 'Continue with Google'; };
+addEventListener('pageshow', e => { if (e.persisted) googleBusy(false); }); // back from Google with the Back button
+$('gBtn').onclick = async () => {
+  if ($('authOk').disabled) return; googleBusy(true); authErr('');
+  try { const { go } = await api('google/start', { email: step === 'google' ? $('email').value : '' }); try { sessionStorage.setItem('olad.back', location.pathname + location.search + location.hash); } catch {} location.href = go; }
+  catch (x) { googleBusy(false); authErr(x.error || 'Something went wrong. Try again.'); }
+};
+// Google sent the visitor back to this page. Returns whether that was so and they are logged in now.
+let cameBack = '';
+async function fromGoogle() {
+  const p = new URLSearchParams(location.search), state = p.get('state') || ''; if (!state.startsWith('in-')) return false;
+  let to = '/'; try { to = sessionStorage.getItem('olad.back') || '/'; sessionStorage.removeItem('olad.back'); } catch {}
+  cameBack = to; history.replaceState(null, '', to[0] === '/' && to[1] !== '/' ? to : '/');
+  if (!p.get('code')) throw { error: p.get('error') === 'access_denied' ? 'You stopped the login with Google.' : 'Google did not log you in. Try again.' };
+  const r = await api('google/finish', { state, code: p.get('code') }); if (!r.join) return true;
+  $('email').value = r.join.email; showAuth('join'); joining = r.join.ticket; return null;
+}
+// Goes into Olad after a login. Where the visitor first wanted to go can need the page to load again.
+async function enter() { signal(); if (cameBack && cameBack !== '/') return location.reload(); await start(await api('me')); }
 $('authForm').onsubmit = async e => {
   e.preventDefault(); if ($('authOk').disabled) return;
-  if (step === 'offline') return boot();
+  if (step === 'offline') return boot(); if (step === 'google') return $('gBtn').click();
   const email = $('email').value.trim(), password = $('pass').value; authErr('');
   if (step !== 'email' && !password) return authErr('Enter your password.');
   if (step === 'signup' && password.length < 8) return authErr('Use at least 8 characters.');
   authBusy(true);
   try {
-    if (step === 'email') showAuth((await api('check', { email })).exists ? 'login' : 'signup');
-    else { await api(step, { email, password }); signal(); await start(await api('me')); }
+    if (step === 'email') { const r = await api('check', { email }); showAuth(r.google ? 'google' : r.exists ? 'login' : 'signup'); }
+    else { await api(step === 'signup' ? step : 'login', { email, password, ...(joining ? { ticket: joining } : {}) }); joining = ''; await enter(); }
   } catch (x) {
     if (x.code === 'exists') showAuth('login', x.error);
     else if (x.code === 'unknown') showAuth('signup', x.error);
+    else if (x.code === 'nopass') showAuth('google', x.error);
+    else if (x.code === 'google') showAuth('email', 'This took too long. Continue with Google again.');
     else { authErr(x.error || 'Something went wrong. Try again.'); if (x.code === 'wrong') $('pass').select(); }
   } finally { authBusy(false); }
 };
@@ -1389,7 +1413,11 @@ async function fromBell(id) {
 navigator.serviceWorker?.addEventListener('message', e => { if (user && e.data?.chat) fromBell(e.data.chat); });
 async function boot() {
   authBusy(true);
-  try { const me = await api('me'); if (me.user) await start(me); else showAuth('email'); }
+  try {
+    let bad = '', inside = false; try { inside = await fromGoogle(); if (inside) return await enter(); } catch (x) { bad = x.error || 'Something went wrong. Try again.'; }
+    const me = await api('me'); withG = !!me.google; if (inside === null) return; // the password is asked for
+    if (me.user) await start(me); else showAuth('email', bad);
+  }
   catch (x) { showAuth('offline', x.error || 'Something went wrong. Try again.'); }
   finally { authBusy(false); }
 }
