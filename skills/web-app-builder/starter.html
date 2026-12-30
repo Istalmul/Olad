@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop book</title>
+<style>
+:root { --bg: #f6f4ee; --card: #fff; --ink: #1c2a24; --soft: #5d6b64; --line: #dfe3da; --main: #11694c; --bad: #a8321f; }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+#app { max-width: 760px; margin: auto; padding: 24px 16px 96px; }
+h1 { font-size: 30px; line-height: 1.15; margin-bottom: 20px; } h2 { font-size: 20px; }
+button, input, select { font: inherit; min-height: 44px; border-radius: 10px; }
+button { border: 0; padding: 0 18px; background: var(--main); color: #fff; font-weight: 600; cursor: pointer; } button.quiet { background: none; color: var(--main); padding: 0 10px; }
+input { width: 100%; border: 1px solid var(--line); background: var(--card); padding: 0 12px; } input[aria-invalid=true] { border-color: var(--bad); }
+label { display: block; font-weight: 600; margin-bottom: 14px; } .wrong { color: var(--bad); font-weight: 400; font-size: 14px; }
+ul { list-style: none; padding: 0; } li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); } li > div { flex: 1; min-width: 0; } small { color: var(--soft); display: block; }
+.total { font-size: 46px; font-weight: 700; line-height: 1.1; } .empty { color: var(--soft); padding: 28px 0; }
+nav { position: fixed; inset: auto 0 0; display: flex; background: var(--card); border-top: 1px solid var(--line); } nav a { flex: 1; text-align: center; padding: 16px; color: var(--soft); text-decoration: none; font-weight: 600; } nav a[aria-current] { color: var(--main); box-shadow: inset 0 3px var(--main); }
+dialog { margin: auto; border: 0; border-radius: 16px; padding: 24px; width: min(420px, 92vw); } dialog::backdrop { background: #1c2a2480; } .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+:focus-visible { outline: 3px solid #e0a526; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { html, render, useState, useEffect, useRef } from 'https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js';
+
+// store.js: the data and every change to it
+const KEY = 'shop-book', read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+let state = read() || { items: [] }; const heard = new Set();
+const set = next => { state = { ...state, ...next }; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} heard.forEach(f => f(state)); };
+const useStore = () => { const [s, on] = useState(state); useEffect(() => { heard.add(on); return () => heard.delete(on); }, []); return s; };
+const addItem = (name, price) => set({ items: [...state.items, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, price, sold: 0 }] });
+const sell = (id, by) => set({ items: state.items.map(i => i.id === id ? { ...i, sold: Math.max(0, i.sold + by) } : i) });
+const money = kobo => new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(kobo / 100);
+
+// parts.js
+function Dialog({ title, onClose, children }) {
+  const ref = useRef(); useEffect(() => ref.current.showModal(), []);
+  return html`<dialog ref=${ref} onClose=${onClose}><h2>${title}</h2>${children}</dialog>`;
+}
+
+// screens
+function NewItem({ onClose }) {
+  const [name, setName] = useState(''), [price, setPrice] = useState(''), [tried, setTried] = useState(false);
+  const cost = Math.round(parseFloat(price.replace(/[, ]/g, '')) * 100), noName = !name.trim(), noPrice = !(cost > 0);
+  const save = e => { e.preventDefault(); setTried(true); if (noName || noPrice) return; addItem(name.trim(), cost); onClose(); };
+  return html`<${Dialog} title="New item" onClose=${onClose}><form onSubmit=${save} novalidate style="margin-top:16px">
+    <label>Name<input value=${name} onInput=${e => setName(e.target.value)} aria-invalid=${tried && noName} />${tried && noName && html`<span class="wrong">Give the item a name.</span>`}</label>
+    <label>Price in naira<input inputmode="decimal" value=${price} onInput=${e => setPrice(e.target.value)} aria-invalid=${tried && noPrice} />${tried && noPrice && html`<span class="wrong">Write a price above 0, such as 1500.</span>`}</label>
+    <div class="row"><button type="button" class="quiet" onClick=${onClose}>Cancel</button><button>Save item</button></div></form><//>`;
+}
+function Items() {
+  const { items } = useStore(), [adding, setAdding] = useState(false);
+  return html`<h1>Items</h1><button id="add" onClick=${() => setAdding(true)}>New item</button>
+    ${items.length ? html`<ul>${items.map(i => html`<li class="item" key=${i.id}><div>${i.name}<small>${money(i.price)}, ${i.sold} sold</small></div>
+      <button class="quiet" disabled=${!i.sold} onClick=${() => sell(i.id, -1)}>Undo</button><button onClick=${() => sell(i.id, 1)}>Sold</button></li>`)}</ul>`
+      : html`<p class="empty">Nothing here yet. Add the first thing that you sell.</p>`}
+    ${adding && html`<${NewItem} onClose=${() => setAdding(false)} />`}`;
+}
+function Today() {
+  const { items } = useStore(), best = [...items].sort((a, b) => b.sold * b.price - a.sold * a.price).filter(i => i.sold);
+  return html`<h1>Money in</h1><p class="total">${money(items.reduce((n, i) => n + i.sold * i.price, 0))}</p>
+    ${best.length ? html`<ul>${best.map(i => html`<li key=${i.id}><div>${i.name}</div><b>${money(i.sold * i.price)}</b></li>`)}</ul>` : html`<p class="empty">Tap "Sold" on an item, and the money shows here.</p>`}`;
+}
+
+// app.js: which screen, from the address
+const SCREENS = { items: ['Items', Items], money: ['Money', Today] }, at = () => location.hash.slice(2) in SCREENS ? location.hash.slice(2) : 'items';
+function App() {
+  const [now, go] = useState(at()); useEffect(() => { const f = () => go(at()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  return html`<main><${SCREENS[now][1]} key=${now} /></main><nav>${Object.entries(SCREENS).map(([k, [name]]) => html`<a href=${'#/' + k} aria-current=${k === now ? 'page' : null}>${name}</a>`)}</nav>`;
+}
+render(html`<${App} />`, document.getElementById('app'));
+</script>
+</body>
+</html>
