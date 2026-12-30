@@ -196,11 +196,13 @@ async function paint(p, { model, prompt, refs = [], shape, quiet }, io) {
 
 // A coding session can write and read hundreds of thousands of letters. What lies far back is shortened, so that it still
 // fits into the model: files can be read again, and old output is no longer needed.
-const FULL = 24e4;
-function shorten(l, from) {
+// Cloudflare's free amount is counted by what is read, again in every round, so there it happens much sooner. Skills stay whole.
+const FULL = 24e4, LEAN = 6e4;
+function shorten(l, from, FULL) {
+  const know = new Set(l.flatMap(m => m.tool_calls || []).filter(c => c.function.name === 'use_skill').map(c => c.id));
   const long = () => l.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : 0) + (m.tool_calls || []).reduce((n, c) => n + c.function.arguments.length, 0), 0); if (long() < FULL) return;
   for (let i = from; i < l.length - 8 && long() > FULL * 0.6; i++) {
-    const m = l[i]; if (m.role === 'tool' && m.content.length > 700) m.content = m.content.slice(0, 500) + '\n… (shortened. Do it again if you need the rest.)';
+    const m = l[i]; if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 700 && !know.has(m.tool_call_id)) m.content = m.content.slice(0, 500) + '\n… (shortened. Do it again if you need the rest.)';
     if (m.tool_calls) m.tool_calls = m.tool_calls.map(c => { if (c.function.arguments.length < 900) return c; let x; try { x = JSON.parse(c.function.arguments); } catch { return c; } for (const k of ['content', 'command']) if (typeof x[k] === 'string' && x[k].length > 400) x[k] = '(shortened: read the file to see it)'; if (Array.isArray(x.edits)) x.edits = [{ find: '(shortened)', replace: '(shortened)' }]; return { ...c, function: { ...c.function, arguments: JSON.stringify(x) } }; });
   }
 }
@@ -381,7 +383,7 @@ export async function talk(job, msg, io) {
   for (; ; state.round++) {
     // One run on the server may only make so many requests, so a long job goes on in a new one. The page starts it.
     if (job.code && sent > 28 && !over()) return { calls: [], messages: messages.slice(job.base), after: [], state };
-    if (job.code) shorten(messages, job.base);
+    if (job.code) shorten(messages, job.base, p === 'cloudflare' ? LEAN : FULL);
     if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
     const system = [sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0], there].filter(Boolean).join('\n\n');
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;

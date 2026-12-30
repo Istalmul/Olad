@@ -50,11 +50,13 @@ export function coding(x) {
     await send(gone); if (out.made.length || out.gone.length) changed(c, out.made.map(f => f.name)); out.by = by; return out;
   }
   const log = c => { if (!logs.has(c.id)) logs.set(c.id, c.msgs.flatMap(m => (m.web?.steps || []).filter(s => s.k === 'cmd').map(s => ({ line: s.q, out: s.out || '', code: s.code, by: 'olad' })))); return logs.get(c.id); };
+  // Models often write the workspace's own name in a path, though commands already start inside it.
+  const here = (line, dir) => line.replace(new RegExp(`(^|[\\s"'=:(/])${dir.replace(/[^\w-]/g, '\\$&')}(?=/|[\\s"';&|)]|$)`, 'g'), '$1.');
   // The run_command tool. Gives the text that the model gets back.
   async function command({ command: line } = {}, msg, c, r) {
     if (typeof line !== 'string' || !line.trim()) return 'Give the command line in "command".';
     const w = msg.web ||= { steps: [], found: [] }, l = log(c), step = { k: 'cmd', q: line.trim().slice(0, 400), out: '' }, row = { line: step.q, out: '', by: 'olad', busy: true }; w.steps.push(step); l.push(row); terminal(); const note = t => { r.note = t; x.live(); }; note('Running ' + step.q.split('\n')[0].slice(0, 60));
-    let o; try { o = await exec(c, line, { signal: r.ctl.signal, note, by: 'olad' }); }
+    let o; try { o = await exec(c, here(line, c.code.folder), { signal: r.ctl.signal, note, by: 'olad' }); }
     catch (e) { if (r.ctl.signal.aborted) { row.busy = false; row.code = step.code = 130; terminal(); throw e; } o = { out: '', err: typeof e === 'string' ? e : e?.error || e?.message || String(e), code: 124, made: [], gone: [] }; }
     const all = [o.out.trimEnd(), o.err.trimEnd()].filter(Boolean).join('\n'); step.code = row.code = o.code ?? 1; step.out = both(all, 1200); row.out = both(all, 20000); row.busy = false; terminal(); r.note = ''; x.live();
     const names = l => l.slice(0, 30).join(', ') + (l.length > 30 ? ` and ${l.length - 30} more` : '');
