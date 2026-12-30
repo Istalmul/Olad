@@ -21,6 +21,20 @@ final class Rules {
   /** A tap that may trade. In a trading app, a button without a name could be one too. */
   static boolean deal(String app, String label) { String s = plain(label); return SELL.matcher(s).find() || market(app) && (s.isEmpty() || DEAL.matcher(s).find()); }
 
+  // "Hey Olad" as speech recognition writes it. The name alone counts only as the first word.
+  private static final Pattern NAME = Pattern.compile("^\\W*(?:(?:hey|hay|hi|hello|ok|okay|yo|ey|a)\\W+(?:o\\W?lad|oh? lad|olard|olat|olah?|ollad|allad|aulad|olap|ola[bd]s?|old lad|all ad|o'lad|olaide|oled|olud|allard|holad)|o\\W?lad|oh lad|ollad|o'lad)\\b[\\s,.!?:;-]*(.*)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+  private static final Pattern HALT = Pattern.compile("^(please )?(stop|cancel|never ?mind|be quiet|shut up|stop (it|that|talking)|that'?s (all|enough|it)|no thanks?( you)?|thank(s| you)( so much| very much)?)[.! ]*$", Pattern.CASE_INSENSITIVE), SLEEP = Pattern.compile("^(please )?(go to sleep|good ?bye|(turn|switch) (yourself|olad) off|(turn|switch) off (olad|yourself))[.! ]*$", Pattern.CASE_INSENSITIVE);
+  private static final Pattern WAKE = Pattern.compile("^(please |can you |could you )*(wake( up)?|(switch|turn|power|put) on|unlock|open|light up)( up)? ?((my|the|this) )?(phone|screen|display)( up| on)?( please)?[.! ]*$|^(please )?wake up[.! ]*$|^(switch|turn|put) (my|the) (phone|screen) on[.! ]*$", Pattern.CASE_INSENSITIVE);
+  private static final Pattern HERE = Pattern.compile("\\b(this|that|these|those) (word|phrase|sentence|name|song|thing|person|man|woman|guy|girl|place|product|text|post|video|picture|photo|image|comment|message|page|app|chart|one)s?\\b|\\bthe (word|phrase|sentence|text|post|video|picture|photo|image|caption|comment)s?\\b|\\b(my|the|this) screen\\b"
+    + "|\\b(what|who|where|which|how much)('?s| is| are| was| does| do| did)? (that|this|these|those|it|he|she|they)\\b|\\b(google|search|translate|read|explain|define|summari[sz]e|meaning|look up|about|answer|reply to|mean)( of| for| up| me| by)? (it|this|that|these|those)\\b|\\b(latest|last|newest|new|recent) (message|chat|reply|text|comment)s?\\b|\\b(am i|i am|i'm|can you) (seeing|see|looking at|watching|reading)\\b", Pattern.CASE_INSENSITIVE);
+  /** A question about what is on the screen now. Only then the screen goes along with the words. */
+  static boolean here(String t) { return HERE.matcher(t.replace('\u2019', '\'')).find(); }
+  /** What was said after Olad's name. Null when it was not called. */
+  static String called(String t) { java.util.regex.Matcher m = NAME.matcher(t == null ? "" : t.replace('\u2019', '\'')); return m.matches() ? m.group(1).trim() : null; }
+  static boolean halt(String t) { return HALT.matcher(t.replace('\u2019', '\'')).matches(); }
+  static boolean sleep(String t) { return SLEEP.matcher(t).matches(); }
+  static boolean wake(String t) { return WAKE.matcher(t).matches(); }
+
   static boolean never(String pkg, String own) { return pkg == null || pkg.isEmpty() || pkg.equals(own) || NEVER.matcher(pkg).find(); }
   /** Settings and the panel at the top of the phone can turn off its protections, so every tap there is asked. */
   static boolean everyTap(String pkg) { return pkg != null && (pkg.contains("settings") || pkg.equals("com.android.systemui")); }

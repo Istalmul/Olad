@@ -13,7 +13,7 @@ get https://repo1.maven.org/maven2/org/robolectric/android-all/13-robolectric-90
 get https://storage.googleapis.com/r8-releases/raw/8.7.18/r8.jar r8.jar badba8e0fd96dc9f41f53a0686f20fc08f1172a9816461fec13b6635b7c883fa
 cp -r src res AndroidManifest.xml "$W"; cd "$W"
 [ -z "${SITE:-}" ] || sed -i "s#URL = \"[^\"]*\"#URL = \"$SITE\"#" src/ng/olad/phone/Site.java
-[ -z "${TEST:-}" ] || sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' AndroidManifest.xml
+[ -z "${TEST:-}" ] || sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' AndroidManifest.xml && sed -i 's/TEST = false/TEST = true/' src/ng/olad/phone/Site.java
 aapt2 compile --dir res -o res.zip
 aapt2 link -I "$LIB/res.jar" --manifest AndroidManifest.xml -o app.apk res.zip
 mkdir classes; javac -nowarn --release 11 -classpath "$LIB/android.jar" -d classes $(find src -name '*.java')

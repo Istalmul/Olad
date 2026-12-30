@@ -73,6 +73,13 @@ function tidy(stream, m, max, used) {
   });
 }
 
+// Speech to text: 47 neurons for a minute. wav: base64. Empty when nothing was understood, or the free amount is used up.
+export async function hear(env, wav, language) {
+  const db = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')); if (await db.spent() >= DAILY) return '';
+  try { const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: wav, vad_filter: true, initial_prompt: 'Hey Olad, open WhatsApp.', ...(language ? { language } : {}) }); await db.spend(Math.ceil(wav.length * .75 / 32000 / 60 * 47)); return String(r?.text || '').trim().slice(0, 2000); }
+  catch (e) { console.error(e); return ''; }
+}
+
 // Answers like the other services do. db keeps the count: spent() and spend(neurons).
 export async function run(env, what, { body, signal } = {}) {
   if (what === 'models') return answer({ data: LIST });
