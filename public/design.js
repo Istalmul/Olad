@@ -7,17 +7,22 @@ import { parse, plain, esc } from './md.js';
 const FILES = {
   Inter: ['Inter', 'Inter-Bold', 'Inter-Italic', 'Inter-BoldItalic'], Serif: ['Serif', 'Serif-Bold', 'Serif-Italic', 'Serif-BoldItalic'],
   SerifDisplay: ['SerifDisplay'], Jakarta: ['Jakarta'], Grotesk: ['Grotesk'], Mono: ['../DejaVuSansMono'],
+  JakartaText: ['Jakarta-Regular', 'Jakarta'], GroteskText: ['Grotesk-Regular', 'Grotesk'], Playfair: ['Playfair', 'Playfair-Bold', 'Playfair-Italic'], Montserrat: ['Montserrat', 'Montserrat-Bold'], Oswald: ['Oswald', 'Oswald-Bold'],
+  Lora: ['Lora', 'Lora-Bold', 'Lora-Italic'], Anton: ['Anton'], Dancing: ['Dancing'], Nunito: ['Nunito', 'Nunito-Bold'], Josefin: ['Josefin', 'Josefin-Bold'], Cormorant: ['Cormorant', 'Cormorant-Bold', 'Cormorant-Italic'],
 };
-export const fileOf = (font, b, i) => { const l = FILES[font], n = (b ? 1 : 0) + (i ? 2 : 0); return new URL('/fonts/doc/' + (l[n] || l[0]) + '.ttf', location).href; };
+export const fileOf = (font, b, i) => { const l = FILES[font], n = (b ? 1 : 0) + (i ? 2 : 0); return new URL('/fonts/doc/' + (l[n] || i && l[2] || b && l[1] || l[0]) + '.ttf', location).href; };
 export const FONTS = Object.keys(FILES);
-// Jakarta and Grotesk lack these Hausa letters, so a heading with one is set in Inter as a whole.
-const LACKS = /[ƁɓƊɗƘƙƳƴƐɛƆɔǸǹ\u0370-\u052f]/;
-export const fontFor = (font, text) => /^(Jakarta|Grotesk)$/.test(font) && LACKS.test(text) ? 'Inter' : font;
-const ready = {};
+export const OFFICE = { Inter: 'Calibri', Serif: 'Georgia', SerifDisplay: 'Georgia', Jakarta: 'Calibri', Grotesk: 'Arial', JakartaText: 'Calibri', GroteskText: 'Arial', Mono: 'Consolas', Playfair: 'Georgia', Montserrat: 'Trebuchet MS', Oswald: 'Arial Narrow', Lora: 'Cambria', Anton: 'Impact', Dancing: 'Segoe Script', Nunito: 'Calibri', Josefin: 'Century Gothic', Cormorant: 'Garamond' };
+// Some fonts lack letters of Hausa, Yoruba or Igbo, or the naira sign. A text with one of them is set in a similar font as a whole.
+const HAUSA = 'ƁɓƊɗƘƙƳƴƐɛƆɔǸǹ', MARKS = '\\u0300-\\u036f', OTHER = '\\u0370-\\u052f', ARROW = '\\u2190-\\u2195', LACKS = Object.fromEntries([['Jakarta|JakartaText|Cormorant|Anton', HAUSA + OTHER], ['Grotesk|GroteskText', HAUSA + MARKS + OTHER], ['Nunito', HAUSA + OTHER + ARROW], ['Playfair', HAUSA + 'ṣṢṅṄ₦' + OTHER], ['Lora', HAUSA + 'ṣṢṅṄ₦' + OTHER + ARROW], ['Oswald|Dancing|Josefin', HAUSA + 'ṣṢṅṄ' + MARKS + OTHER + ARROW]].flatMap(([f, l]) => f.split('|').map(k => [k, new RegExp(`[${l}]`)])));
+const LIKE = { Playfair: 'SerifDisplay', Lora: 'Serif', Cormorant: 'SerifDisplay', Dancing: 'SerifDisplay' };
+export const fontFor = (font, text) => LACKS[font]?.test(String(text).normalize('NFC')) ? LIKE[font] || 'Inter' : font;
+const mine = {};
 // Loads the fonts of a look for measuring text.
-export async function loadFonts(look) {
-  const need = [...new Set([look.head, look.sub, look.body, 'Inter', 'Mono'])];
-  await Promise.all(need.flatMap(f => FILES[f].map((_, n) => { const b = n % 2 === 1, i = n > 1, url = fileOf(f, b, i); return ready[url] ??= new FontFace('Olad' + f, `url(${url})`, { weight: b ? '700' : '400', style: i ? 'italic' : 'normal' }).load().then(x => { document.fonts.add(x); }).catch(e => { delete ready[url]; throw e; }); })));
+export const loadFonts = look => { const l = [look.head, look.sub, look.body]; return loadFaces([...l, ...l.map(f => LIKE[f]).filter(Boolean), 'Inter', 'Mono']); };
+export async function loadFaces(need, doc = document) {
+  const FontFace = doc.defaultView.FontFace, ready = doc === document ? mine : {};
+  await Promise.all([...new Set(need)].flatMap(f => FILES[f].map((_, n) => { const b = n % 2 === 1, i = n > 1, url = fileOf(f, b, i); return ready[url] ??= new FontFace('Olad' + f, `url(${url})`, { weight: b ? '700' : '400', style: i ? 'italic' : 'normal' }).load().then(x => { doc.fonts.add(x); }).catch(e => { delete ready[url]; throw e; }); })));
 }
 
 /* ---- Colours ---- */
@@ -47,13 +52,29 @@ const FITS = [
   ['editorial', /\b(once upon a time|chapter (one|1)|poems?|novel|essay|short story|memoir|history of)\b/i],
 ];
 // The look with this name or, without one, the one that fits the text.
-export function lookOf(name, md = '', accent) {
+export function lookOf(name, md = '', accent, seed) {
+  if (name?.own) return finish({ key: 'own', ...LOOKS.modern, ...name.own });
+  if (!Object.hasOwn(LOOKS, String(name).toLowerCase()) && seed) return invent(md, accent, seed);
   const key = Object.hasOwn(LOOKS, String(name).toLowerCase()) ? String(name).toLowerCase() : (FITS.find(([, r]) => r.test(md.slice(0, 3000))) || ['modern'])[0], l = { key, ...LOOKS[key] };
   if (/^#[0-9a-f]{6}$/i.test(accent || '')) { accent = strong(accent.toLowerCase(), '#ffffff', 3); l.series = [accent, ...l.series.filter(c => { const d = Math.abs(hue(c) - hue(accent)); return Math.min(d, 360 - d) > 35; })].slice(0, 4); l.dark = l.art === 'bars' ? accent : mix(accent, '#0a0a14', .62); l.glow &&= null; }
+  return finish(l);
+}
+function finish(l) {
   // The thin lines of the display letters need size, so smaller headings use the plain serif.
   l.sub = l.head === 'SerifDisplay' ? 'Serif' : l.head; l.accent = l.series[0]; l.link = strong(l.accent); l.second = l.series[1]; l.tint = mix(l.accent, '#ffffff', .92); l.line = mix(l.ink, '#ffffff', .84); l.soft = strong(mix(l.ink, '#ffffff', .4));
   l.on = strong('#ffffff', l.dark, 4); l.onSoft = strong(mix(l.on, l.dark, .28), l.dark, 4.5); l.glow ||= mix(l.accent, '#ffffff', .35);
   return l;
+}
+
+// A look of its own for each file: the number makes the colours, the fonts and the art, and the text decides how serious they are.
+const HUES = ['#3b54e6', '#1b8a5a', '#b83280', '#0f7f8c', '#c2410c', '#6d3fc0', '#a8324a', '#1f5fa8', '#8a6a12', '#0b7a75', '#d1366b', '#4d7c0f', '#9a4a1f', '#334e8c', '#7a2e8e', '#b45309'];
+const PAIRS = [['Jakarta', 'Inter'], ['Playfair', 'Lora'], ['Montserrat', 'Montserrat'], ['Oswald', 'Inter'], ['SerifDisplay', 'Inter'], ['Grotesk', 'GroteskText'], ['Josefin', 'Nunito'], ['Lora', 'Inter'], ['Nunito', 'Nunito'], ['Cormorant', 'Lora'], ['Anton', 'Inter'], ['Playfair', 'JakartaText']];
+const CALM = { plain: 1, executive: 1, editorial: 1 }, SERIOUS = [1, 2, 4, 7, 9, 11];
+export function invent(md, accent, seed) {
+  let q = seed >>> 0 || 1; const next = k => (q = (Math.imul(q, 1664525) + 1013904223) >>> 0, Math.floor(q / 2 ** 32 * k)), fit = FITS.find(([, r]) => r.test(md.slice(0, 3000)))?.[0], calm = CALM[fit];
+  const [head, text] = PAIRS[calm ? SERIOUS[next(SERIOUS.length)] : next(PAIRS.length)], body = fontFor(text, md), c = /^#[0-9a-f]{6}$/i.test(accent || '') ? strong(accent.toLowerCase(), '#ffffff', 3) : HUES[next(HUES.length)], far = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d) > 40; };
+  const start = next(4), rest = ['#0e9f9a', '#e0862b', '#c2408f', '#3c6fd1'], more = rest.map((_, i) => rest[(i + start) % 4]).filter(x => far(x, c)), arts = calm ? ['rings', 'type', 'frame', 'waves'] : ['tiles', 'rings', 'hills', 'bars', 'sun', 'waves', 'frame', 'dots'], a = fit === 'plain' ? 'type' : arts[next(arts.length)];
+  return finish({ key: 'own', name: 'Own design', head, body, office: [OFFICE[head], OFFICE[body]], ink: mix(c, '#101014', .86), dark: a === 'bars' ? strong(c, '#ffffff', 4.6) : mix(c, '#0a0a14', .5 + next(4) * .08), series: [c, ...more].slice(0, 4), art: a, ...(a === 'type' ? { light: true } : {}), ...(fit === 'plain' ? { sober: true } : {}) });
 }
 
 /* ---- Reading ---- */
@@ -73,7 +94,7 @@ const NOTE = { note: 'Note', info: 'Note', tip: 'Tip', success: 'Tip', important
 const rows = t => t.split('\n').map(l => l.replace(/^\s*[-*]\s+/, '').trim()).filter(Boolean), parts = l => l.split(/\s*\|\s*/).map(x => x.trim());
 const textRuns = s => parse(s)[0]?.runs || [{ text: s }];
 export const number = s => { const m = String(s).replace(/(\d),(?=\d{3}\b)/g, '$1').match(/[-−]?\d*\.?\d+/); return m ? +m[0].replace('−', '-') : NaN; };
-function chart(t, kind) {
+export function chart(t, kind) {
   const c = { t: 'chart', kind: /pie|do(ugh)?nut/i.test(kind) ? 'donut' : /line|area/i.test(kind) ? 'line' : 'bar', labels: [], series: [], title: '', unit: '' };
   const vals = s => (/\|/.test(s) ? s.split('|') : /^[^,]*\d,\d{3}(,\d{3})*[^,]*$/.test(s) ? [s] : /,\s/.test(s) ? s.split(/,\s+/) : s.split(',')).map(x => x.trim()).filter(Boolean), data = [];
   for (const l of rows(t)) {
@@ -109,11 +130,11 @@ function special(b) {
   return b;
 }
 // "```chart bar": the words after the first one are kept, because md.js drops them. HTML comments other than page breaks go.
-export function read(src) {
+export function read(src, seed) {
   const { meta, md } = front(src), info = [];
   const text = md.replace(/^(\s*(?:```+|~~~+)[ \t]*)([\w-]+)[ \t]+([^\n`]+)$/gm, (_, a, l, x) => { info.push(x); return `${a}${l}~${info.length - 1}`; }).replace(/<!--(?!\s*page ?break)[^]*?-->/gi, '');
   const blocks = parse(text).map(b => { if (b.t === 'code') { const m = b.lang.match(/^(.*)~(\d+)$/); if (m) b = { ...b, lang: m[1], info: info[m[2]] }; } return special(b); });
-  return { meta, blocks, look: lookOf(meta.look, md, meta.accent) };
+  return { meta, blocks, look: lookOf(meta.look, md, meta.accent, seed) };
 }
 export const wordsOf = blocks => blocks.map(b => b.runs ? plain(b.runs) : b.blocks ? wordsOf(b.blocks) : b.items ? b.items.map(i => i.blocks ? wordsOf(i.blocks) : Object.values(i).join(' ')).join(' ') : b.rows ? [b.head, ...b.rows].flat().map(plain).join(' ') : b.text || '').join(' ');
 export { textRuns };
@@ -122,22 +143,28 @@ export { textRuns };
 const pen = typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(8, 8).getContext('2d');
 export const measure = (text, size, font = 'Inter', b, i) => { pen.font = `${i ? 'italic ' : ''}${b ? 700 : 400} 100px Olad${font}`; return pen.measureText(text).width * size / 100; };
 const n = x => +x.toFixed(2);
+// Besides that, a shape can have mx (a matrix), clip (a box with round corners) and grad (a gradient as its fill).
+export const roundBox = (x, y, w, h, r) => { const [a, b, c, d] = typeof r === 'number' ? [r, r, r, r] : r, k = (p, q) => `A${n(p)} ${n(p)} 0 0 1 ${q}`; return `M${n(x + a)} ${n(y)}H${n(x + w - b)}${b ? k(b, `${n(x + w)} ${n(y + b)}`) : ''}V${n(y + h - c)}${c ? k(c, `${n(x + w - c)} ${n(y + h)}`) : ''}H${n(x + d)}${d ? k(d, `${n(x)} ${n(y + h - d)}`) : ''}V${n(y + a)}${a ? k(a, `${n(x + a)} ${n(y)}`) : ''}Z`; };
 export function svg(shapes, w, h, { faces = '' } = {}) {
-  const out = shapes.map(s => {
-    const op = s.op !== undefined ? ` opacity="${s.op}"` : '', paint = `fill="${s.fill || 'none'}"${s.stroke ? ` stroke="${s.stroke}" stroke-width="${s.sw || 1}"` : ''}${op}`;
+  let defs = '', id = 0;
+  const one = s => {
+    let fill = s.fill || 'none'; if (s.grad) { const g = s.grad; defs += `<linearGradient id="g${++id}" gradientUnits="userSpaceOnUse" x1="${n(g.x1)}" y1="${n(g.y1)}" x2="${n(g.x2)}" y2="${n(g.y2)}">${g.stops.map(([at, c, o]) => `<stop offset="${+at.toFixed(4)}" stop-color="${c}" stop-opacity="${+o.toFixed(3)}"/>`).join('')}</linearGradient>`; fill = `url(#g${id})`; }
+    const op = s.op !== undefined ? ` opacity="${s.op}"` : '', paint = `fill="${fill}"${s.stroke ? ` stroke="${s.stroke}" stroke-width="${s.sw || 1}"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}` : ''}${op}`;
+    if (s.k === 'raw') return s.make(faces ? 'Olad' : '');
     if (s.k === 'rect') return `<rect x="${n(s.x)}" y="${n(s.y)}" width="${n(Math.max(0, s.w))}" height="${n(Math.max(0, s.h))}"${s.r ? ` rx="${s.r}"` : ''} ${paint}/>`;
     if (s.k === 'circle') return `<circle cx="${n(s.x)}" cy="${n(s.y)}" r="${n(s.r)}" ${paint}/>`;
     if (s.k === 'path') return `<path d="${s.d}" ${paint}${s.round ? ' stroke-linejoin="round" stroke-linecap="round"' : ''}/>`;
     if (s.k === 'image') return `<image x="${n(s.x)}" y="${n(s.y)}" width="${n(s.w)}" height="${n(s.h)}" preserveAspectRatio="none" href="${s.url}"/>`;
-    if (s.k === 'text') { const t = `<text x="${n(s.x)}" y="${n(s.y)}" font-family="${faces ? 'Olad' + s.font : s.font}" font-size="${n(s.size)}"${s.b ? ' font-weight="bold"' : ''}${s.i ? ' font-style="italic"' : ''}${s.anchor ? ` text-anchor="${s.anchor}"` : ''} fill="${s.fill}"${op} xml:space="preserve">${esc(s.text)}</text>`; return s.href ? `<a href="${esc(s.href)}">${t}</a>` : t; }
+    if (s.k === 'text') { const t = `<text x="${n(s.x)}" y="${n(s.y)}" font-family="${faces ? 'Olad' + s.font : s.font}" font-size="${n(s.size)}"${s.b ? ' font-weight="bold"' : ''}${s.i ? ' font-style="italic"' : ''}${s.anchor ? ` text-anchor="${s.anchor}"` : ''}${s.ls ? ` letter-spacing="${n(s.ls)}"` : ''} fill="${s.fill}"${op} xml:space="preserve">${esc(s.text)}</text>`; return s.href ? `<a href="${esc(s.href)}">${t}</a>` : t; }
     return '';
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w)}" height="${n(h)}" viewBox="0 0 ${n(w)} ${n(h)}">${faces ? `<defs><style>${faces}</style></defs>` : ''}${out.join('')}</svg>`;
+  };
+  const out = shapes.map(s => { let t = one(s); if (s.clip) { defs += `<clipPath id="c${++id}"><path d="${roundBox(s.clip.x, s.clip.y, s.clip.w, s.clip.h, s.clip.r || 0)}"/></clipPath>`; t = `<g clip-path="url(#c${id})">${t}</g>`; } return s.mx ? `<g transform="matrix(${s.mx.map(v => +v.toFixed(5)).join(' ')})">${t}</g>` : t; });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w)}" height="${n(h)}" viewBox="0 0 ${n(w)} ${n(h)}">${faces || defs ? `<defs>${faces ? `<style>${faces}</style>` : ''}${defs}</defs>` : ''}${out.join('')}</svg>`;
 }
 const b64 = async url => { const b = new Uint8Array(await (await fetch(url)).arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 // The same as a PNG, for places that take no SVG.
 export async function png(shapes, w, h, scale = 2) {
-  const used = [...new Set(shapes.filter(s => s.k === 'text').map(s => `${s.font}|${s.b ? 1 : ''}|${s.i ? 1 : ''}`))];
+  const used = [...new Set(shapes.flatMap(s => s.k === 'text' ? [`${s.font}|${s.b ? 1 : ''}|${s.i ? 1 : ''}`] : s.fonts || []))];
   const faces = (await Promise.all(used.map(async u => { const [f, b, i] = u.split('|'); return `@font-face{font-family:Olad${f};font-weight:${b ? 700 : 400};font-style:${i ? 'italic' : 'normal'};src:url(data:font/ttf;base64,${await b64(fileOf(f, b, i))})}`; }))).join('');
   const img = new Image(w * scale, h * scale); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg(shapes, w, h, { faces: faces || ' ' })); await img.decode();
   const c = document.createElement('canvas'); c.width = Math.round(w * scale); c.height = Math.round(h * scale); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
@@ -170,13 +197,13 @@ export function scale(max, min = 0) { const span = max - min || 1, raw = span / 
 const roundTop = (x, y, w, h, r) => { r = Math.min(r, w / 2, h); return `M${n(x)} ${n(y + h)}V${n(y + r)}Q${n(x)} ${n(y)} ${n(x + r)} ${n(y)}H${n(x + w - r)}Q${n(x + w)} ${n(y)} ${n(x + w)} ${n(y + r)}V${n(y + h)}Z`; };
 const roundEnd = (x, y, w, h, r) => { r = Math.min(r, h / 2, w); return `M${n(x)} ${n(y)}H${n(x + w - r)}Q${n(x + w)} ${n(y)} ${n(x + w)} ${n(y + r)}V${n(y + h - r)}Q${n(x + w)} ${n(y + h)} ${n(x + w - r)} ${n(y + h)}H${n(x)}Z`; };
 export function chartShapes(c, look, w, h, size = 9.5) {
-  const out = [], font = 'Inter', text = (t, x, y, o = {}) => out.push({ k: 'text', text: t, x, y, size, font, fill: look.soft, ...o }), cut = (t, max, s = size) => { if (measure(t, s) <= max) return t; while (t.length > 1 && measure(t + '…', s) > max) t = t.slice(0, -1); return t.trimEnd() + '…'; };
+  const out = [], paper = look.paper || '#ffffff', font = 'Inter', text = (t, x, y, o = {}) => out.push({ k: 'text', text: t, x, y, size, font, fill: look.soft, ...o }), cut = (t, max, s = size) => { if (measure(t, s) <= max) return t; while (t.length > 1 && measure(t + '…', s) > max) t = t.slice(0, -1); return t.trimEnd() + '…'; };
   const color = i => look.series[i % look.series.length], all = c.series.flatMap(s => s.v), many = c.series.length > 1; let top = 2;
   if (many) { let x = 0; c.series.forEach((s, i) => { out.push({ k: 'rect', x, y: top + size * .1, w: size, h: size, r: 2, fill: color(i) }); text(s.name || 'Series ' + (i + 1), x + size * 1.5, top + size, { fill: look.ink }); x += size * 3.2 + measure(s.name || 'Series 1', size); }); top += size * 2.4; }
   if (c.kind === 'donut') {
     const v = c.series[0].v, sum = v.reduce((a, b) => a + b, 0) || 1, r = Math.min((h - top) / 2 - 2, w * .24), cx = r + 4, cy = top + (h - top) / 2, ri = r * .62; let a = -Math.PI / 2;
-    v.forEach((x, i) => { const d = x / sum * 2 * Math.PI, e = a + Math.min(d, 2 * Math.PI - .001), big = d > Math.PI ? 1 : 0, p = (q, k) => `${n(cx + Math.cos(q) * k)} ${n(cy + Math.sin(q) * k)}`; if (d > 0) out.push({ k: 'path', d: `M${p(a, r)}A${n(r)} ${n(r)} 0 ${big} 1 ${p(e, r)}L${p(e, ri)}A${n(ri)} ${n(ri)} 0 ${big} 0 ${p(a, ri)}Z`, fill: i < 4 ? color(i) : mix(look.ink, '#ffffff', i === 4 ? .5 : .7), stroke: '#ffffff', sw: 2 }); a += d; });
-    const x = cx + r + size * 3, lh = Math.min(size * 2.5, (h - top) / v.length), y0 = cy - lh * v.length / 2, end = Math.min(w, x + size * 5 + Math.max(...c.labels.map(l => measure(l, size))) + Math.max(...v.map(q => measure(say(q, c.unit) + '  (00%)', size, font, true)))), max = end - x; v.forEach((q, i) => { const y = y0 + lh * (i + .5) + size * .36, val = say(q, c.unit) + (c.unit.trim() === '%' ? '' : `  (${Math.round(q / sum * 100)}%)`); out.push({ k: 'rect', x, y: y - size * .85, w: size, h: size, r: 2, fill: i < 4 ? color(i) : mix(look.ink, '#ffffff', i === 4 ? .5 : .7) }); const vw = measure(val, size, font, true); text(cut(c.labels[i], max - vw - size * 3), x + size * 1.6, y, { fill: look.ink }); text(val, end, y, { anchor: 'end', b: true, fill: look.ink }); });
+    v.forEach((x, i) => { const d = x / sum * 2 * Math.PI, e = a + Math.min(d, 2 * Math.PI - .001), big = d > Math.PI ? 1 : 0, p = (q, k) => `${n(cx + Math.cos(q) * k)} ${n(cy + Math.sin(q) * k)}`; if (d > 0) out.push({ k: 'path', d: `M${p(a, r)}A${n(r)} ${n(r)} 0 ${big} 1 ${p(e, r)}L${p(e, ri)}A${n(ri)} ${n(ri)} 0 ${big} 0 ${p(a, ri)}Z`, fill: i < 4 ? color(i) : mix(look.ink, paper, i === 4 ? .5 : .7), stroke: paper, sw: 2 }); a += d; });
+    const x = cx + r + size * 3, lh = Math.min(size * 2.5, (h - top) / v.length), y0 = cy - lh * v.length / 2, end = Math.min(w, x + size * 5 + Math.max(...c.labels.map(l => measure(l, size))) + Math.max(...v.map(q => measure(say(q, c.unit) + '  (00%)', size, font, true)))), max = end - x; v.forEach((q, i) => { const y = y0 + lh * (i + .5) + size * .36, val = say(q, c.unit) + (c.unit.trim() === '%' ? '' : `  (${Math.round(q / sum * 100)}%)`); out.push({ k: 'rect', x, y: y - size * .85, w: size, h: size, r: 2, fill: i < 4 ? color(i) : mix(look.ink, paper, i === 4 ? .5 : .7) }); const vw = measure(val, size, font, true); text(cut(c.labels[i], max - vw - size * 3), x + size * 1.6, y, { fill: look.ink }); text(val, end, y, { anchor: 'end', b: true, fill: look.ink }); });
     return out;
   }
   const wide = c.kind === 'bar' && (c.labels.length > 9 || Math.max(...c.labels.map(l => measure(l, size))) > (w - 40) / c.labels.length) && all.every(v => v >= 0);
@@ -192,12 +219,12 @@ export function chartShapes(c, look, w, h, size = 9.5) {
   if (c.kind === 'bar') {
     const bw = Math.min(step * .7 / c.series.length, 54), z = y(Math.max(t0, 0));
     c.labels.forEach((_, i) => c.series.forEach((s, j) => { const x = left + step * (i + .5) + (j - c.series.length / 2) * bw, v = s.v[i], q = y(v), g = many ? 1.5 : 0; out.push(v >= 0 ? { k: 'path', d: roundTop(x, q, bw - g, Math.max(.8, z - q), 4), fill: color(j) } : { k: 'rect', x, y: z, w: bw - g, h: q - z, fill: color(j) }); if (labelled && measure(say(v, c.unit, true), size, font, true) < step / c.series.length) text(say(v, c.unit, true), x + (bw - g) / 2, v >= 0 ? q - size * .5 : q + size * 1.2, { anchor: 'middle', b: true, fill: look.ink }); }));
-    out.push({ k: 'rect', x: left, y: z - .5, w: w - left, h: 1, fill: mix(look.ink, '#ffffff', .55) });
+    out.push({ k: 'rect', x: left, y: z - .5, w: w - left, h: 1, fill: mix(look.ink, paper, .55) });
   } else c.series.forEach((s, j) => {
     const p = s.v.map((v, i) => [left + step * (i + .5), y(v)]), d = p.map(([a, b], i) => `${i ? 'L' : 'M'}${n(a)} ${n(b)}`).join('');
     if (!many && p.length > 1) out.push({ k: 'path', d: `${d}L${n(p.at(-1)[0])} ${n(bottom)}L${n(p[0][0])} ${n(bottom)}Z`, fill: look.tint });
-    out.push({ k: 'path', d, stroke: color(j), sw: 2.2, round: true }); p.forEach(([a, b], i) => { if (p.length <= 12 || i === p.length - 1) out.push({ k: 'circle', x: a, y: b, r: 3.4, fill: color(j), stroke: '#ffffff', sw: 1.4 }); });
-    const e = p.at(-1), first = p[0], under = many && s.v.at(-1) < c.series[1 - j]?.v.at(-1); if (many && c.series.length < 3) text(say(s.v.at(-1), c.unit, true), e[0], e[1] + (under ? size * 1.7 : -size * .9), { anchor: 'middle', b: true, fill: look.ink }); if (!many) { text(say(s.v.at(-1), c.unit, true), e[0], e[1] - size * .9, { anchor: 'middle', b: true, fill: look.ink }); if (p.length > 2) text(say(s.v[0], c.unit, true), first[0], first[1] - size * .9, { anchor: 'middle', b: true, fill: look.ink }); }
+    out.push({ k: 'path', d, stroke: color(j), sw: 2.2, round: true }); p.forEach(([a, b], i) => { if (p.length <= 12 || i === p.length - 1) out.push({ k: 'circle', x: a, y: b, r: 3.4, fill: color(j), stroke: paper, sw: 1.4 }); });
+    const e = p.at(-1), first = p[0], under = many && s.v.at(-1) < c.series[1 - j]?.v.at(-1) && e[1] + size * 1.9 < bottom; if (many && c.series.length < 3) text(say(s.v.at(-1), c.unit, true), e[0], e[1] + (under ? size * 1.7 : -size * .9), { anchor: 'middle', b: true, fill: look.ink }); if (!many) { text(say(s.v.at(-1), c.unit, true), e[0], e[1] - size * .9, { anchor: 'middle', b: true, fill: look.ink }); if (p.length > 2) text(say(s.v[0], c.unit, true), first[0], first[1] - size * .9, { anchor: 'middle', b: true, fill: look.ink }); }
   });
   return out;
 }
@@ -217,6 +244,9 @@ export function art(look, w, h, seed = '') {
   else if (look.art === 'hills') { const y = tall ? 0 : 0, W = tall ? w : w * .42, x = tall ? 0 : w - W, H = tall ? h * .46 : h; out.push({ k: 'rect', x, y, w: W, h: H, fill: mix(A, '#ffffff', .78) }, { k: 'circle', x: x + W * (.3 + rnd() * .4), y: y + H * .36, r: Math.min(W, H) * .17, fill: B });
     [[.52, mix(A, '#ffffff', .4)], [.66, A], [.82, mix(A, look.dark, .6)]].forEach(([t, f], i) => { const a = y + H * t, d = H * .09 * (i % 2 ? 1 : -1); out.push({ k: 'path', d: `M${n(x)} ${n(a)}C${n(x + W * .3)} ${n(a - d * 2)} ${n(x + W * .6)} ${n(a + d * 2)} ${n(x + W)} ${n(a - d)}V${n(y + H)}H${n(x)}Z`, fill: f }); }); }
   else if (look.art === 'bars') { const N = tall ? 9 : 8, W = tall ? w : w * .4, x = w - W, bw = W / N; for (let i = 0; i < N; i++) { const t = (tall ? h * .4 : h) * (.18 + .8 * Math.abs(Math.sin(i * .9 + rnd() * 1.2))); out.push({ k: 'rect', x: x + i * bw, y: 0, w: bw * .62, h: t, fill: i % 3 === 1 ? '#ffffff' : '#141210' }); } }
+  else if (look.art === 'waves') { const y = tall ? 0 : 0, base = tall ? h * .44 : h, x0 = tall ? 0 : w * .56, W = w - x0; for (let i = 0; i < 6; i++) { const t = tall ? base * (.3 + i * .12) : h * (.12 + i * .15), d = (tall ? h : h * 1.4) * (.05 + rnd() * .05); out.push({ k: 'path', d: `M${n(x0)} ${n(t + d)}C${n(x0 + W * .25)} ${n(t - d)} ${n(x0 + W * .55)} ${n(t + d * 2)} ${n(w)} ${n(t - d)}`, stroke: [L, A, B][i % 3], sw: [14, 5, 9][i % 3], round: true }); } }
+  else if (look.art === 'frame') { const g = Math.min(w, h) * .045; out.push({ k: 'rect', x: g, y: g, w: w - 2 * g, h: h - 2 * g, stroke: L, sw: 1.2 }); const s = Math.min(w, h) * .16, cx = tall ? w / 2 : w * .8, cy = tall ? h * .27 : h / 2; for (let i = 0; i < 4; i++) out.push({ k: 'path', d: `M${n(cx)} ${n(cy - s * (1.3 - i * .3))}L${n(cx + s * (1.3 - i * .3))} ${n(cy)}L${n(cx)} ${n(cy + s * (1.3 - i * .3))}L${n(cx - s * (1.3 - i * .3))} ${n(cy)}Z`, ...(i === 3 ? { fill: B } : { stroke: L, sw: i ? .8 : 1.6 }) }); }
+  else if (look.art === 'dots') { const cols = tall ? 11 : 9, s = tall ? w / 11 : h / 11, x0 = tall ? 0 : w - s * cols; for (let r = 0; r < (tall ? 10 : 11); r++) for (let c = 0; c < cols; c++) { const k = tall ? 1 - r / 11 : (c + 1) / cols; out.push({ k: 'circle', x: x0 + s * (c + .5), y: s * (r + .5), r: s * .44 * k * (.35 + rnd() * .65), fill: rnd() > .8 ? B : rnd() > .5 ? A : L }); } }
   else if (look.art === 'sun') { const R = tall ? w * .36 : h * .36, cx = tall ? w * .56 : w * .78, cy = tall ? h * .3 : h * .56; out.push({ k: 'circle', x: cx, y: cy, r: R, fill: B }); for (let i = 0; i < 6; i++) { const y = cy + R * (.05 + i * .17); out.push({ k: 'rect', x: cx - R - 2, y, w: R * 2 + 4, h: R * (.03 + i * .018), fill: look.dark }); } out.push({ k: 'circle', x: cx - R * .72, y: cy - R * .78, r: R * .2, fill: A }); }
   return out;
 }
