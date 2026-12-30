@@ -40,4 +40,4 @@ Blue is for the one thing to do or notice. If more than about a tenth of the pag
 
 Short, plain sentences. Say what happens: "Save", "Try again". No exclamation marks, no hype, no blame. The name is written "Olad", never "OLAD".
 
-For a file from make_file, the look "modern" is closest to the brand.
+For a file from make_file, design it in HTML and CSS with these colours and fonts.

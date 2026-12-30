@@ -5,6 +5,9 @@
 /preview
   Content-Security-Policy: sandbox allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock; frame-ancestors 'self'
   Referrer-Policy: no-referrer
+/layout
+  Content-Security-Policy: sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; frame-ancestors 'self'
+  Referrer-Policy: no-referrer
 /vendor/*
   Cache-Control: public, max-age=604800
 /fonts/*

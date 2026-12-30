@@ -1,6 +1,6 @@
 ---
 name: pptx
-description: Changing or reading a PowerPoint file (.pptx) that the user already has, filling in a company template, or building slides in exact colours with real charts. For a new presentation in one of Olad's own looks, use slides.
+description: Changing or reading a PowerPoint file (.pptx) that the user already has, filling in a company template, or building slides with python-pptx. For a new presentation use slides, where you design every slide yourself.
 license: Apache-2.0
 ---
 # PowerPoint files
@@ -10,7 +10,7 @@ license: Apache-2.0
 | A new presentation | make_file with format "presentation". See the skill `slides`. |
 | Words or numbers changed in their file | run_code with python-pptx, `replace` from `deck.py`. |
 | Their template filled in | Copy and delete slides with `copy_slide` and `drop_slide`, then `replace`. |
-| A new deck in exact colours, or charts that can be edited in PowerPoint | Build it with the pieces in `deck.py`. |
+| A new deck that must be built with python-pptx | Build it with the pieces in `deck.py`. |
 
 `deck.py` of this skill is ready to import: start your code with `from deck import *`.
 

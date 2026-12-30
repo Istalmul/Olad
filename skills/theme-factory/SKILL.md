@@ -28,7 +28,7 @@ license: Apache-2.0
 - Check the contrast of words: 4.5 to 1, or 3 to 1 for large headings. If a pair is too weak, make the text darker or lighter and keep the theme colour for areas.
 - Website: put the colours in CSS variables and load the fonts from Google Fonts.
 - Drawings and charts have no internet, so use the fallback font there.
-- Presentation in exactly these colours: make it with python-pptx in run_code. make_file has seven looks of its own, and is quicker when a close one is good enough: executive for Ocean Depths, fresh for Forest or Botanical, sunset for Desert Rose, bold for Sunset Boulevard, modern for Tech.
+- Presentation or PDF in exactly these colours: design it with make_file in HTML and CSS, and put the colours and fonts of the theme into :root as variables.
 
 ## A theme of your own
 

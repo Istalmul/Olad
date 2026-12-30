@@ -3,6 +3,7 @@
 import { parse, plain } from './md.js';
 import { toImage, dataUrl } from './files.js';
 import * as ds from './design.js';
+import * as free from './free.js';
 
 const loaded = {};
 export const script = (src, name) => loaded[src] ??= new Promise((ok, no) => {
@@ -10,7 +11,7 @@ export const script = (src, name) => loaded[src] ??= new Promise((ok, no) => {
   s.onload = () => ok(window[name]); s.onerror = () => { delete loaded[src]; s.remove(); no(new Error('load')); };
   document.head.append(s);
 });
-export const titleOf = (md, or = 'Document') => { const { meta, md: t } = ds.front(md), h = parse(t).find(b => b.t === 'h'); return (h ? plain(h.runs) : meta.title || or).replace(/\s+/g, ' ').trim().slice(0, 80) || 'Document'; };
+export const titleOf = (md, or = 'Document') => { if (free.isFree(md)) return free.titleOf(md, or); const { meta, md: t } = ds.front(md), h = parse(t).find(b => b.t === 'h'); return (h ? plain(h.runs) : meta.title || or).replace(/\s+/g, ' ').trim().slice(0, 80) || 'Document'; };
 // The PDF fonts cover Latin (with Yoruba, Hausa and Igbo letters), Greek and Cyrillic.
 export const pdfCanWrite = md => !/[\u0590-\u10ff\u1100-\u11ff\u1200-\u137f\u1780-\u17ff\u2e80-\ud7ff\uf900-\ufaff]/.test(md);
 const asPicture = async blob => { const p = await toImage(blob, blob.type === 'image/png' ? 'image/png' : 'image/jpeg'); return { url: await dataUrl(p), w: p.w, h: p.h, blob: p }; };
@@ -39,8 +40,8 @@ function grid(b, look, width, size, pad) {
 }
 const long = b => { const t = plain(b.runs || []).trim(); return t.length; };
 // Reads the text and takes the title, the line under it, and who and when from its top.
-function open(md, title, { look, pictures = [] }) {
-  const r = ds.read(md); if (look) r.look = ds.lookOf(look, md, r.meta.accent);
+function open(md, title, { look, seed, pictures = [] }) {
+  const r = ds.read(md, seed); if (look && !(look.own && r.meta.look)) r.look = ds.lookOf(look, md, r.meta.accent);
   // The lines that models put between parts only disturb where a heading follows.
   const { meta } = r, blocks = r.blocks.filter((b, i) => b.t !== 'hr' || !/^(h|hr)$/.test(r.blocks[i + 1]?.t || 'h')), top = {}, two = blocks.filter(b => b.t === 'h' && b.n === 2).length, words = ds.wordsOf(blocks).split(/\s+/).length;
   if (blocks[0]?.t === 'h' && blocks[0].n === 1) top.title = blocks.shift().runs; else if (meta.title) top.title = [{ text: meta.title }];
@@ -202,9 +203,18 @@ export async function makeWord(md, title, opts = {}) {
 }
 // Presentations: "slides" is a PowerPoint file, and "deck" the same slides as a PDF.
 export { LOOKS, front } from './design.js';
+export { isFree, mark, textOf as designText } from './free.js';
 export const lookOf = (md, look) => ds.lookOf(look || ds.front(md).meta.look, md).key;
-export const make = async (fmt, md, title, opts) => /^(slides|deck)$/.test(fmt) ? (await import('./slides.js'))[fmt === 'slides' ? 'makeSlides' : 'makeDeck'](md, title, opts) : (fmt === 'word' ? makeWord : makePdf)(md, title, opts);
-export const check = async (fmt, md, title, opts) => /^(slides|deck)$/.test(fmt) ? (await import('./slides.js')).check(md, title, opts) : '';
+// A design that the AI made by itself is HTML. Everything else is Markdown, which gets a look.
+const deck = fmt => /^(slides|deck)$/.test(fmt);
+function plan(fmt, md, opts = {}) {
+  if (!free.isFree(md)) return { md, opts }; const kind = free.kindOf(md), ready = Object.hasOwn(ds.LOOKS, opts.look || '') || opts.seed;
+  if (!ready && (kind === 'deck' ? deck(fmt) || fmt === 'pdf' : fmt === 'pdf')) return { free: kind };
+  return { md: free.toMd(md, deck(fmt) ? 'deck' : 'page').md, opts: ready ? opts : { ...opts, look: free.lookFrom(md) } };
+}
+export async function make(fmt, md, title, opts) { const p = plan(fmt, md, opts); if (p.free) return fmt === 'slides' ? free.slides(md, title, opts) : free.pdf(md, title, opts, p.free); return build(fmt, p.md, title, p.opts); }
+const build = async (fmt, md, title, opts) => /^(slides|deck)$/.test(fmt) ? (await import('./slides.js'))[fmt === 'slides' ? 'makeSlides' : 'makeDeck'](md, title, opts) : (fmt === 'word' ? makeWord : makePdf)(md, title, opts);
+export const check = async (fmt, md, title, opts) => plan(fmt, md, opts).free ? free.check(md, plan(fmt, md, opts).free, opts) : free.isFree(md) ? '' : /^(slides|deck)$/.test(fmt) ? (await import('./slides.js')).check(md, title, opts) : '';
 
 /* Reading */
 async function openPdf(blob) {
