@@ -144,7 +144,7 @@ export function adminPage(x) {
     },
     skills() {
       if (skill) return `<button class="back" id="sBack">${ICON.go}<span>Skills</span></button><form id="sForm"><label for="sName">Name</label><input id="sName" maxlength="80" value="${esc(skill.name)}"><label for="sWhen">When should Olad use it?</label><input id="sWhen" maxlength="400" value="${esc(skill.when)}" placeholder="For example: Writing invoices for my shop"><label for="sText">What should it know or do?</label><textarea id="sText" rows="14" maxlength="60000">${esc(skill.text)}</textarea><div class="btns"><button class="solid">Save skill</button>${skill.own ? `<button type="button" class="line" id="sGone">${skill.built ? 'Back to the original' : 'Delete skill'}</button>` : ''}</div></form>`;
-      return `<p>Olad opens a skill by itself when a task needs it. Turn them off, change them, or write your own.</p><button class="line" id="sNew">Write a skill</button>${x.skills.box(true)}<h3>All skills</h3><ul class="rows">${A.skills.map(s => `<li><button data-skill="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.when)}${s.own ? s.built ? ' · changed by you' : ' · yours' : ''}</small></button><label class="switch"><input type="checkbox" role="switch" data-on="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.on ? 'checked' : ''}></label></li>`).join('')}</ul>`;
+      return `<p>Olad opens a skill by itself when a task needs it. Turn them off, change them, or write your own.</p><button class="line" id="sNew">Write a skill</button>${x.skills.box(true)}<h3>All skills (${A.skills.length})</h3>${x.skills.filter(A.skills.length)}<ul class="rows">${A.skills.map(s => `<li><button data-skill="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.when)}${s.own ? s.built ? ' · changed by you' : ' · yours' : ''}</small></button><label class="switch"><input type="checkbox" role="switch" data-on="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.on ? 'checked' : ''}></label></li>`).join('')}</ul>`;
     },
     apps() {
       return `<p>Calendars, Blender and most other apps need nothing here. Each user connects their own in Settings, under Connections.</p><h3>GitHub</h3>
@@ -153,7 +153,7 @@ export function adminPage(x) {
         <form id="gForm"><label for="gId">Client ID</label><input id="gId" autocomplete="off" spellcheck="false" value="${esc(A.google.id)}"><label for="gSecret">Client secret</label><input id="gSecret" type="password" autocomplete="off" placeholder="${A.google.secret ? 'Saved. Leave empty to keep it.' : ''}"><button class="solid">Save</button></form><p class="hint">While Google has not checked your app, only people that you add there as test users can connect.</p>`;
     },
   };
-  function draw() { if (timer) return; $('admBody').innerHTML = VIEW[tab](); if (tab === 'keys') link(); }
+  function draw() { if (timer) return; $('admBody').innerHTML = VIEW[tab](); if (tab === 'keys') link(); if (tab === 'skills') x.skills.sift(); }
   function flush() { if (!timer) return; clearTimeout(timer); timer = 0; const v = $('aText')?.value; if (v !== undefined && v !== A.instructions) return api('admin/set', { instructions: v }).then(r => { A = r; if ($('aSaved')) $('aSaved').textContent = 'Saved for all users.'; }, e => toast(e?.error || 'The instructions could not be saved. Try again.')); }
   $('adm').addEventListener('close', flush);
   $('admBody').addEventListener('input', e => {
@@ -184,7 +184,7 @@ export function adminPage(x) {
     else if (b.id === 'ghGone') { if (b.classList.contains('armed')) set({ github: null }, 'Removed. Users who connected this way have to connect again.'); else { b.classList.add('armed'); b.textContent = 'Tap again to remove it'; } }
     else if (b.id === 'ghMake') github();
     else if (b.id === 'sNew') { skill = { id: 'own-' + Math.random().toString(36).slice(2, 9), name: '', when: '', text: '' }; draw(); $('sName').focus(); }
-    else if (d.skill) { skill = A.skills.find(s => s.id === d.skill); draw(); $('adm').scrollTop = 0; }
+    else if (d.skill) { const s = A.skills.find(s => s.id === d.skill); b.disabled = true; api('admin/skill', { id: s.id }).then(r => { if (tab !== 'skills') return; skill = { ...s, text: r.text }; draw(); $('adm').scrollTop = 0; }, e => { b.disabled = false; toast(e?.error || 'This skill could not be opened. Try again.'); }); }
     else if (b.id === 'sBack') { skill = null; draw(); }
     else if (b.id === 'sGone') { const id = skill.id; skill = null; set({ skill: { id, gone: true } }, ''); }
   });

@@ -60,6 +60,7 @@ export class Accounts extends DurableObject {
   limit(k, x) { this.shared.limit(k, x); }
   broke(p, id) { this.shared.broke(p, id); }
   pace(p, id, ms) { this.shared.pace(p, id, ms); }
+  skill(id) { return this.shared.skill(id); }
   config(id) { return this.shared.forRun(this.admin(id)); }
   // For calls that the page makes itself. A limit an hour keeps one user from using up everything.
   relayed(token, chat) {
@@ -69,6 +70,7 @@ export class Accounts extends DurableObject {
   manage(token, op, x) {
     const u = this.me(token); if (!u) return { error: 'session' }; if (!this.admin(u.id)) return { error: 'owner' };
     let r = {};
+    if (op === 'skill') return this.shared.skill(x.id) || { error: 'request' };
     if (op === 'set') r = this.shared.set(x);
     else if (op === 'key') r = Object.hasOwn(SERVICES, x.p) && x.p !== 'cloudflare' && x.p !== 'classic' && goodKey(x.key) && x.key !== SHARE ? this.shared.addKey(x.p, x.key) : { error: 'request' };
     else if (op === 'api') r = x.url ? this.shared.putApi(x) : this.shared.addKey(x.id, x.key);
@@ -264,17 +266,19 @@ export class Accounts extends DurableObject {
       const [name, open] = (req.headers.get('X-Drive') || '').split(' ');
       const accounts = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')), cfg = await accounts.config(this.ctx.id.name.split(' ')[1]);
       this.run.locked = req.headers.get('X-Lock') || '';
-      this.run.shared = { cfg, picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
+      this.run.shared = { cfg, skill: id => accounts.skill(id), picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
       const whose = this.ctx.id.name.split(' ')[1]; this.run.told = x => accounts.tellUser(whose, x, this.site); this.run.skill = getSkills; this.run.limit = (k, x) => accounts.limit(k, x); this.run.broke = (p, id) => accounts.broke(p, id); this.run.pace = (p, id, ms) => accounts.pace(p, id, ms);
       this.run.who = { user: whose, site: this.site };
       const mine = req.headers.get('X-Files'), origin = req.headers.get('X-Origin') || `https://${this.site}`; this.work ??= new Work(this.env.BROWSER);
+      // A file of the chat or a skill of the user, once the page has saved it to the account.
+      const stored = this.run.stored = async id => {
+        if (!mine || !/^[\w-]{1,40}$/.test(id || '')) return null; const box = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('files ' + whose)), all = [];
+        for (let n = 1, i = 0; i < n && i < MAX_PARTS; i++) { const p = await box.getPart(Buffer.from(mine, 'base64'), id, i); if (p.error) return null; n = p.parts; all.push(Buffer.from(p.data)); } return Buffer.concat(all);
+      };
       if (open) this.run.alone = {
         browse: job => this.work.run(job, this.ctx.id.name.slice(4), origin, this.run.ctl.signal),
         bytes: async path => { const r = await boxAt(this.env, name).fetch('https://drive/send?' + new URLSearchParams({ path, fmt: 'file' }), { headers: { 'X-Key': open } }); return r.ok ? Buffer.from(await r.arrayBuffer()) : null; },
-        old: async f => { // a file of the chat, once the page has saved it to the account
-          if (!mine || !/^[\w-]{1,40}$/.test(f?.id || '')) return null; const box = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('files ' + whose)), all = [];
-          for (let n = 1, i = 0; i < n && i < MAX_PARTS; i++) { const p = await box.getPart(Buffer.from(mine, 'base64'), f.id, i); if (p.error) return null; n = p.parts; all.push(Buffer.from(p.data)); } return Buffer.concat(all);
-        },
+        old: f => stored(f?.id),
       };
       this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
       if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
@@ -345,7 +349,7 @@ const ERRORS = {
   chat: [400, 'The service did not answer a test message. Check the base URL and the names of the models.'],
   same: [400, 'You already added this key.'],
   apis: [400, 'You can add 30 APIs. Remove one first.'],
-  skills: [400, 'There is no room for more skills. Delete one first.'],
+  skills: [400, 'This Olad has 1,000 added skills, which is the most it can hold. Delete one first.'],
   tasks: [400, 'You can have 10 scheduled tasks. Delete one first.'],
   past: [400, 'That time has already passed. Pick a later one.'],
   long: [413, 'This task is too long.'],
@@ -465,9 +469,9 @@ export default {
     if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat|key|images|edits)$/);
     if (relayed) { const r = token ? await db.relayed(token, !/^(models|key)$/.test(relayed[2])) : { error: 'session' }; return r.error ? fail(r.error) : relay(req, env, relayed[1], relayed[2], r.cfg); }
-    const manage = path.match(/^\/api\/admin\/(show|set|key|unkey)$/)?.[1];
+    const manage = path.match(/^\/api\/admin\/(show|set|key|unkey|skill)$/)?.[1];
     if (manage) {
-      if (+(req.headers.get('Content-Length') || 0) > 2e5) return fail('request');
+      if (+(req.headers.get('Content-Length') || 0) > 5e6) return fail('request');
       const x = await req.json().catch(() => null); if (!x) return fail('request');
       const r = token ? await db.manage(token, manage, x) : { error: 'session' }; return r.error ? fail(r.error) : json(r);
     }

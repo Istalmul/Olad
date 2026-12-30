@@ -9,7 +9,7 @@ import { goodKey, known, send } from './services.js';
 import { seal, unseal } from './seal.js';
 import { OWN } from './apis.js';
 import { open } from './tasks.js';
-import { okSkill } from './getskill.js';
+import { okHead } from './getskill.js';
 import { alone, canAlone } from './alone.js';
 
 const BEAT = 25e3, PING = 15e3, KEEP = 14 * 86400e3, LOOK = 100e3, PART = 1.5e6;
@@ -45,7 +45,7 @@ export class Run {
     return this.watch(key);
   }
   async work(job) {
-    const { keys, apps, zone, title, chat, skills, bring, ...ask } = job, mine = (Array.isArray(skills) ? skills : []).slice(0, 60).filter(okSkill); ask.zone = zone; ask.drive &&= !!this.files; const signal = this.ctl.signal, { cfg, picks } = this.shared, own = p => (keys[p] || []).filter(k => k !== SHARE);
+    const { keys, apps, zone, title, chat, skills, bring, ...ask } = job, mine = (Array.isArray(skills) ? skills : []).slice(0, 600).filter(okHead); ask.zone = zone; ask.drive &&= !!this.files; const signal = this.ctl.signal, { cfg, picks } = this.shared, own = p => (keys[p] || []).filter(k => k !== SHARE);
     // The owner's keys are used only for what the owner allows. A refused model is skipped, and the next one is asked.
     const call = caller(async (p, what, key, o) => {
       if (p !== 'cloudflare' && p !== 'classic' && !own(p).includes(key) && !may(cfg, picks, p, what, o.body)) throw { status: 403, shown: 'This model is not turned on for users.' };
@@ -67,7 +67,7 @@ export class Run {
         call, signal, pace: (p, id, ms) => { if (!own(p).length && cfg.open.some(m => m.p === p && m.id === id)) this.pace?.(p, id, ms)?.catch(() => {}); }, change: () => this.change(), note: t => { this.text = !this.lab && /^(Trying another model|The model stopped)/.test(t) ? '' : t; // users do not see how the models are switched
         this.change(); },
         picture: u => { if (typeof u === 'string' && !this.pics.includes(u)) { this.pics.push(u); this.tell({ pic: u }); } },
-        apps: links.tools.length ? links : null, skills: [...cfg.skills, ...mine], skill: this.skill, look: this.look && this.files && (async x => { const r = await this.look(x); signal.throwIfAborted(); return r; }),
+        apps: links.tools.length ? links : null, skills: [...cfg.skills, ...mine], openSkill: async s => mine.includes(s) ? JSON.parse(await this.stored?.(s.f) || 'null') : this.shared.skill(s.id), skill: this.skill, look: this.look && this.files && (async x => { const r = await this.look(x); signal.throwIfAborted(); return r; }),
         files: this.files && (async (op, x) => { const r = await this.files(op, x); if (op !== 'stop') signal.throwIfAborted(); return r; }),
         read: async (url, o) => { const x = await this.read(url, o); signal.throwIfAborted(); if (x.error) throw x.error; return x; },
       };

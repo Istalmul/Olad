@@ -2,6 +2,7 @@
 // They only fill in the reply (msg), so they work on the server while the page is closed.
 import { DAYS, good, next, clock } from './when.js';
 import { choiceOf, join, parts } from './question.js';
+import { listing, rank } from './know.js';
 import { placeIn, question, signIn, wasSaid } from './places.js';
 const text = d => ({ type: 'string', description: d }), tool = (name, description, properties, required) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const STEPS = tool('show_steps', 'Show the user the steps of a bigger task, and how far you are. Call it at the start, and again with all steps when some are done. Not for simple questions.', { steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['done', 'now', 'next'] } }, required: ['text', 'state'] } } }, ['steps']);
@@ -14,9 +15,10 @@ const LINK = names => tool('connect_app', `Connect one of the user's apps to you
 const ADD = tool('add_skill', 'Look up skills on GitHub that the user wants you to have, and give them a card to add them. The link is a repository or a folder with a SKILL.md.', { link: text('The GitHub link that the user gave') }, ['link']);
 const cut = (s, n) => String(s ?? '').trim().slice(0, n);
 
-// skills: [{ id, name, when, text }]. work: this is a bigger task. ask: the user is there to answer questions. project: the chat is in a project. helper: it was started by another chat.
-export function plan({ msg, skills = [], work, ask, project, helper, dates, plans, zone, offers = [], linked = {}, asked = [], how = '', texts = [], skill, change }) {
-  const SKILL = tool('use_skill', `Read know-how for a kind of task before you start on it. Use it when one of these fits:\n${skills.map(s => `- ${s.id}: ${s.when}`).join('\n')}`, { skill: { type: 'string', enum: skills.map(s => s.id) }, ...(skills.some(s => s.files?.length) ? { file: text('Only to open one of the files that belong to the skill') } : {}) }, ['skill']);
+// skills: [{ id, name, when }]. openSkill gives the text and files of one. words: what the user asks for, to find the skills that fit. work: this is a bigger task. ask: the user is there to answer questions. project: the chat is in a project. helper: it was started by another chat.
+export function plan({ msg, skills = [], work, ask, project, helper, dates, plans, zone, offers = [], linked = {}, asked = [], how = '', texts = [], words = '', openSkill, skill, change }) {
+  const know = listing(skills, words), extra = skills.some(s => s.files !== undefined || s.f);
+  const SKILL = tool('use_skill', `Read know-how for a kind of task before you start on it. Use it when one of these fits:\n${know.text}`, { skill: know.all ? { type: 'string', enum: skills.map(s => s.id) } : text('The name of the skill, as in the list'), ...(extra ? { file: text('Only to open one of the files that belong to the skill') } : {}), ...(know.all ? {} : { search: text('Instead of a name: a few English words about the task, to find other skills') }) }, know.all ? ['skill'] : []);
   const DO = {
     show_steps({ steps }) {
       const l = (Array.isArray(steps) ? steps : []).slice(0, 20).map(s => ({ t: cut(s?.text ?? s, 160), s: ['done', 'now'].includes(s?.state) ? s.state : 'next' })).filter(s => s.t); if (!l.length) return 'Give the list of steps.';
@@ -52,7 +54,13 @@ export function plan({ msg, skills = [], work, ask, project, helper, dates, plan
       let l; try { l = await skill(link); } catch (e) { return typeof e === 'string' ? e : 'The skill could not be read. Try again.'; }
       (msg.found ||= []).push({ link: cut(link, 300), names: l.map(s => s.name).slice(0, 60) }); change(); return `Found ${l.length}: ${l.slice(0, 30).map(s => cut(s.name, 60)).join(', ')}. The user has a card to look at ${l.length > 1 ? 'them and pick' : 'it'}. You have a skill only after they add it, from their next message on.`;
     },
-    use_skill({ skill, file }) { const s = skills.find(s => s.id === skill || s.name === skill); if (!s) return 'There is no such skill. There are: ' + skills.map(s => s.id).join(', '); if (!(msg.used ||= []).includes(s.name)) msg.used.push(s.name); change(); if (file) return s.files?.find(f => f.path === file)?.text || 'There is no such file in this skill.'; return s.text + (s.files?.length ? `\n\n[Files of this skill, which use_skill opens with "file": ${s.files.map(f => f.path).join(', ')}. To run a script, open it and give it to run_code.]` : ''); },
+    async use_skill({ skill, file, search }) {
+      const s = skills.find(s => s.id === skill || s.name === skill);
+      if (!s) { const l = rank(skills, search || skill || '').filter(x => x.p > 0).slice(0, 10).map(x => `- ${x.s.id}: ${x.s.when}`); return l.length ? `${search ? 'These may fit. Open one with "skill":' : 'There is no skill with this name. These are close:'}\n${l.join('\n')}` : 'There is no skill for this. Go on without one.'; }
+      let x; try { x = s.text !== undefined ? s : await openSkill(s); } catch (e) { console.error(e); } if (!x?.text) return 'This skill could not be opened. Go on without it.';
+      if (!(msg.used ||= []).includes(s.name)) msg.used.push(s.name); change(); if (file) return x.files?.find(f => f.path === file)?.text || 'There is no such file in this skill.';
+      return x.text + (x.files?.length ? `\n\n[Files of this skill, which use_skill opens with "file": ${x.files.map(f => f.path).join(', ')}. To run a script, open it and give it to run_code.]` : '');
+    },
   };
   return { tools: [...(skills.length ? [SKILL] : []), ...(work ? [STEPS] : []), ...(work || ask ? [ASK] : []), ...(dates ? [DATE] : []), ...(plans ? [TASK(clock(zone))] : []), ...(offers.length ? [LINK(offers)] : []), ...(skill ? [ADD] : []), ...(project ? [NOTE, ...(helper ? [] : [CHAT])] : [])], run: (name, x) => Object.hasOwn(DO, name) ? DO[name](x || {}) : '' };
 }

@@ -77,7 +77,7 @@ const mineHere = () => chats.filter(c => !!c.lab === LAB);
 // A message can be answered by several models. The reply on screen is in the chat, and it holds the others.
 const replies = m => [m, ...(m.others || [])];
 const filesIn = msgs => msgs.flatMap(replies).flatMap(m => m.files || []);
-const inUse = () => new Set([...chats, chat].filter(Boolean).flatMap(c => filesIn(c.msgs)).concat(tray).map(f => f.id));
+const inUse = () => new Set([...chats, chat].filter(Boolean).flatMap(c => filesIn(c.msgs)).concat(tray).map(f => f.id).concat((S.skills || []).map(s => s.f).filter(Boolean)));
 // Deletes the files of removed messages, unless something else still shows them.
 function sweep(msgs) {
   const used = inUse(), ids = filesIn(msgs).map(f => f.id).filter(id => !used.has(id));
@@ -540,7 +540,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: msg.run.fast || false, look: !!msg.run.look, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : []), ...(byHand ? dev.tools() : [])],
-      title: c.title, chat: c.id, skills: own.forJob(), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
+      title: c.title, chat: c.id, skills: msg.n || draws ? [] : await own.forJob([...history.filter(m => m.role === 'user').slice(-3).map(m => m.content), last?.content || ''].join('\n').slice(-6000), !!msg.run.pack), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, ask: !msg.run.pack && !!last?.content, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive: !msg.n && !fmt && !draws, folders: [...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
@@ -1187,7 +1187,10 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, tell, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, tell, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: l => adm.run('set', { skills: l }),
+  // Files that belong to the settings, such as skills. They are saved to the account like the files of chats.
+  keepFiles: async l => { const ids = []; for (const b of l) { const id = files.newId(); await files.put(id, b); ids.push(id); } return ids; }, sendFiles: ids => { todo.push(...ids); }, waits: id => todo.includes(id),
+  dropFiles: ids => { const used = inUse(), l = ids.filter(id => id && !used.has(id)); if (!l.length) return; files.drop(l); trash.push(...l.filter(id => !todo.includes(id))); todo = todo.filter(id => !l.includes(id)); keep(); queueSync(); }, admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
   get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; addOwn(); for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx);
@@ -1318,11 +1321,12 @@ async function pass() {
   }
   for (let ids; (ids = old.splice(0, 40)).length;) { await api('run/stop?' + new URLSearchParams({ user: user.id, id: ids.join() }), {}); ended = ended.filter(x => !ids.includes(x)); keep(); }
   resume(); plans.news();
-  for (const id of [...todo]) {
+  const wait = [...todo]; // some at a time, because adding many skills makes many small files
+  await Promise.all([1, 2, 3, 4, 5].map(async () => { for (let id; (id = wait.shift());) {
     if (stuck.has(id)) { safe = false; continue; }
     try { await files.upload(id); todo = todo.filter(x => x !== id); if (!inUse().has(id)) trash.push(id); keep(); }
-    catch (x) { if (x.code !== 'files') throw x; stuck.add(id); safe = false; toast(x.error); }
-  }
+    catch (x) { if (x.code !== 'files') { wait.length = 0; throw x; } if (!stuck.size) toast(x.error); stuck.add(id); safe = false; }
+  } }));
   while (trash.length) { const ids = trash.slice(0, 100); await files.dropRemote(ids); trash = trash.filter(x => !ids.includes(x)); keep(); }
   return safe;
 }
