@@ -89,7 +89,7 @@ public class Hands extends AccessibilityService {
   private JSONObject post(String what, JSONObject body, int wait) throws IOException, JSONException {
     HttpURLConnection c = (HttpURLConnection) new URL(Site.URL + "/api/bridge/" + what).openConnection(); line = c; boolean good = false;
     try {
-      c.setRequestMethod("POST"); c.setConnectTimeout(15_000); c.setReadTimeout(wait); c.setInstanceFollowRedirects(false); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Olad-Code", code); c.setRequestProperty("User-Agent", "Olad-Phone/1.2");
+      c.setRequestMethod("POST"); c.setConnectTimeout(15_000); c.setReadTimeout(wait); c.setInstanceFollowRedirects(false); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Olad-Code", code); c.setRequestProperty("User-Agent", "Olad-Phone/1.3");
       byte[] b = body.toString().getBytes(StandardCharsets.UTF_8); c.setFixedLengthStreamingMode(b.length); try (OutputStream o = c.getOutputStream()) { o.write(b); }
       if (c.getResponseCode() != 200) throw new IOException("Olad answered with error " + c.getResponseCode());
       ByteArrayOutputStream all = new ByteArrayOutputStream(); try (InputStream i = c.getInputStream()) { byte[] part = new byte[8192]; for (int n; (n = i.read(part)) > 0;) { all.write(part, 0, n); if (all.size() > 400_000) throw new IOException("Too long"); } }
@@ -98,7 +98,7 @@ public class Hands extends AccessibilityService {
   }
   private boolean live(int mine) { return on && turn == mine; }
   private void listen(int mine) {
-    int bad = 0; JSONObject hello = new JSONObject(); try { hello.put("about", Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE).put("wait", true).put("v", 3); } catch (JSONException ignored) {}
+    int bad = 0; JSONObject hello = new JSONObject(); try { hello.put("about", Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE).put("wait", true).put("v", 4); } catch (JSONException ignored) {}
     while (live(mine)) {
       try {
         JSONObject job = post("poll", hello, 40_000); bad = 0; if (!live(mine)) return; note = "Waiting for a task from your chats.";
@@ -169,7 +169,7 @@ public class Hands extends AccessibilityService {
       boolean words = list.size() > 3 || most > 0, there = opening.isEmpty() || opening.equals(pkg) || all > 4000, moved = rest == 0 || !text.equals(old) || all > 1100;
       if (there && words && moved && !loading && now - since >= rest) break;
       if (most > 0 ? all > most : there && words && all > (loading ? 5000 : 2200 + rest)) break; // some screens never stand still, such as a video
-      if (most == 0 && all > 6000 || there && list.size() > 0 && all > 3000 && !loading && now - since >= 1000) break; // a screen with few words
+      if (most == 0 && all > 6000 || there && list.size() > 0 && all > (opening.isEmpty() ? 1500 : 3000) && !loading && now - since >= 1000) break; // a screen with few words
     }
     seen = before; opening = "";
     items = list; itemsOf = pkg;
@@ -228,6 +228,7 @@ public class Hands extends AccessibilityService {
       if (level == Code.ALL && !Rules.search(meaning(n)) && !ask("Press Enter in " + name(pkg) + "?", text, "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF; if (gone(n, pkg)) return "!The screen changed. Look again.";
       return n.performAction(AccessibilityAction.ACTION_IME_ENTER.getId()) ? "Pressed Enter." : "!Enter does not work here. Tap the button for it.";
     }
+    if (a.equals("drag") || a.equals("zoom")) return fingers(j, r, pkg, level, mine);
     if (!a.equals("tap") && !a.equals("hold")) return "!There is no such action."; boolean hold = a.equals("hold"); int x = j.optInt("x", -1), y = j.optInt("y", -1);
     if (n == null) { Rect b = new Rect(); r.getBoundsInScreen(b); if (!b.contains(x, y)) return "!Give the number of an item, or a place on the screen."; if (mineAt(x, y)) return "!Olad’s own buttons are only for the user."; n = at(r, x, y); }
     AccessibilityNodeInfo t = n; while (t != null && !(hold ? t.isLongClickable() : t.isClickable())) t = t.getParent(); String what = t != null ? meaning(t) : n == null ? "" : meaning(n);
@@ -240,7 +241,19 @@ public class Hands extends AccessibilityService {
     }
     if (item > 0 && t != null && t.performAction(hold ? AccessibilityNodeInfo.ACTION_LONG_CLICK : AccessibilityNodeInfo.ACTION_CLICK)) return "Tapped.";
     if (item > 0) { Rect b = new Rect(); n.getBoundsInScreen(b); x = b.centerX(); y = b.centerY(); if (mineAt(x, y)) return "!Olad’s own button covers this. Swipe first."; }
-    Path p = new Path(); p.moveTo(x, y); return gesture(p, hold ? 700 : 60) ? "Tapped." : "!The tap did not work.";
+    Path p = new Path(); p.moveTo(x, y); return gesture(hold ? 700 : 60, p) ? "Tapped." : "!The tap did not work.";
+  }
+  /** One finger that moves from a place to another, or two that spread or close. A slider can also pay or confirm, so its words count as those of a button do. */
+  private String fingers(JSONObject j, AccessibilityNodeInfo r, String pkg, int level, int mine) throws Exception {
+    boolean zoom = j.optString("action").equals("zoom"); Rect b = new Rect(); r.getBoundsInScreen(b); int x = j.optInt("x", -1), y = j.optInt("y", -1), x2 = zoom ? x : j.optInt("x2", -1), y2 = zoom ? y : j.optInt("y2", -1);
+    if (!b.contains(x, y) || !b.contains(x2, y2)) return "!Give places on the screen."; if (mineAt(x, y) || mineAt(x2, y2)) return "!Olad’s own buttons are only for the user.";
+    if (zoom) {
+      int far = Math.min(b.width() / 3, Math.min(Math.min(x - b.left, b.right - x), Math.max(b.width() / 6, 60)) - 2); if (far < 30) return "!This is too close to the edge."; int near = Math.max(12, far / 5), from = j.optBoolean("out") ? far : near, to = j.optBoolean("out") ? near : far;
+      Path left = new Path(), right = new Path(); left.moveTo(x - from, y); left.lineTo(x - to, y); right.moveTo(x + from, y); right.lineTo(x + to, y); return gesture(400, left, right) ? "Zoomed." : "!The zoom did not work.";
+    }
+    AccessibilityNodeInfo n = at(r, x, y); String what = n == null ? "" : meaning(n);
+    if (level < Code.NEVER && (Rules.everyTap(pkg) || (level == Code.ALL ? Rules.ask(what) : Rules.big(what)))) { if (!ask("Move " + (what.isEmpty() ? "something" : "“" + cut(what, 80) + "”") + " in " + name(pkg) + "?", j.optString("goal"), "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF; if (!samePackage(pkg)) return "!The screen changed. Look again."; }
+    Path p = new Path(); p.moveTo(x, y); p.lineTo(x2, y2); return gesture(600, p) ? "Moved it." : "!The move did not work.";
   }
   private boolean samePackage(String pkg) { AccessibilityNodeInfo r = root(); return r != null && pkg.equals(str(r.getPackageName())); }
   private boolean gone(AccessibilityNodeInfo n, String pkg) { return !samePackage(pkg) || !n.refresh() || !n.isVisibleToUser(); }
@@ -255,11 +268,12 @@ public class Hands extends AccessibilityService {
       case "down": p.moveTo(cx, cy + dy); p.lineTo(cx, cy - dy); break; case "up": p.moveTo(cx, cy - dy); p.lineTo(cx, cy + dy); break;
       case "right": p.moveTo(cx + dx, cy); p.lineTo(cx - dx, cy); break; case "left": p.moveTo(cx - dx, cy); p.lineTo(cx + dx, cy); break; default: return "!Say up, down, left or right.";
     }
-    return gesture(p, 350) ? "Moved " + to + "." : "!The swipe did not work.";
+    return gesture(350, p) ? "Moved " + to + "." : "!The swipe did not work.";
   }
-  private boolean gesture(Path p, long ms) {
+  private boolean gesture(long ms, Path... all) {
     CountDownLatch done = new CountDownLatch(1); boolean[] ok = { false }; boolean under = cover != null; if (under) { through(true); SystemClock.sleep(200); }
-    boolean sent = dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, ms)).build(), new GestureResultCallback() { @Override public void onCompleted(GestureDescription g) { ok[0] = true; done.countDown(); } @Override public void onCancelled(GestureDescription g) { done.countDown(); } }, ui);
+    GestureDescription.Builder g0 = new GestureDescription.Builder(); for (Path p : all) g0.addStroke(new GestureDescription.StrokeDescription(p, 0, ms));
+    boolean sent = dispatchGesture(g0.build(), new GestureResultCallback() { @Override public void onCompleted(GestureDescription g) { ok[0] = true; done.countDown(); } @Override public void onCancelled(GestureDescription g) { done.countDown(); } }, ui);
     if (sent) try { done.await(4, TimeUnit.SECONDS); } catch (InterruptedException ignored) {} if (under) through(false); return ok[0];
   }
   private String openApp(String want) {

@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { publicUrl, resolves, AGENT } from './web.js';
 import { between } from './ical.js';
 import { outside } from '../public/web.js';
+import { instant } from '../public/pick.js';
 
 const VERSION = '2025-06-18', TIME = 60e3, FEW = 12;
 const text = d => ({ type: 'string', description: d }), tool = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
@@ -185,10 +186,10 @@ async function blender(l, { code }, c) {
 /* ---- The user's Android phone, with the Olad Phone app (android/, src/bridge.js) ---- */
 const WHY = text('What this step is for, in a few words for the user');
 const STEP = {
-  action: { type: 'string', enum: ['open_app', 'open_link', 'tap', 'hold', 'type', 'enter', 'swipe', 'back', 'home', 'recent', 'notifications', 'wait'], description: 'open_link opens a web address in its own app, or in the browser: https://www.youtube.com/results?search_query=rice+farming is a search in YouTube. type puts text in a field in place of what is there. enter is the Enter key of the keyboard. swipe shows more in a direction.' },
+  action: { type: 'string', enum: ['open_app', 'open_link', 'tap', 'hold', 'type', 'enter', 'swipe', 'back', 'home', 'recent', 'notifications', 'drag', 'zoom', 'wait'], description: 'open_link opens a web address in its own app, or in the browser: https://www.youtube.com/results?search_query=rice+farming is a search in YouTube. type puts text in a field in place of what is there. enter is the Enter key of the keyboard. swipe shows more in a direction. drag moves a finger from x,y to x2,y2, for sliders, crop corners, charts and things that can be moved. zoom spreads two fingers at x,y, or closes them with "out": true.' },
   app: text('For open_app: the name of the app'), url: text('For open_link: the address, with https://'),
   find: text('For tap, hold, type and enter: words of the button or field, as they stand on the screen. Works on a screen that is not there yet: the phone waits until it shows.'),
-  item: { type: 'integer', description: 'In place of find: the number in the last list. Only for the first step.' }, x: { type: 'integer', description: 'For tap and hold without find or item: the place on the screen' }, y: { type: 'integer' },
+  item: { type: 'integer', description: 'In place of find: the number in the last list. Only for the first step.' }, x: { type: 'integer', description: 'For drag, zoom, and tap and hold without find or item: the place on the screen' }, y: { type: 'integer' }, x2: { type: 'integer', description: 'For drag: where it ends' }, y2: { type: 'integer' }, out: { type: 'boolean', description: 'For zoom: true to see more, false to see closer' },
   text: text('For type'), seconds: { type: 'integer', description: 'For wait: at most how long, up to 30. It ends once the screen stands still, such as when another AI has finished writing.' }, direction: { type: 'string', enum: ['down', 'up', 'left', 'right'], description: 'For swipe: where to look further' },
 };
 const PHONE = [
@@ -212,17 +213,24 @@ export function seek(t, find, action) {
   }
   return best || (action === 'type' && l.length === 1 ? l[0].n : 0);
 }
+// The picture of the screen is smaller than the screen, and models point at places in the picture.
+function scale(shot, t) {
+  const b = Buffer.from(shot.slice(shot.indexOf(',') + 1, shot.indexOf(',') + 90001), 'base64'), wide = +/ Screen: (\d+) by/.exec(t || '')?.[1]; let w = 0, h = 0;
+  for (let i = 2; b[0] === 0xff && b[1] === 0xd8 && i + 9 < b.length && b[i] === 0xff; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) { h = b.readUInt16BE(i + 5); w = b.readUInt16BE(i + 7); break; }
+  return w && wide && Math.abs(wide / w - 1) > .02 ? `The picture is ${w} by ${h}. A place in it, times ${+(wide / w).toFixed(3)}, is the place on the screen, which x and y mean.` : '';
+}
 // The phone asks the user itself, as far as the user chose there, so no answer here can skip that. "chat" changes with every message, so each task is asked.
 async function usePhone(l, name, x, c) {
   const s = v => String(v ?? ''), n = v => Number.isInteger(v) ? v : -1, words = s(c.words).slice(0, 300), chat = createHash('sha256').update(s(c.chat) + '\n' + s(c.words)).digest('hex'), goal = s(x.goal).slice(0, 200), line = c.bridge(l.token); c.phone = l;
-  const send = (op, a = {}, see = false) => { c.signal?.throwIfAborted(); return line.tell(JSON.stringify({ op, chat, words, goal, action: s(a.action), item: Math.max(0, n(a.item)), x: n(a.x), y: n(a.y), text: s(a.text).slice(0, 5000), app: s(a.app).slice(0, 80), url: s(a.url).slice(0, 2000), seconds: Math.max(0, n(a.seconds)), behind: x.behind === true, direction: s(a.direction), see: see && !!c.sees })); };
+  const send = (op, a = {}, see = false) => { c.signal?.throwIfAborted(); return line.tell(JSON.stringify({ op, chat, words, goal, action: s(a.action), item: Math.max(0, n(a.item)), x: n(a.x), y: n(a.y), x2: n(a.x2), y2: n(a.y2), out: a.out === true, text: s(a.text).slice(0, 5000), app: s(a.app).slice(0, 80), url: s(a.url).slice(0, 2000), seconds: Math.max(0, n(a.seconds)), behind: x.behind === true, direction: s(a.direction), see: see && !!c.sees })); };
   const old = async () => c.old ??= line.look ? (await line.look()).v < 3 : false, had = c.screen || '';
-  const answer = async (r, before = '', after = '') => { if (/^App: /m.test(r.text || '')) c.screen = r.text; const t = r.error ? TROUBLE[r.error] || r.error : r.text, more = await old() && !c.told ? '\n\n' + OLD : ''; c.told = true; return { text: outside([before, t, after].filter(Boolean).join('\n'), 'an app on the user’s phone') + more, shot: r.shot }; };
+  const answer = async (r, before = '', after = '') => { if (r.shot) after = [after, scale(r.shot, r.text || c.screen)].filter(Boolean).join('\n'); if (/^App: /m.test(r.text || '')) c.screen = r.text; const t = r.error ? TROUBLE[r.error] || r.error : r.text, more = await old() && !c.told ? '\n\n' + OLD : ''; c.told = true; return { text: outside([before, t, after].filter(Boolean).join('\n'), 'an app on the user’s phone') + more, shot: r.shot }; };
   if (name !== 'phone_do') { const r = await send(name === 'phone_screen' ? 'look' : 'apps', {}, true); return r.error ? TROUBLE[r.error] || r.error : answer(r); }
   const steps = (Array.isArray(x.steps) && x.steps.length ? x.steps : [x]).slice(0, 10), did = []; let r = null, screen = had;
   const stop = (i, why, r) => answer(r || { text: screen }, `${did.length ? did.join('\n') + '\n' : ''}Step ${i + 1} was not done${steps.length > i + 1 ? ', and nor were the steps after it' : ''}: ${why}`);
   for (const [i, a] of steps.entries()) {
     if (!a || typeof a !== 'object') return stop(i, 'it is not a step.');
+    if (/^(drag|zoom)$/.test(a.action) && line.look && (await line.look()).v < 4) return stop(i, 'this needs version 1.3 of the Olad Phone app. The user can get it in Olad under Settings, Connections, Android phone.');
     const aim = /^(tap|hold|type|enter)$/.test(a.action), step = { ...a };
     if (aim && s(a.find).trim() || /^(type|enter)$/.test(a.action) && !(a.item > 0)) {
       step.item = 0; const end = Date.now() + 8000;
@@ -235,18 +243,19 @@ async function usePhone(l, name, x, c) {
       const at = t => { const o = listOf(t).find(o => o.n === a.item); return o && o.kind + o.words; }; if (!at(had) || at(had) !== at(screen)) return stop(i, 'the numbers have changed since. Use find, or the numbers of this screen.');
     }
     r = await send('do', step);
+    if (r.error === 'off') return { ...await stop(i, TROUBLE.off, { text: '' }), off: true };
     if (r.error) return stop(i, TROUBLE[r.error] || r.error, { text: '' });
     if (!/^App: /m.test(r.text)) { const why = r.text; const now = /not allow|stopped|locked|does not (look|work|open)/.test(why) ? { text: '' } : await send('look'); return stop(i, why, now.error ? { text: '' } : now); }
     screen = r.text; did.push(`Step ${i + 1}: ${screen.slice(0, screen.search(/^App: /m)).trim() || 'Done.'}`);
   }
   // Most screens can be read as words, which is much quicker than a picture. The others are looked at.
-  if (c.sees && listOf(screen).filter(o => o.words).length < 4) { const look = await send('look', {}, true); if (!look.error && /^App: /m.test(look.text)) r = look; }
-  return answer({ ...r, text: r.text.slice(r.text.search(/^App: /m)) }, did.join('\n'));
+  if (c.sees && (c.look || listOf(screen).filter(o => o.words).length < 4)) { const look = await send('look', {}, true); if (!look.error && /^App: /m.test(look.text)) r = look; }
+  return { ...await answer({ ...r, text: r.text.slice(r.text.search(/^App: /m)) }, did.join('\n')), done: true };
 }
 
 /* ---- All connections of a user together ---- */
 const FIND = tool('find_app_tools', '', { app: text(''), search: text('What it should do, such as "create page". Leave out to see all names.') }, ['app']), USE = tool('use_app_tool', 'Use one tool of a connected app. Look it up with find_app_tools first.', { app: text('The app'), tool: text('The exact name of the tool'), input: { type: 'object', description: 'What the tool needs' } }, ['app', 'tool']);
-// c: { files, bridge, self (Olad's own host), zone, signal, got, and for the phone chat, words (the user's message) and sees (pictures) }
+// c: { files, bridge, self (Olad's own host), zone, signal, got, and for the phone chat, words (the user's message), sees (pictures) and look (the task needs them) }
 export function connect(links, c) {
   const tools = [], own = new Map, big = [], used = new Set;
   for (const l of (Array.isArray(links) ? links : []).slice(0, 20)) {
@@ -268,7 +277,7 @@ export function connect(links, c) {
     return null;
   };
   return {
-    c, tools, has: name => own.has(name) || (big.length > 0 && /^(find_app_tools|use_app_tool)$/.test(name)),
+    c, tools, instant: words => own.has('phone_do') ? instant(words) : null, has: name => own.has(name) || (big.length > 0 && /^(find_app_tools|use_app_tool)$/.test(name)),
     // What the user has to allow first, or nothing. After a stranger's words came in, "always" does not count.
     asks(name, x, guarded) {
       const f = find(name, x); if (!f || f.read || (f.l.always && !guarded)) return null;
