@@ -1,4 +1,4 @@
-// Help while the user writes on the phone, asked by the Olad Phone app (android/, Help.java) when the user turned it on
+// Help while the user writes on the phone, asked by the Olad app (android/, Help.java) when the user turned it on
 // there: a better way to say a sentence, or a reply to what is on the screen. Nothing of it is stored here.
 import { calm } from '../public/talk.js';
 import { best } from '../public/pick.js';

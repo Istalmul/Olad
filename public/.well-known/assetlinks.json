@@ -1,0 +1,14 @@
+[
+ {
+  "relation": [
+   "delegate_permission/common.handle_all_urls"
+  ],
+  "target": {
+   "namespace": "android_app",
+   "package_name": "ng.olad.phone",
+   "sha256_cert_fingerprints": [
+    "8D:0F:14:70:77:5D:BA:12:73:E0:14:2B:71:C2:EF:20:AD:40:C0:9E:90:F8:D6:FB:63:E2:D9:34:6E:39:B5:3A"
+   ]
+  }
+ }
+]

@@ -20,6 +20,7 @@ public class RulesTest {
     is(Rules.wake("switch on my phone") && Rules.wake("wake up") && Rules.wake("Unlock my phone.") && Rules.wake("turn on the screen") && !Rules.wake("open phone settings") && !Rules.wake("turn on the light on my phone"), "knows when to wake the phone");
     for (String s : new String[] { "what is that", "What\u2019s this?", "what is the meaning of the word", "Google search the meaning of the word", "google it", "what does that mean", "who is she", "what is the latest message", "translate this", "what is on my screen" }) is(Rules.here(s), "asks about the screen: " + s);
     for (String s : new String[] { "open WhatsApp", "what is the capital of Ghana", "Google the meaning of ephemeral", "set an alarm for six", "play Burna Boy on YouTube" }) is(!Rules.here(s), "does not send the screen: " + s);
+    is(Rules.go("open WhatsApp") && Rules.go("please play Burna Boy") && !Rules.go("how do I open this") && !Rules.go("search for the meaning of this word") && !Rules.go("Sum up what is on my screen."), "knows what leads away from the screen");
     is(Rules.halt("stop") && Rules.halt("Thank you.") && !Rules.halt("stop the music") && Rules.sleep("go to sleep") && Rules.sleep("turn yourself off") && !Rules.sleep("turn off wifi"), "knows when to stop");
     System.out.println(bad == 0 ? "Rules: all good" : bad + " wrong"); if (bad > 0) System.exit(1);
   }

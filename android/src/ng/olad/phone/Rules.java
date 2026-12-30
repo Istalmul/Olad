@@ -27,8 +27,11 @@ final class Rules {
   private static final Pattern WAKE = Pattern.compile("^(please |can you |could you )*(wake( up)?|(switch|turn|power|put) on|unlock|open|light up)( up)? ?((my|the|this) )?(phone|screen|display)( up| on)?( please)?[.! ]*$|^(please )?wake up[.! ]*$|^(switch|turn|put) (my|the) (phone|screen) on[.! ]*$", Pattern.CASE_INSENSITIVE);
   private static final Pattern HERE = Pattern.compile("\\b(this|that|these|those) (word|phrase|sentence|name|song|thing|person|man|woman|guy|girl|place|product|text|post|video|picture|photo|image|comment|message|page|app|chart|one)s?\\b|\\bthe (word|phrase|sentence|text|post|video|picture|photo|image|caption|comment)s?\\b|\\b(my|the|this) screen\\b"
     + "|\\b(what|who|where|which|how much)('?s| is| are| was| does| do| did)? (that|this|these|those|it|he|she|they)\\b|\\b(google|search|translate|read|explain|define|summari[sz]e|meaning|look up|about|answer|reply to|mean)( of| for| up| me| by)? (it|this|that|these|those)\\b|\\b(latest|last|newest|new|recent) (message|chat|reply|text|comment)s?\\b|\\b(am i|i am|i'm|can you) (seeing|see|looking at|watching|reading)\\b", Pattern.CASE_INSENSITIVE);
+  private static final Pattern GO = Pattern.compile("^(please |can you |could you |just )*(open|launch|start|go to|google|search (google|youtube|the web|the internet|online) for|play|call|turn (on|off)|switch (on|off)|set)\\b", Pattern.CASE_INSENSITIVE);
   /** A question about what is on the screen now. Only then the screen goes along with the words. */
   static boolean here(String t) { return HERE.matcher(t.replace('\u2019', '\'')).find(); }
+  /** Words that lead away from this screen, such as "open WhatsApp". */
+  static boolean go(String t) { return GO.matcher(t).find() && !here(t); }
   /** What was said after Olad's name. Null when it was not called. */
   static String called(String t) { java.util.regex.Matcher m = NAME.matcher(t == null ? "" : t.replace('\u2019', '\'')); return m.matches() ? m.group(1).trim() : null; }
   static boolean halt(String t) { return HALT.matcher(t.replace('\u2019', '\'')).matches(); }
