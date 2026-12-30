@@ -1,5 +1,6 @@
 // Connects the AI to other systems: GitHub, calendars, Blender, the user's phone, and every service that has an MCP server (the common way
 // for AI apps to use other apps). The user's tokens come with each request and are never stored here.
+import { guide, nameless, stepsOf } from './apps.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { publicUrl, resolves, AGENT } from './web.js';
 import { between } from './ical.js';
@@ -224,9 +225,10 @@ async function usePhone(l, name, x, c) {
   const s = v => String(v ?? ''), n = v => Number.isInteger(v) ? v : -1, words = s(c.words).slice(0, 300), chat = createHash('sha256').update(s(c.chat) + '\n' + s(c.words)).digest('hex'), goal = s(x.goal).slice(0, 200), line = c.bridge(l.token); c.phone = l;
   const send = (op, a = {}, see = false) => { c.signal?.throwIfAborted(); return line.tell(JSON.stringify({ op, ...(c.voice ? { voice: c.voice } : {}), chat, words, goal, action: s(a.action), item: Math.max(0, n(a.item)), x: n(a.x), y: n(a.y), x2: n(a.x2), y2: n(a.y2), out: a.out === true, text: s(a.text).slice(0, 5000), app: s(a.app).slice(0, 80), url: s(a.url).slice(0, 2000), seconds: Math.max(0, n(a.seconds)), behind: x.behind === true, direction: s(a.direction), see: see && !!c.sees })); };
   const old = async () => c.old ??= line.look ? (await line.look()).v < 3 : false, had = c.screen || '';
-  const answer = async (r, before = '', after = '') => { if (r.shot) after = [after, scale(r.shot, r.text || c.screen)].filter(Boolean).join('\n'); if (/^App: /m.test(r.text || '')) c.screen = r.text; const t = r.error ? TROUBLE[r.error] || r.error : r.text, more = await old() && !c.told ? '\n\n' + OLD : ''; c.told = true; return { text: outside([before, t, after].filter(Boolean).join('\n'), 'an app on the user’s phone') + more, shot: r.shot }; };
+  const answer = async (r, before = '', after = '') => { if (r.shot) after = [after, scale(r.shot, r.text || c.screen)].filter(Boolean).join('\n'); if (/^App: /m.test(r.text || '')) c.screen = r.text; const t = r.error ? TROUBLE[r.error] || r.error : r.text, app = /^App: (.+?)\. Screen: /m.exec(r.text || '')?.[1], facts = [app, 'icons'].map(k => k && !(c.guided ||= new Set).has(k) && (k === 'icons' ? nameless(r.text) : guide(k)) || '').filter(Boolean); for (const k of facts) c.guided.add(k === nameless(r.text) ? 'icons' : app);
+    const more = (facts.length ? '\n\n' + facts.join('\n') : '') + (await old() && !c.told ? '\n\n' + OLD : ''); c.told = true; return { text: outside([before, t, after].filter(Boolean).join('\n'), 'an app on the user’s phone') + more, shot: r.shot }; };
   if (name !== 'phone_do') { const r = await send(name === 'phone_screen' ? 'look' : 'apps', {}, true); return r.error ? TROUBLE[r.error] || r.error : answer(r); }
-  const steps = (Array.isArray(x.steps) && x.steps.length ? x.steps : [x]).slice(0, 10), did = []; let r = null, screen = had;
+  const steps = stepsOf(x, had), did = []; let r = null, screen = had;
   const stop = (i, why, r) => answer(r || { text: screen }, `${did.length ? did.join('\n') + '\n' : ''}Step ${i + 1} was not done${steps.length > i + 1 ? ', and nor were the steps after it' : ''}: ${why}`);
   for (const [i, a] of steps.entries()) {
     if (!a || typeof a !== 'object') return stop(i, 'it is not a step.');
