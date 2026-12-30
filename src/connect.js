@@ -222,7 +222,7 @@ function scale(shot, t) {
 // The phone asks the user itself, as far as the user chose there, so no answer here can skip that. "chat" changes with every message, so each task is asked.
 async function usePhone(l, name, x, c) {
   const s = v => String(v ?? ''), n = v => Number.isInteger(v) ? v : -1, words = s(c.words).slice(0, 300), chat = createHash('sha256').update(s(c.chat) + '\n' + s(c.words)).digest('hex'), goal = s(x.goal).slice(0, 200), line = c.bridge(l.token); c.phone = l;
-  const send = (op, a = {}, see = false) => { c.signal?.throwIfAborted(); return line.tell(JSON.stringify({ op, chat, words, goal, action: s(a.action), item: Math.max(0, n(a.item)), x: n(a.x), y: n(a.y), x2: n(a.x2), y2: n(a.y2), out: a.out === true, text: s(a.text).slice(0, 5000), app: s(a.app).slice(0, 80), url: s(a.url).slice(0, 2000), seconds: Math.max(0, n(a.seconds)), behind: x.behind === true, direction: s(a.direction), see: see && !!c.sees })); };
+  const send = (op, a = {}, see = false) => { c.signal?.throwIfAborted(); return line.tell(JSON.stringify({ op, ...(c.voice ? { voice: c.voice } : {}), chat, words, goal, action: s(a.action), item: Math.max(0, n(a.item)), x: n(a.x), y: n(a.y), x2: n(a.x2), y2: n(a.y2), out: a.out === true, text: s(a.text).slice(0, 5000), app: s(a.app).slice(0, 80), url: s(a.url).slice(0, 2000), seconds: Math.max(0, n(a.seconds)), behind: x.behind === true, direction: s(a.direction), see: see && !!c.sees })); };
   const old = async () => c.old ??= line.look ? (await line.look()).v < 3 : false, had = c.screen || '';
   const answer = async (r, before = '', after = '') => { if (r.shot) after = [after, scale(r.shot, r.text || c.screen)].filter(Boolean).join('\n'); if (/^App: /m.test(r.text || '')) c.screen = r.text; const t = r.error ? TROUBLE[r.error] || r.error : r.text, more = await old() && !c.told ? '\n\n' + OLD : ''; c.told = true; return { text: outside([before, t, after].filter(Boolean).join('\n'), 'an app on the user’s phone') + more, shot: r.shot }; };
   if (name !== 'phone_do') { const r = await send(name === 'phone_screen' ? 'look' : 'apps', {}, true); return r.error ? TROUBLE[r.error] || r.error : answer(r); }
@@ -285,9 +285,9 @@ export function connect(links, c) {
       const input = name === 'use_app_tool' ? x?.input : x; return { link: f.l.id, app: f.l.name, what: what.slice(0, 300), detail: cut(name === 'blender_run' ? String(x?.code || '') : Object.entries(input || {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n'), 6000) };
     },
     // The reply is finished. The phone shows that over the app that is open, and goes back to the chat if the task was done behind it.
-    async finish(said, before) {
+    async finish(said, before, voice) {
       const l = c.phone || before && links.find(l => l?.k === 'phone'); if (!l) return; const line = c.bridge(l.token), at = await line.look(); if (!at.on || at.v < 3) return;
-      await line.tell(JSON.stringify({ op: 'end', text: String(said || '').replace(/```[^]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 400) }));
+      await line.tell(JSON.stringify({ op: 'end', ...(voice ? { voice } : {}), text: String(said || '').replace(/```[^]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, voice ? 1500 : 400) }));
     },
     async run(name, x) {
       if (name === 'find_app_tools') {

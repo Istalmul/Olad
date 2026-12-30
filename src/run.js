@@ -60,8 +60,8 @@ export class Run {
       const mine = cfg.instructions.trim() && [cfg.instructions.trim(), this.lab ? '' : PRIVATE].filter(Boolean).join('\n\n');
       if (mine) for (const k of ['tools', 'plain']) ask.sys[k] = ask.sys[k].map(s => [mine, s].filter(Boolean).join('\n\n'));
     }
-    const links = connect(apps, { files: this.files, bridge: this.bridge, self: this.self, zone, signal, chat, words: ask.words, sees: ask.sees?.includes('image'), look: ask.look === true });
-    this.links = links; this.phoned = !!ask.state?.phone; let end, here = false;
+    const links = connect(apps, { files: this.files, bridge: this.bridge, self: this.self, zone, signal, chat, words: ask.words, sees: ask.sees?.includes('image'), look: ask.look === true, voice: job.voice && chat });
+    this.voiced = job.voice === true; this.links = links; this.phoned = !!ask.state?.phone; let end, here = false;
     try {
       const io = {
         call, signal, pace: (p, id, ms) => { if (!own(p).length && cfg.open.some(m => m.p === p && m.id === id)) this.pace?.(p, id, ms)?.catch(() => {}); }, change: () => this.change(), note: t => { this.text = !this.lab && /^(Trying another model|The model stopped)/.test(t) ? '' : t; // users do not see how the models are switched
@@ -84,6 +84,10 @@ export class Run {
       end = { error: e?.shown || 'The reply stopped because of a problem. Try again.' };
     }
     if (this.over) return;
+    if (job.voice) { // asked by voice on the phone: the answer goes there, and nothing is kept
+      this.over = true; await links.finish(end.error ? 'I could not finish this. ' + plainly(end.error, zone) : this.shown().content || 'Done.', true, job.chat).catch(e => console.error(e));
+      this.close(); await this.storage.deleteAlarm(); await this.storage.deleteAll(); return;
+    }
     if (end.done || end.error) links.finish(end.error ? 'Olad could not finish this. Your chat says why.' : this.shown().content, this.phoned).catch(e => console.error(e));
     if (!this.lab && end.error) end.error = plainly(end.error, zone) + (cfg.admin && this.hit ? ' To see which limit it was, open Admin.' : '');
     this.flush();
@@ -153,7 +157,7 @@ export class Run {
     return new Response(Buffer.concat([line({ content, think, m, note: '', pics }), line({ end })]), { headers: HEADERS });
   }
   // Stops the reply if it is still being written, and forgets it.
-  async stop() { if (this.live && !this.over) this.links?.finish('You stopped it.', this.phoned).catch(() => {}); this.over = true; this.ctl?.abort(); this.close(); await this.storage.deleteAlarm(); await this.storage.deleteAll(); }
+  async stop() { if (this.live && !this.over && !this.voiced) this.links?.finish('You stopped it.', this.phoned).catch(() => {}); this.over = true; this.ctl?.abort(); this.close(); await this.storage.deleteAlarm(); await this.storage.deleteAll(); }
   // The task waits for the page. The title of the chat was not kept here, so the notification does not name it.
   async call() { const w = await this.storage.get('who'); if (w && !w.n) await this.callUser?.(w, { title: 'Olad', chat: w.chat, body: 'Open Olad so that your task can go on.' })?.catch(e => console.error(e)); }
   async alarm() {

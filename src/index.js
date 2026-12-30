@@ -8,6 +8,7 @@ import * as web from './web.js';
 import { Shared, SHARE, may } from './shared.js';
 import { Bridge } from './bridge.js';
 import { write } from './write.js';
+import { spoken, hear, forPage, goodId } from './voice.js';
 import { Work } from './alone.js';
 import * as apps from './connect.js';
 import { read } from '../public/web.js';
@@ -86,6 +87,16 @@ export class Accounts extends DurableObject {
     const u = this.one('SELECT user FROM phones WHERE code=?', code)?.user; if (!u || !this.one('SELECT 1 FROM users WHERE id=?', u)) return { error: 'link' };
     const all = this.admin(u); return this.allow('write ' + u, all ? 400 : 120, 60 * MIN) && this.allow('writes ' + u, all ? 3000 : 500, DAY) ? this.shared.forWriting() : { error: 'many' };
   }
+  // Words that the user said to that phone. A task counts like a message in a chat. Recordings have a limit of their own.
+  speaking(code, what) {
+    const u = this.one('SELECT user FROM phones WHERE code=?', code)?.user; if (!u || !this.one('SELECT 1 FROM users WHERE id=?', u)) return { error: 'link' };
+    const left = (Math.floor(Date.now() / DAY) + 1) * DAY - Date.now(), admin = this.admin(u);
+    if (what === 'hear') return this.allow('hear ' + u, admin ? 600 : 300, 60 * MIN) && this.allow('hears ' + u, admin ? 2000 : 800, left) ? {} : { error: 'many' };
+    if (what === 'say') { if (!this.allow('run ' + u, 600, 60 * MIN)) return { error: 'many' }; const all = this.allow('runs ' + u, this.shared.get('daily') * 5, left), day = this.allow('day ' + u, this.shared.get('daily'), left); if (!(all && day) && !admin) return { error: 'daily' }; }
+    return { user: u, cfg: this.shared.forWriting() };
+  }
+  leave(id, x) { return this.line.leave(id, x); }
+  take(id) { return this.line.take(id); }
   // A program on the user's computer or phone (src/bridge.js).
   get line() { return this.wire ??= new Bridge; }
   look() { return this.line.state(); }
@@ -401,12 +412,23 @@ async function bridge(req, env, what) {
   const code = req.headers.get('X-Olad-Code') || ''; if (!/^[a-z0-9]{24,64}$/.test(code) || +(req.headers.get('Content-Length') || 0) > 8e6) return fail('request');
   const x = await req.json().catch(() => null); if (!x) return fail('request');
   if (what === 'write') { const cfg = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).writing(sha('phone ' + code)); return json(cfg.error ? cfg : await write(env, cfg, x)); }
+  if (/^(say|hear|hush)$/.test(what)) {
+    const s = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).speaking(sha('phone ' + code), what); if (s.error) return json({ code: s.error, error: s.error === 'link' ? 'Connect this phone to your Olad account again.' : ERRORS[s.error][1] });
+    if (what === 'hear') return json(await hear(env, x));
+    if (!goodId(x.id)) return fail('request'); const run = env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${x.id}`)), site = new URL(req.url).hostname;
+    if (what === 'hush') { await run.fetch('https://run/stop', { method: 'POST' }); return json({}); }
+    const words = typeof x.words === 'string' ? x.words.trim().slice(0, 2000) : ''; if (!words) return fail('request');
+    if (forPage(words)) { await bridgeAt(env, code).leave(x.id, { words, aloud: x.aloud === true }); return json({ page: x.id }); }
+    const r = await run.fetch('https://run/start', { method: 'POST', body: JSON.stringify(spoken(x, code, s.cfg)), headers: { 'X-Key': Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64'), 'X-Site': site } });
+    await r.body?.cancel(); return r.ok ? json({ ok: true }) : fail('request');
+  }
   return json(what === 'poll' ? await bridgeAt(env, code).polled({ about: x.about, wait: x.wait === true, off: x.off === true, v: x.v }) : await bridgeAt(env, code).finished(x));
 }
 // Connections of the user to other systems (src/connect.js). The tokens in them are used and not kept.
 async function link(op, x, env, url, s, db) {
   const google = /^(login|finish|renew)$/.test(op) ? (await db.google()) : null, self = url.hostname, c = { self, bridge: code => bridgeAt(env, code), zone: x.zone, files: (o, y) => boxAt(env, s.name).files(o, s.key, y, self) };
   try {
+    if (op === 'said') return json(typeof x.link?.token === 'string' && goodId(x.id) && await c.bridge(x.link.token).take(x.id) || {}); // what the user told their phone, for a chat
     if (op === 'repo') return json(await apps.repoOf(x.link, x));
     if (op === 'check' && x.link?.k === 'phone' && typeof x.link.token === 'string') await db.phone(sha('phone ' + x.link.token), url.searchParams.get('user')); // the session was checked for this user
     if (op === 'check') return json(await apps.check(x.link, c));
@@ -453,7 +475,7 @@ export default {
       const h = new Headers(r.headers); h.set('Cache-Control', 'no-store'); h.set('X-Content-Type-Options', 'nosniff'); h.set('Content-Security-Policy', "sandbox; default-src 'none'"); return new Response(r.body, { headers: h });
     }
     if (req.method !== 'POST') return json({ error: 'Not found' }, 404);
-    const wire = path.match(/^\/api\/bridge\/(poll|done|write)$/)?.[1]; if (wire) return bridge(req, env, wire);
+    const wire = path.match(/^\/api\/bridge\/(poll|done|write|say|hear|hush)$/)?.[1]; if (wire) return bridge(req, env, wire);
     // Other sites cannot send these requests in a visitor's name.
     if (req.headers.get('Origin') !== url.origin) return fail('request');
 
@@ -487,7 +509,7 @@ export default {
       }
       const r = await db.manage(token, 'api', api); return r.error ? fail(r.error) : json({ ...r, added: api.id });
     }
-    const linked = path.match(/^\/api\/link\/(check|login|finish|renew|call|repo|skill)$/)?.[1];
+    const linked = path.match(/^\/api\/link\/(check|login|finish|renew|call|repo|skill|said)$/)?.[1];
     if (linked) {
       if (+(req.headers.get('Content-Length') || 0) > 3e6) return fail('request');
       const s = token && await db.driveKey(token, url.searchParams.get('user'), 'link'); if (!s) return fail('session'); if (s.error) return fail(s.error);

@@ -14,6 +14,9 @@ export class Bridge {
     const job = this.jobs.shift(); if (job || !wait) return job || {};
     return new Promise(ok => { const go = this.held = x => { clearTimeout(t); if (this.held === go) this.held = null; this.seen = Date.now(); ok(x); }, t = setTimeout(() => go({}), HOLD); });
   }
+  // What the user said for Olad's page, until that page asks for it.
+  leave(id, x) { this.left = { id, x, t: Date.now() }; return {}; }
+  take(id) { const l = this.left; if (!l || l.id !== id || Date.now() - l.t > 6e5) return null; this.left = null; return l.x; }
   fail(error, which = () => true) { for (const [id, go] of [...this.open]) if (which(id)) { this.open.delete(id); go({ error }); } }
   done({ id, text, error, picture }) {
     if (!this.gone) this.seen = Date.now(); const go = this.open.get(id); // the last answer can come after "off"

@@ -61,7 +61,7 @@ final class Help {
     String screen = b.length() > 4000 ? b.substring(b.length() - 4000) : b.toString(), key = p + "\n" + draft + "\n" + (draft.length() < LEAST ? screen : ""); if (key.equals(asked) || draft.length() > 0 && draft.length() < LEAST || draft.isEmpty() && screen.length() < 20) return;
     asked = key; last = SystemClock.elapsedRealtime(); waiting = true; int mine = ++turn; String code = Code.of(h), had = draft; JSONObject q = new JSONObject();
     try { q.put("app", h.name(p)).put("draft", draft).put("screen", screen).put("learned", new JSONArray(Code.learned(h))); if (mode == Code.EVERYTHING) q.put("watch", typing ? "writing" : "screen"); } catch (JSONException e) { waiting = false; return; }
-    out.execute(() -> { JSONObject a = null; try { a = ask(code, q); } catch (IOException | JSONException ignored) {} JSONObject got = a; ui.post(() -> { if (mine != turn) return; waiting = false; if (got != null && h.on() && !h.busy()) show(got, had, p); }); });
+    out.execute(() -> { JSONObject a = null; try { a = ask(code, "write", q, 15_000); } catch (IOException | JSONException ignored) {} JSONObject got = a; ui.post(() -> { if (mine != turn) return; waiting = false; if (got != null && h.on() && !h.busy()) show(got, had, p); }); });
   }
   // The words on the screen. False when it has a password field.
   private boolean words(AccessibilityNodeInfo n, StringBuilder b, int deep) {
@@ -69,10 +69,10 @@ final class Help {
     if (!n.isEditable()) { String t = Hands.str(n.getText()); if (t.isEmpty() && n.getChildCount() == 0) t = Hands.str(n.getContentDescription()); if (!t.isEmpty()) b.append(t.length() > 600 ? t.substring(0, 600) : t).append('\n'); }
     for (int i = 0; i < n.getChildCount(); i++) if (!words(n.getChild(i), b, deep + 1)) return false; return true;
   }
-  private static JSONObject ask(String code, JSONObject q) throws IOException, JSONException {
-    HttpURLConnection c = (HttpURLConnection) new URL(Site.URL + "/api/bridge/write").openConnection();
+  static JSONObject ask(String code, String what, JSONObject q, int wait) throws IOException, JSONException {
+    HttpURLConnection c = (HttpURLConnection) new URL(Site.URL + "/api/bridge/" + what).openConnection();
     try {
-      c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(15_000); c.setInstanceFollowRedirects(false); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Olad-Code", code);
+      c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(wait); c.setInstanceFollowRedirects(false); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Olad-Code", code);
       byte[] b = q.toString().getBytes(StandardCharsets.UTF_8); c.setFixedLengthStreamingMode(b.length); try (OutputStream o = c.getOutputStream()) { o.write(b); } if (c.getResponseCode() != 200) throw new IOException();
       ByteArrayOutputStream all = new ByteArrayOutputStream(); try (InputStream i = c.getInputStream()) { byte[] part = new byte[8192]; for (int n; (n = i.read(part)) > 0;) { all.write(part, 0, n); if (all.size() > 50_000) throw new IOException(); } } return new JSONObject(all.toString("UTF-8"));
     } finally { c.disconnect(); }

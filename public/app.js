@@ -18,10 +18,12 @@ import { device } from './device.js';
 import { notify } from './notify.js';
 import { keepMade } from './made.js';
 import { ownSkills } from './skills.js';
+import { voice } from './voice.js';
 
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  mic: P('<rect x="9" y="3.500" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>'),
   send: P('<path d="M12 19V5M6 11l6-6 6 6"/>'), stop: P('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>'),
   x: P('<path d="M6 6l12 12M18 6L6 18"/>'), plus: P('<path d="M12 5v14M5 12h14"/>'), menu: P('<path d="M4 8h16M4 16h11"/>'),
   chat: P('<path d="M12 20H5l1.6-3A8 8 0 1 1 12 20zM12 9v6M9 12h6"/>'), lib: P('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
@@ -709,7 +711,7 @@ async function finish(c, msgs, fresh) {
   if (c === chat) draw(); else drawSide();
   const msg = c.msgs.at(-1);
   if (!chats.includes(c)) return;
-  links.keep(c, msg.place);
+  links.keep(c, msg.place); talk.done(c, msg);
   if (c !== chat && here && !ctl.signal.aborted) toast(`${msg.err ? 'The reply stopped' : 'The reply is ready'} in “${c.title.slice(0, 40)}”.`);
   if (msg.err) return;
   // Code that makes a web page opens full screen by itself.
@@ -1194,6 +1196,8 @@ const ctx = {
   get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; addOwn(); for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx);
+const open1 = () => { const m = chat.msgs.at(-1); return m?.role === 'assistant' && !runs.has(chat) ? m : null; };
+const talk = voice(Object.assign(Object.create(ctx), { submit, fit, question: () => quiz.open(open1()), reply: t => quiz.said(open1(), t) }));
 ctx.links = links; ctx.adm = adm;
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
@@ -1361,7 +1365,7 @@ async function start({ user: u, setup: x }) {
   chat = blank(); draw(); freshen(); first.finally(() => {
     // "Free models (automatic)" was the first choice before Olad could pick by itself. This changes it once.
     if (!times.paid) { change('paid', false); if (S.model.id === FREE.id) { change('model', AUTO); drawSide(); } freshen(); }
-    resume(); adm.first(); adm.made(); links.back(); links.phone(); bell.check(); fromBell(new URLSearchParams(location.search).get('chat'));
+    resume(); adm.first(); adm.made(); links.back(); links.phone(); talk.back(); bell.check(); fromBell(new URLSearchParams(location.search).get('chat'));
   }).catch(() => {});
   // Files left behind by an unfinished message.
   first.then(async () => { const used = inUse(), left = (await files.localIds()).filter(id => !used.has(id) && !todo.includes(id)); if (left.length) files.drop(left); });

@@ -1,0 +1,158 @@
+package ng.olad.phone;
+
+import android.app.KeyguardManager;
+import android.content.Intent;
+import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.util.Base64;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Talking with Olad over any app: "Hey Olad, open WhatsApp", or a tap on the microphone beside the eye. Olad answers on a card, and aloud
+ * if the user chose that. Runs only while Olad is on. Everything here is on the main thread, except the questions to Olad.
+ */
+final class Voice {
+  static final int IDLE = 0, LISTENING = 1, THINKING = 2, SPEAKING = 3; private static final long LONG = 4 * 60_000L;
+  private final Hands h; private final Handler ui = new Handler(Looper.getMainLooper()); private final ExecutorService out = Executors.newCachedThreadPool();
+  private volatile int state = IDLE; private volatile boolean busy, next; private boolean noLocal, noLive; // busy: the microphone belongs to the phone's speech service. next: the next sentence is meant for Olad
+  private TextToSpeech tts; private boolean speaks; private SpeechRecognizer ear, local; private LinearLayout card; private String id = "", asked = "", waiting = null; private int turn; private final List<JSONObject> past = new ArrayList<>(); private long lastSaid;
+  private final Runnable late = () -> { if (state == THINKING) { id = ""; show("", "No answer came. Try again.", 6000); set(IDLE); } }, away = this::drop, deaf = () -> { next = false; if (state == LISTENING) set(IDLE); };
+  Voice(Hands h) { this.h = h; }
+
+  boolean on() { return h.on() && Code.voice(h) != Code.OFF; }
+  int state() { return state; }
+  boolean busyWith(String run) { return !run.isEmpty() && run.equals(id); }
+  /** May the sentence catcher use the microphone now? */
+  boolean open() { return on() && !busy && state != SPEAKING; }
+  private void set(int s) { state = s; h.redraw(); }
+
+  /** Olad was turned on in its own screen, which is the moment when Android gives the microphone. */
+  void start() {
+    if (!on() || !allowed(h)) return; Ear.stop(h); Ear.start(h);
+    if (tts == null && Code.voice(h) == Code.ALOUD) tts = new TextToSpeech(h, ok -> ui.post(() -> { speaks = ok == TextToSpeech.SUCCESS && tts != null; if (!speaks) return;
+      if (tts.setLanguage(Locale.getDefault()) < TextToSpeech.LANG_AVAILABLE) tts.setLanguage(Locale.US); tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+      tts.setOnUtteranceProgressListener(new UtteranceProgressListener() { @Override public void onStart(String u) {} @Override public void onDone(String u) { ui.postDelayed(() -> spoke(u), 350); } @Override public void onError(String u) { onDone(u); } @Override public void onStop(String u, boolean cut) {} }); }));
+  }
+  static boolean allowed(android.content.Context c) { return c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED; }
+  void stop() { quiet(); if (!id.isEmpty()) hush(id); id = ""; waiting = null; past.clear(); drop(); state = IDLE; Ear.stop(h); if (tts != null) { tts.shutdown(); tts = null; speaks = false; } if (local != null) { local.destroy(); local = null; } }
+  /** The screen went dark. What was going on ends, and Olad waits for its name again. */
+  void rest() { quiet(); if (!id.isEmpty()) hush(id); id = ""; drop(); set(IDLE); }
+  private void quiet() { turn++; ui.removeCallbacks(late); ui.removeCallbacks(deaf); next = false; busy = false; if (ear != null) { ear.destroy(); ear = null; } if (tts != null) tts.stop(); }
+
+  /** A tap on the microphone: talk, or stop what is going on. */
+  void tap() { if (!on()) return; if (state == IDLE) { drop(); listen(true); } else end(); }
+  private void end() { quiet(); if (!id.isEmpty()) hush(id); id = ""; drop(); set(IDLE); }
+
+  /* ---- Listening ---- */
+  private void listen(boolean said) { // said: the card says so. After an answer, that stays on the card instead
+    quiet(); set(LISTENING); if (said) show("", "I’m listening", 0); if (noLive || !SpeechRecognizer.isRecognitionAvailable(h)) { if (!Code.word(h) || Ear.me == null) { show("", "This phone has no speech service. Turn on “Hey Olad” in the Olad Phone app.", 7000); set(IDLE); return; } next = true; ui.postDelayed(deaf, 9000); return; }
+    busy = true; int mine = turn; ui.postDelayed(() -> { if (mine != turn) return; ear = SpeechRecognizer.createSpeechRecognizer(h); ear.setRecognitionListener(new Heard() {
+      @Override public void onPartialResults(Bundle b) { String t = best(b); if (mine == turn && !t.isEmpty()) show(t, "", 0); }
+      @Override void end(String t, int error) {
+        if (mine != turn) return; if (ear != null) { ear.destroy(); ear = null; } busy = false; if (!t.isEmpty()) { heard(t); return; }
+        if (error != 0 && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && !noLive && Code.word(h) && Ear.me != null) { noLive = true; listen(said); return; } drop(); set(IDLE);
+      } }); ear.startListening(ask()); }, Code.word(h) ? 200 : 0); // the sentence catcher lets go of the microphone first
+  }
+  private static Intent ask() { return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag()).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3); }
+  private abstract static class Heard implements RecognitionListener {
+    private boolean over; abstract void end(String t, int error); static String best(Bundle b) { ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); return l == null || l.isEmpty() ? "" : Hands.str(l.get(0)); }
+    private void once(String t, int e) { if (!over) { over = true; end(t, e); } }
+    @Override public void onResults(Bundle b) { once(best(b), 0); } @Override public void onError(int e) { once("", e); }
+    @Override public void onReadyForSpeech(Bundle b) {} @Override public void onBeginningOfSpeech() {} @Override public void onRmsChanged(float r) {} @Override public void onBufferReceived(byte[] b) {} @Override public void onEndOfSpeech() {} @Override public void onPartialResults(Bundle b) {} @Override public void onEvent(int t, Bundle b) {}
+  }
+
+  /** Someone near the phone said something (from Ear, on its own thread). The phone turns it into words by itself where it can. */
+  void clip(short[] pcm) { ui.post(() -> { if (!open()) return; if (Build.VERSION.SDK_INT >= 33 && !noLocal && SpeechRecognizer.isOnDeviceRecognitionAvailable(h)) here(pcm); else there(pcm); }); }
+  private void here(short[] pcm) {
+    if (local != null) return; ParcelFileDescriptor[] p; try { p = ParcelFileDescriptor.createPipe(); } catch (IOException e) { return; } boolean[] over = { false }; Intent i = ask().putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, p[0]).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, Ear.RATE);
+    Heard l = new Heard() { @Override void end(String t, int error) {
+      if (over[0]) return; over[0] = true; if (local != null) { if (error == 13 && Build.VERSION.SDK_INT >= 33) local.triggerModelDownload(ask()); local.destroy(); local = null; } try { p[0].close(); } catch (IOException ignored) {}
+      if (!t.isEmpty()) overheard(t); else if (error != 0 && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { noLocal = true; there(pcm); }
+    } };
+    local = SpeechRecognizer.createOnDeviceSpeechRecognizer(h); local.setRecognitionListener(l); local.startListening(i); ui.postDelayed(() -> l.onError(-1), 9000);
+    out.execute(() -> { try (OutputStream o = new ParcelFileDescriptor.AutoCloseOutputStream(p[1])) { o.write(bytes(pcm, 0)); o.write(new byte[Ear.RATE]); } catch (IOException ignored) {} });
+  }
+  private void there(short[] pcm) {
+    String code = Code.of(h); out.execute(() -> { try { String t = Hands.str(Help.ask(code, "hear", new JSONObject().put("wav", Base64.encodeToString(bytes(pcm, 44), Base64.NO_WRAP)).put("lang", Locale.getDefault().getLanguage()), 20_000).optString("text")); if (!t.isEmpty()) ui.post(() -> overheard(t)); } catch (IOException | JSONException ignored) {} });
+  }
+  // The samples, with room for the head of a WAV file if it needs one.
+  private static byte[] bytes(short[] pcm, int head) {
+    ByteBuffer b = ByteBuffer.allocate(head + pcm.length * 2).order(ByteOrder.LITTLE_ENDIAN); if (head > 0) b.put("RIFF".getBytes()).putInt(36 + pcm.length * 2).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1).putInt(Ear.RATE).putInt(Ear.RATE * 2).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(pcm.length * 2);
+    b.asShortBuffer().put(pcm); return b.array();
+  }
+  /** Only what starts with Olad's name counts, or what follows right after it was called. The rest is forgotten here. */
+  void overheard(String t) {
+    if (!on() || state == SPEAKING || busy) return; String rest = Rules.called(t); boolean mine = next && state == LISTENING; if (rest == null && !mine) return; if (rest == null) rest = t;
+    if (rest.isEmpty()) { if (state == THINKING) return; if (dark()) { wake(""); return; } listen(true); return; } next = false; ui.removeCallbacks(deaf); if (state == THINKING && !Rules.halt(rest)) end(); heard(rest);
+  }
+
+  /* ---- Doing it ---- */
+  private boolean dark() { return h.getSystemService(KeyguardManager.class).isKeyguardLocked() || !h.getSystemService(PowerManager.class).isInteractive(); }
+  void heard(String words) {
+    h.stay(); if (Rules.halt(words)) { end(); return; } if (Rules.sleep(words)) { h.off("You turned it off by voice"); return; }
+    if (dark()) { wake(Rules.wake(words) ? "" : words); return; } if (Rules.wake(words)) { say("", "Your phone is open.", true); return; }
+    quiet(); if (!id.isEmpty()) hush(id); StringBuilder b = new StringBuilder(); java.security.SecureRandom r = new java.security.SecureRandom(); for (int i = 0; i < 24; i++) b.append("abcdefghijkmnpqrstuvwxyz23456789".charAt(r.nextInt(32)));
+    String run = id = b.toString(), code = Code.of(h); asked = words; show(words, "", 2500); set(THINKING); ui.postDelayed(late, LONG); if (SystemClock.elapsedRealtime() - lastSaid > 10 * 60_000L) past.clear();
+    JSONObject q = new JSONObject(); try { q.put("id", run).put("words", words).put("past", new JSONArray(past)).put("zone", TimeZone.getDefault().getID()).put("aloud", Code.voice(h) == Code.ALOUD); } catch (JSONException ignored) {}
+    out.execute(() -> { JSONObject a; try { a = Help.ask(code, "say", q, 30_000); } catch (IOException | JSONException e) { a = null; } JSONObject got = a; ui.post(() -> {
+      if (!run.equals(id)) return; if (got == null) answer(run, "Olad could not be reached. Check your internet connection."); else if (got.has("error")) answer(run, got.optString("error")); else if (got.has("page")) {
+        id = ""; ui.removeCallbacks(late); drop(); set(IDLE); try { h.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Site.URL + "/#say=" + run)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (android.content.ActivityNotFoundException e) { show("", "This phone has no browser to open Olad in.", 6000); } }
+    }); });
+  }
+  private void hush(String run) { String code = Code.of(h); out.execute(() -> { try { Help.ask(code, "hush", new JSONObject().put("id", run), 10_000); } catch (IOException | JSONException ignored) {} }); }
+  /** The reply to a spoken task is finished. */
+  void answer(String run, String text) {
+    if (!run.equals(id)) return; id = ""; ui.removeCallbacks(late); lastSaid = SystemClock.elapsedRealtime(); try { past.add(new JSONObject().put("u", asked).put("a", text)); } catch (JSONException ignored) {} while (past.size() > 6) past.remove(0); say(asked, text, true);
+  }
+  /** Shows it, and says it aloud if the user wants both to talk. "more": then the user can go on without calling Olad again. */
+  void say(String heard, String text, boolean more) {
+    boolean aloud = Code.voice(h) == Code.ALOUD && speaks; show(heard, text, aloud ? 0 : Math.min(30_000, 5000 + text.length() * 60L)); if (!aloud) { set(id.isEmpty() ? IDLE : THINKING); return; }
+    int max = TextToSpeech.getMaxSpeechInputLength() - 1; set(SPEAKING); tts.speak(text.length() > max ? text.substring(0, max) : text, TextToSpeech.QUEUE_FLUSH, null, (more ? "more " : "one ") + ++turn);
+  }
+  private void spoke(String u) { if (!on() || state != SPEAKING || !u.endsWith(" " + turn)) return; if (!id.isEmpty()) { drop(); set(THINKING); return; } set(IDLE); ui.postDelayed(away, 6000); if (u.startsWith("more ") && !dark()) listen(false); }
+
+  /* ---- A dark or locked phone ---- */
+  private void wake(String words) { waiting = words; set(IDLE); h.startActivity(new Intent(h, Wake.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); if (h.getSystemService(KeyguardManager.class).isKeyguardSecure() && h.getSystemService(KeyguardManager.class).isKeyguardLocked()) say("", "Unlock your phone, and I go on.", false); }
+  void unlocked(boolean open) { String w = waiting; waiting = null; if (!on() || w == null || !open) return; ui.postDelayed(() -> { if (!on() || dark()) return; if (w.isEmpty()) listen(true); else heard(w); }, 700); }
+
+  /* ---- The card ---- */
+  private void show(String heard, String text, long ms) {
+    drop(); if (heard.isEmpty() && text.isEmpty()) return; LinearLayout b = new LinearLayout(h); b.setOrientation(LinearLayout.VERTICAL); b.setPadding(h.dp(18), h.dp(13), h.dp(18), h.dp(14)); b.setBackground(Hands.round(0xFF181B2B, h.dp(22))); b.setElevation(h.dp(10));
+    if (!heard.isEmpty()) b.addView(line("“" + heard + "”", 15, 0xFFB4BAD6, 3)); if (!text.isEmpty()) b.addView(line(text, 17, Color.WHITE, 12)); b.setContentDescription(text.isEmpty() ? "You said: " + heard : "Olad: " + text);
+    b.setOnClickListener(v -> { if (state == SPEAKING || state == LISTENING) end(); else drop(); }); WindowManager.LayoutParams l = h.window(h.getResources().getDisplayMetrics().widthPixels - h.dp(24), Gravity.TOP | Gravity.CENTER_HORIZONTAL); l.y = h.dp(52); if (Build.VERSION.SDK_INT >= 30 && dark()) l.flags |= WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED;
+    card = b; h.getSystemService(WindowManager.class).addView(b, l); if (ms > 0) ui.postDelayed(away, ms);
+  }
+  private TextView line(String s, int size, int color, int most) { TextView t = new TextView(h); t.setText(s); t.setTextSize(size); t.setTextColor(color); t.setMaxLines(most); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setLineSpacing(0, 1.15f); t.setPadding(0, h.dp(2), 0, h.dp(2)); return t; }
+  private void drop() { ui.removeCallbacks(away); if (card != null) { h.drop(card); card = null; } }
+  android.view.View card() { return card; }
+}
