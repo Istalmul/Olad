@@ -12,7 +12,7 @@ import android.view.View;
 
 /** The small drawn buttons of the pill and the bar. The part that takes the tap is as large as the view, the sign in it stays small. */
 final class Icon extends View {
-  static final int CLOSE = 0, COPY = 1, SEND = 2, STOP = 3, MIC = 4;
+  static final int CLOSE = 0, COPY = 1, SEND = 2, STOP = 3, MIC = 4, BACK = 5; int ink = Bar.TEXT;
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); private final Path path = new Path(); private final float dp; private int kind;
   Icon(Context c, int kind, String says) {
     super(c); dp = c.getResources().getDisplayMetrics().density; set(kind, says); setDefaultFocusHighlightEnabled(false);
@@ -24,6 +24,7 @@ final class Icon extends View {
   @Override protected void onDraw(Canvas c) {
     c.save(); c.translate(getWidth() / 2f, getHeight() / 2f); c.scale(dp, dp);
     switch (kind) {
+      case BACK: line(ink, 2); c.drawLine(-7, 0, 7, 0, p); path.reset(); path.moveTo(-1.5f, -5.5f); path.lineTo(-7, 0); path.lineTo(-1.5f, 5.5f); c.drawPath(path, p); break;
       case CLOSE: line(Bar.SOFT, 1.8f); c.drawLine(-5, -5, 5, 5, p); c.drawLine(-5, 5, 5, -5, p); break;
       case COPY: line(Bar.SOFT, 1.7f); c.drawRoundRect(-3, -3, 7, 7, 2.6f, 2.6f, p); path.reset(); path.moveTo(-6, 3); path.lineTo(-6, -4); path.quadTo(-6, -6.5f, -3.5f, -6.5f); path.lineTo(3.5f, -6.5f); c.drawPath(path, p); break;
       case SEND: fill(Bar.TEXT); c.drawCircle(0, 0, 18, p); line(0xFF0D0D0F, 2.2f); c.drawLine(0, 6.5f, 0, -6, p); path.reset(); path.moveTo(-5.5f, -1); path.lineTo(0, -6.5f); path.lineTo(5.5f, -1); c.drawPath(path, p); break;

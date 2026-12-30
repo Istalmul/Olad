@@ -77,10 +77,13 @@
   <button id="seekBtn" class="icon float" aria-label="Search chats" aria-expanded="false" aria-controls="seek"></button>
   <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats" hidden>
   <div class="scroll">
-    <button id="libBtn" class="row"></button>
-    <button id="diskBtn" class="row"></button>
-    <button id="tasksBtn" class="row"></button>
-    <button id="custBtn" class="row"></button>
+    <button id="sideEye" class="eyeCard" data-eye hidden></button>
+    <div class="deck">
+      <button id="libBtn"></button>
+      <button id="diskBtn"></button>
+      <button id="tasksBtn"></button>
+      <button id="custBtn"></button>
+    </div>
     <nav id="projNav" aria-label="Projects"><button id="newProj" class="row"></button><div id="projs"></div></nav>
     <button id="toAdmin" class="row" hidden></button>
     <button id="toUser" class="row" hidden></button>
@@ -159,7 +162,7 @@
         <button id="setModel" data-ic="spark"><span>Model</span><em data-say="model"></em></button>
         <button data-to="bell" data-ic="bell"><span>Notifications</span><em data-say="bell"></em></button>
         <button id="setDev" data-ic="phone"><span>Full access</span><em data-say="dev"></em></button>
-        <a id="setPhone" data-ic="eye" hidden><span>Eye and voice</span></a>
+        <button id="setPhone" data-eye data-ic="eye" hidden><span>Eye and voice</span></button>
       </div>
       <div class="list">
         <button data-get data-ic="save" hidden><span>Download the app</span></button>

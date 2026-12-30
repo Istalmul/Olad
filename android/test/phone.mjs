@@ -26,7 +26,7 @@ function find(hex, least = 1500, part = 1) { // part: how much of the screen cou
 async function press(hex, ms = 15000) { for (const end = Date.now() + ms; Date.now() < end; await wait(400)) { const p = find(hex); if (p) { await wait(900); sh(`input tap ${p[0]} ${p[1]}`); return true; } } return false; }
 const ALLOW = 'ecedea', DENY = '2c2c2f', DOT = '8c8e90', LEAVE = '343437', CHIP = '232325';
 // The eye blinks, so it is looked for a few times.
-async function dot() { for (let i = 0; i < 12; i++) { const p = find(DOT, 250, .14); if (p) return p; await wait(150); } return null; }
+async function dot() { for (let i = 0; i < 12; i++) { const p = find(DOT, 250, .09); if (p) return p; await wait(150); } return null; }
 const eye = async (hold = false) => { const [x, y] = await dot() || [0, 0]; sh(hold ? `input swipe ${x} ${y} ${x} ${y} 1100` : `input tap ${x} ${y}`); };
 const wide = +sh('wm size').match(/(\d+)x\d+/)[1], halt = async () => { const [x, y] = await dot() || [0, 0]; sh(`input tap ${wide - x} ${y}`); }; // the stop button is as far from the right as the eye is from the left
 let chat = 'one', words = 'Look at my phone'; const link = () => connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j), look: async () => at(c).state() }), chat, words, sees: true });
@@ -41,7 +41,8 @@ const item = (t, re) => +t.split('\n').find(l => /^\[\d+\]/.test(l) && re.test(l
 async function own(label, tries = 8) { // a button of the app's own screen, found by its words
   for (let i = 0; i < tries; i++) { const m = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml 2>/dev/null; true').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i')); if (m) { await wait(5000); /* uiautomator pauses the app's service for a moment */ sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
 }
-async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = await own('Turn on'); for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); const good = yes && !!code && at(code).state().on; if (!good) pic('0-not-on'); return good; }
+async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = code && at(code).state().on || await own('Turn on'); // it may be on already, from the tap before the phone was connected
+  for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); const good = yes && !!code && at(code).state().on; if (!good) pic('0-not-on'); return good; }
 
 try {
   adb('install', '-r', '-g', apk); await wait(4000);
@@ -50,7 +51,7 @@ try {
   // A browser that was never used first shows its own questions, and it cannot check the link between the app and a test address.
   sh('echo "_ --disable-fre --no-first-run --no-default-browser-check --disable-digital-asset-link-verification-for-url=http://10.0.2.2:9000" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome 2>/dev/null; am force-stop com.android.chrome');
   sh(`am start -W -n ${PKG}/.Main`); await wait(3000); pic('1-app'); ok('the app opens', /ng\.olad\.phone/.test(sh('dumpsys activity activities | grep -i resumed')));
-  ok('Connect', await own('Connect')); await wait(4000);
+  { const n = pages.length; ok('Turn on first joins the phone to the account', await own('Turn on')); for (let i = 0; i < 60 && pages.length === n; i++) await wait(500); ok('the page opens for that', pages.length > n); await wait(3000); pic('1-join'); ok('nothing is on before that', !code); sh('am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "olad://phone?linked=1"'); await wait(3500); ok('comes on by itself after that', !!code && at(code).state().on); }
   ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the eye shows', !!await dot());
   ok('says which phone', /Android/.test(at(code).state().about), at(code).state().about);
 
@@ -82,14 +83,14 @@ try {
   // "Only before paying, trading ...": a contact named Sell stands for the button of a trading app.
   sh('content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:'); const raw = [...sh('content query --uri content://com.android.contacts/raw_contacts --projection _id').matchAll(/_id=(\d+)/g)].at(-1)?.[1];
   sh(`content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:${raw} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Sell`); sh('for p in $(pm list packages contacts | cut -d: -f2); do am force-stop $p; done');
-  sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 500 300'); await wait(1000); ok('chooses fewer questions', await own('Only before paying, trading, deleting or changing settings')); await wait(800); sh('input swipe 540 500 540 1900 300'); await wait(800); ok('turns on with fewer questions', await turnOn());
+  sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 1100 600'); await wait(1000); ok('chooses fewer questions', await own('Only before paying, trading, deleting or changing settings')); await wait(800); sh('input swipe 540 500 540 1900 300'); await wait(800); ok('turns on with fewer questions', await turnOn());
   words = 'Sell it'; r = await run('phone_do', { goal: 'Open', steps: [{ action: 'open_app', app: 'Contacts' }] }); // Contacts sometimes asks first where to save
   for (let i = 0; i < 3 && (n = item(r.text, /device only|skip|cancel|no thanks/i)); i++) r = await run('phone_do', { goal: 'Close the question', steps: [{ action: 'tap', item: n }] });
   p = run('phone_do', { goal: 'Sell', steps: [{ action: 'open_app', app: 'Contacts' }, { action: 'tap', find: 'Sell' }] }); for (let k = 0; k < 30 && !find(ALLOW); k++) await wait(500); pic('6-trade'); const askedTrade = !!find(ALLOW); if (askedTrade) await press(DENY); r = await p; ok('asks before Sell', askedTrade && /did not allow/.test(r.text), r.text);
   await link().finish('', true); await wait(3000); await eye(); await wait(1800); pic('6-off'); ok('the bar has a button that turns Olad off', !!find(LEAVE, 1500, .5) && await press(LEAVE)); await wait(1500); ok('off again', !at(code).state().on && !await dot());
 
   // Without questions: several steps in one go.
-  sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 500 300'); await wait(1000); ok('chooses Never', await own('Never. Just do what I ask')); await wait(1200); pic('7-never'); ok('says what that means', await own('Work without asking')); await wait(1000); pic('8-chosen');
+  sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 1100 600'); await wait(1000); ok('chooses Never', await own('Never. Just do what I ask')); await wait(1200); pic('7-never'); ok('says what that means', await own('Work without asking')); await wait(1000); pic('8-chosen');
   sh('input swipe 540 500 540 1900 300'); await wait(800); ok('turns on without questions', await turnOn()); words = 'A task without questions'; let t = Date.now(), carded = false; const watch = setInterval(() => { carded ||= !!find(ALLOW); }, 1200);
   r = await run('phone_do', { goal: 'Look at the network settings', steps: [{ action: 'open_app', app: 'Settings' }, { action: 'tap', find: 'Network' }, { action: 'back' }, { action: 'swipe', direction: 'down' }] }); clearInterval(watch); t = Date.now() - t;
   ok('does four steps in one go', /Step 4: Moved down/.test(r.text), r.text); ok('asks nothing', !carded); ok('is quick', t < 25000, t + ' ms'); console.log(`four steps: ${t} ms`); pic('9-steps');
@@ -141,7 +142,7 @@ const inBar = async () => (await dot())?.[0] < wide / 4, inPill = async () => (a
   await down(); ok('shows what it learned', await seek('What Olad learned \\(\\d+\\)')); await wait(1000); pic('20-learned'); ok('deletes it', await own('Delete all'));
 
   // Voice. The words come in as if someone had spoken them, because a simulated phone has nobody who talks.
-  await wait(800); for (let i = 0; i < 2; i++) { sh('input swipe 540 1700 540 700 300'); await wait(800); } ok('chooses that both talk', await own('We both talk')); await wait(800); ok('asks before it listens for its name', await own('Listen for “Hey Olad”')); await wait(1200); pic('21-word'); ok('listens for its name', await own('Listen')); await wait(1200); pic('22-voice'); ok('turns on with voice', await back()); await wait(1500);
+  await wait(800); await down(); ok('chooses that both talk', await seek('We both talk')); await wait(800); ok('asks before it listens for its name', await own('Listen for “Hey Olad”')); await wait(1200); pic('21-word'); ok('listens for its name', await own('Listen')); await wait(1200); pic('22-voice'); ok('turns on with voice', await back()); await wait(1500);
   ok('the microphone runs with its notification', /foregroundServiceType=0x0*80|types=0x0*80|isForeground=true/.test(sh(`dumpsys activity services ${PKG}/.Ear`)), sh(`dumpsys activity services ${PKG}/.Ear | head -40; logcat -d | grep -i olad | tail -10`));
   sh('input keyevent 3'); await wait(1200); pic('23-mic'); hear('We are only talking here'); await wait(1500); ok('other words stay on the phone', !told.length, JSON.stringify(told));
   const until = async (f, s = 15) => { for (let i = 0; i < s * 4; i++) { if (await f()) return true; await wait(250); } return false; }; t = Date.now(); hear('Hey Olad, open Settings'); await until(() => told.length); ok('hears its name', told[0]?.words === 'open Settings' && told[0].aloud === true && /^[a-z0-9]{24}$/.test(told[0].id), JSON.stringify(told)); ok('does what was said', await until(() => /settings/.test(front()))); console.log(`spoken task: ${Date.now() - t} ms`); await wait(1200); pic('24-answer'); await wait(6000);

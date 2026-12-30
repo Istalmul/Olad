@@ -1,4 +1,4 @@
-import { inApp, oldApp, android, CONTROLS } from './inapp.js'; // first, because it cleans the address
+import { inApp, oldApp, android, EYE } from './inapp.js'; // first, because it cleans the address
 import { parse, html, esc } from './md.js';
 import * as files from './files.js';
 import * as docs from './docs.js';
@@ -338,15 +338,23 @@ function hydrate(root) {
 }
 function hello() {
   const h = new Date().getHours(), n = S.persona.name.trim();
-  return `<div class="hello"><h2><em>Good ${h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}${n ? ',' : '.'}</em>${n ? ' ' + esc(n) + '.' : ''}<br>What are we making?</h2><div class="starts">
+  return `<div class="hello">${inApp ? '' : EYE}<h2><em>Good ${h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}${n ? ',' : '.'}</em>${n ? ' ' + esc(n) + '.' : ''}<br>What are we making?</h2>${!inApp ? '' : links.eyeOn() ? `<button class="eyeCard" data-eye>${EYE}<span><b></b><small></small></span></button>` : `<button class="eyeCard big" data-eye>${EYE}<b></b><span></span><i></i></button>`}<div class="starts">
     <button data-s="Build a web page for ">${ICON.web}Web page</button><button data-s="Write a PDF about ">${ICON.doc}PDF or Word</button><button data-s="Make a presentation about ">${ICON.deck}Presentation</button>${canSearch() ? `<button data-s="?">${ICON.dig}Deep research</button>` : ''}<button data-s="Draw a picture of ">${ICON.edit}Draw a picture</button><button data-s="+">${ICON.pic}Picture or video</button></div>${LAB ? '<p class="hint">This is your test page. Users see the same chat without the model names, and follow what you set in Admin settings.</p>' : ''}</div>`;
 }
+// The eye's cards say what a tap does now: connect the phone and turn the eye on, or open its settings.
+function eyes() {
+  const on = links.eyeOn(); for (const c of document.querySelectorAll('.eyeCard[data-eye]')) {
+    const [b, s, i] = [c.querySelector('b'), c.querySelector('small,b+span'), c.querySelector('i')]; b.textContent = i ? 'Ask about anything on your screen' : on ? 'The eye' : 'Turn on the eye';
+    s.textContent = i ? 'The eye stays at the top of your screen, in every app. Tap it and ask.' : 'Ask about your screen'; if (i) i.textContent = 'Turn on the eye';
+  }
+}
+if (inApp) { document.addEventListener('click', e => { if (e.target.closest('[data-eye]')) { nav(false); links.eye(); } }); document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (!chat.msgs.length && !chat.project) draw(); else eyes(); }); }
 function draw() {
   const log = $('log'), run = runs.get(chat);
   log.innerHTML = chat.msgs.length ? chat.msgs.map((m, i) => `<div class="${m.role === 'user' ? 'me' : 'bot'}" data-i="${i}">${msgHTML(m, i)}</div>`).join('') : chat.project && proj.of(chat) ? proj.home(proj.of(chat)) : hello();
   hydrate(log); log.scrollTop = chat.msgs.length ? log.scrollHeight : 0;
   $('send').innerHTML = run ? ICON.stop : ICON.send; $('send').setAttribute('aria-label', run ? 'Stop' : 'Send');
-  drawSide(); drawWeb(); own.chips();
+  drawSide(); drawWeb(); own.chips(); if (inApp) eyes();
 }
 function drawMsg(m) { const i = chat.msgs.indexOf(m), el = i >= 0 && $('log').querySelector(`[data-i="${i}"]`); if (el) { el.innerHTML = msgHTML(m, i); hydrate(el); } }
 // Long replies take longer to draw, so they are drawn less often. That leaves the phone time to receive them.
@@ -1274,7 +1282,7 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, step: step1, drawSet, drawWeb, modelName: () => shortName(model().name), nav, blank, go, say, tell, write: t => { $('set').close(); nav(false); $('box').value = t; fit(); $('box').focus(); }, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: l => adm.run('set', { skills: l }),
+  $, S, ICON, eyes, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, step: step1, drawSet, drawWeb, modelName: () => shortName(model().name), nav, blank, go, say, tell, write: t => { $('set').close(); nav(false); $('box').value = t; fit(); $('box').focus(); }, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), everyone: l => adm.run('set', { skills: l }),
   // Files that belong to the settings, such as skills. They are saved to the account like the files of chats.
   keepFiles: async l => { const ids = []; for (const b of l) { const id = files.newId(); await files.put(id, b); ids.push(id); } return ids; }, sendFiles: ids => { todo.push(...ids); }, waits: id => todo.includes(id),
   dropFiles: ids => { const used = inUse(), l = ids.filter(id => id && !used.has(id)); if (!l.length) return; files.drop(l); trash.push(...l.filter(id => !todo.includes(id))); todo = todo.filter(id => !l.includes(id)); keep(); queueSync(); }, admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
@@ -1291,7 +1299,7 @@ let installer = null;
 const asApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const getButtons = document.querySelectorAll('[data-get]');
 for (const b of getButtons) { if (!b.dataset.ic) b.innerHTML = ICON.save + 'Download the app'; b.hidden = inApp || asApp && !android; b.onclick = getApp; }
-$('setPhone').hidden = !inApp; $('setPhone').href = CONTROLS; $('setNew').hidden = !oldApp;
+$('setPhone').hidden = $('sideEye').hidden = !inApp; if (inApp) $('sideEye').innerHTML = EYE + '<span><b></b><small></small></span>'; $('setNew').hidden = !oldApp;
 // Browsers that can install straight away hand over this event. It works once.
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
 addEventListener('appinstalled', () => { installer = null; for (const b of getButtons) b.hidden = true; if ($('getDlg').open) $('getDlg').close(); toast('Olad is installed. Open it from your apps.'); });

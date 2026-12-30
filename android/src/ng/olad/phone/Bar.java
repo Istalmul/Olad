@@ -41,7 +41,7 @@ import java.util.function.Consumer;
  * The look of Olad's other cards comes from here too.
  */
 final class Bar extends FrameLayout {
-  static final int TEXT = 0xFFF6F6F6, SOFT = 0xFFABABAF, PALE = 0xFFCDCDD0, GO = 0xFFECEDEA, DARK = 0xFF0D0D0F, CALM = 0xFF2C2C2F, CHIP = 0xFF232325, LEAVE = 0xFF343437; private static Typeface plain, medium;
+  static final int TEXT = 0xFFF6F6F6, SOFT = 0xFFABABAF, PALE = 0xFFCDCDD0, GO = 0xFFECEDEA, DARK = 0xFF0D0D0F, CALM = 0xFF2C2C2F, CHIP = 0xFF232325, LEAVE = 0xFF343437; private static Typeface plain, medium, title;
   private final float dp; private final Skin skin; private final LinearLayout in, top, write, end; private final HorizontalScrollView chips; private final View eye; private final Wave wave; private final TextView said, body, foot, reads; private final EditText field; private final Icon copy, go, mic; private final ScrollView scroll;
   private final Runnable close; private Runnable touched; private Consumer<Boolean> focus; private BooleanSupplier keys; private float open = 1; private boolean wants, small, talks, fresh; private Object back;
 
@@ -129,6 +129,8 @@ final class Bar extends FrameLayout {
 
   /* ---- The look ---- */
   static Drawable skin(Context c, int corner) { return new Skin(c, corner); }
+  /** Bodoni, for the titles of the app's own screen. */
+  static Typeface serif(Context c) { if (title == null) try { title = c.getResources().getFont(c.getResources().getIdentifier("bodoni", "font", c.getPackageName())); } catch (RuntimeException e) { title = Typeface.SERIF; } return title; }
   /** Hanken Grotesk, as on Olad's page. Letters that it does not have come from the phone's own font. */
   static Typeface face(Context c, boolean strong) {
     if (plain == null) try { plain = c.getResources().getFont(c.getResources().getIdentifier("hanken", "font", c.getPackageName())); medium = c.getResources().getFont(c.getResources().getIdentifier("hanken_medium", "font", c.getPackageName())); } catch (RuntimeException e) { plain = Typeface.DEFAULT; medium = Typeface.create("sans-serif-medium", Typeface.NORMAL); }

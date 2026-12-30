@@ -43,7 +43,7 @@ public class Home extends Activity {
     String first = null, mine = null; ResolveInfo r = c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE), 0); if (r != null) mine = r.activityInfo.packageName;
     for (ResolveInfo s : c.getPackageManager().queryIntentServices(new Intent(TABS + "action.CustomTabsService").addCategory("androidx.browser.trusted.category.TrustedWebActivities"), 0)) { String p = s.serviceInfo.packageName; if (p.equals(mine)) return p; if (first == null || p.equals("com.android.chrome")) first = p; } return first;
   }
-  private Uri page() { Uri u = getIntent().getData(); String s = u == null ? "" : u.toString(); if (!s.startsWith(Site.URL + "/")) s = Site.URL + "/"; int cut = s.indexOf('#'); return Uri.parse((cut < 0 ? s : s.substring(0, cut)) + "?app=" + version() + (cut < 0 ? "" : s.substring(cut))); }
+  private Uri page() { Uri u = getIntent().getData(); String s = u == null ? "" : u.toString(); if (!s.startsWith(Site.URL + "/")) s = Site.URL + "/"; if (s.indexOf('#') < 0 && !Code.kept(this)) s += "#eye=" + Code.of(this); /* until this phone is joined, so that one tap in the page can do it */ int cut = s.indexOf('#'); return Uri.parse((cut < 0 ? s : s.substring(0, cut)) + "?app=" + version() + (cut < 0 ? "" : s.substring(cut))); }
   private long version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); } catch (android.content.pm.PackageManager.NameNotFoundException e) { return 1; } }
 
   private void open() {

@@ -31,6 +31,9 @@ final class Code {
   static void voice(Context c, int n) { at(c).edit().putInt("voice", n).apply(); }
   static boolean word(Context c) { return voice(c) != OFF && at(c).getBoolean("word", false); }
   static void word(Context c, boolean yes) { at(c).edit().putBoolean("word", yes).apply(); }
+  /** The user tapped Turn on, and something was still missing. Valid for ten minutes. */
+  static void wish(Context c, boolean yes) { at(c).edit().putLong("wish", yes ? System.currentTimeMillis() : 0).commit(); }
+  static boolean wished(Context c) { long ago = System.currentTimeMillis() - at(c).getLong("wish", 0); return ago >= 0 && ago < 600_000; }
   static void keep(Context c) { of(c); at(c).edit().putBoolean("kept", true).apply(); }
   static boolean kept(Context c) { return at(c).getBoolean("kept", false); }
   static void forget(Context c) { at(c).edit().clear().commit(); }
