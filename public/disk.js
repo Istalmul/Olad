@@ -21,7 +21,7 @@ const REST = [
   tool('delete_files', 'Delete files or folders for good.', { paths: { type: 'array', items: { type: 'string' }, description: 'Files, folders, or patterns such as site/**/*.mp4' } }, ['paths']),
   tool('send_files', 'Give the user a card in the chat for a folder: it opens the folder, shows a website in it full screen, and downloads everything as one archive with its folders.', { folder: text('The folder to send'), format }, ['folder']),
 ];
-const LOOK = tool('look_at_website', 'Open a website from the user’s files in a real browser and see it: a picture of the whole page, the errors of its code, and files that are missing. Use it after building or changing a website, then fix what is wrong and look again.', { folder: text('The folder of the website'), page: text('Default index.html'), screen: { type: 'string', enum: ['phone', 'computer'], description: 'Default phone' } }, ['folder']);
+const LOOK = tool('look_at_website', 'Open a website from the user’s files in a real browser and see it: a picture of the whole page, the errors of its code, and files that are missing. Use it after building or changing a website, then fix what is wrong and look again.', { folder: text('The folder of the website'), page: text('Default index.html'), screen: { type: 'string', enum: ['phone', 'computer'], description: 'Default phone' }, steps: { type: 'array', description: 'To test what the page does: up to 12 things to do on it, in order, before the picture is taken. You get what each one did and the text of the page afterwards.', items: { type: 'object', properties: { do: { type: 'string', enum: ['tap', 'type', 'choose', 'key', 'wait'] }, on: text('The words on the button or link, the label or placeholder of the field, or a CSS selector'), text: text('For type and choose: what to enter. For key: such as Enter or ArrowLeft') }, required: ['do'] } } }, ['folder']);
 export const SEER = '@cf/google/gemma-4-26b-a4b-it';
 const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB', top = p => String(p || '').replace(/^[./]+/, '').split('/')[0].toLowerCase();
 const WANTS = /\b(download|zip|tar|archive|scrape|crawl|mirror|rip|save|copy|clone|get|grab)\b/i, WHOLE = /\b(zip|tar|archive|assets?|(all|every)( of)? (the |its |their )?(files?|pages?|images?|pictures?)|(whole|entire|full|complete) (web ?)?(site|page)|crawl|scrape|mirror|rip|download)\b/i;
@@ -56,17 +56,17 @@ export function use({ job, msg, state, io, gate, web, step }) {
       job.failed ? `${job.failed} addresses did not work: ${job.errs.slice(0, 6).map(e => `${e.url} (${e.why})`).join(', ')}` : '', `Files${job.files > list.length ? ' (first part)' : ''}:\n${list.map(f => `${f.path} ${size(f.size)}`).join('\n')}`].filter(Boolean).join('\n')) + '\n' + card;
   }
   // What a real browser shows. A model that cannot see pictures gets a description from one that can.
-  async function look({ folder, page, screen }, intent) {
-    if ((state.looks = (state.looks || 0) + 1) > 5) return { text: 'You have looked often enough for this reply. Finish with what you know.' };
+  async function look({ folder, page, screen, steps }, intent) {
+    if ((state.looks = (state.looks || 0) + 1) > 7) return { text: 'You have looked often enough for this reply. Finish with what you know.' };
     const phone = screen !== 'computer', c = await ask('info', { folder }); if (!c.site) return { text: 'There is no web page in this folder.' };
-    io.note(`Looking at ${c.folder} on a ${phone ? 'phone' : 'computer'}`); stranger(c.folder); state.looked = true;
-    const [r, m] = await Promise.all([io.look({ folder: c.folder, page: page || c.home, phone }), ask('missing', { folder: c.folder })]), faults = [...(r.errors || []).map(e => 'Error on the page: ' + e), ...m.missing.map(f => 'Missing file: ' + f)];
+    io.note(`Looking at ${c.folder} on a ${phone ? 'phone' : 'computer'}`); stranger(c.folder); if (!steps?.length) state.looked = true;
+    const [r, m] = await Promise.all([io.look({ folder: c.folder, page: page || c.home, phone, steps: Array.isArray(steps) && steps.length ? steps.slice(0, 12) : undefined }), ask('missing', { folder: c.folder })]), faults = [...(r.errors || []).map(e => 'Error on the page: ' + e), ...m.missing.map(f => 'Missing file: ' + f)];
     step({ k: 'look', path: c.folder, n: faults.length, phone, ...(r.error ? { err: r.error } : {}) }, 'Checking the page');
     let seen = r.error || ''; const sees = job.sees.includes('image');
     if (r.shot && !sees) try {
       const j = await (await io.call('cloudflare', 'chat', { signal: io.signal, body: { model: SEER, stream: false, max_tokens: 700, messages: [{ role: 'user', content: [{ type: 'text', text: `This is a ${phone ? 'phone' : 'computer'} screenshot of a whole web page${intent ? `. The page was made for this request: "${intent.slice(0, 600)}"` : ''}. Describe for its developer, from top to bottom, what is there and what looks wrong: text that is cut off, overlaps or is hard to read, broken or empty pictures, large empty areas, things out of line, weak design. Be exact about where. Only what you can see.` }, { type: 'image_url', image_url: { url: r.shot } }] }] } })).json(), t = j.choices?.[0]?.message?.content; if (t) seen = 'What the page looks like, described by a model that can see it:\n' + t; else seen = 'The picture could not be described.';
     } catch (e) { if (io.signal.aborted) throw e; seen = 'The picture could not be described.'; }
-    return { text: outside([faults.length ? faults.join('\n') : 'No errors and no missing files were found.', seen].filter(Boolean).join('\n\n')), faults: faults.length, ok: !r.error, ...(r.shot && sees ? { shot: r.shot, about: `The page ${page || c.home} of "${c.folder}" on a ${phone ? 'phone' : 'computer'}:` } : {}) };
+    return { text: outside([r.did ? 'What the steps did:\n' + r.did : '', faults.length ? faults.join('\n') : 'No errors and no missing files were found.', seen].filter(Boolean).join('\n\n')), faults: faults.length, ok: !r.error, ...(r.shot && sees ? { shot: r.shot, about: `The page ${page || c.home} of "${c.folder}" on a ${phone ? 'phone' : 'computer'}:` } : {}) };
   }
   const DO = {
     async look_at_website(x) { return look(x); },

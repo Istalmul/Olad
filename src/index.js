@@ -19,7 +19,7 @@ import { baseOf, namesIn, newId, probe } from './apis.js';
 import { seal, unseal } from './seal.js';
 import { Drive } from './drive.js';
 import { Tasks } from './tasks.js';
-import { getSkills } from './getskill.js';
+import { getSkills, fromFiles } from './getskill.js';
 import * as phone from './push.js';
 
 const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
@@ -292,9 +292,9 @@ export class Accounts extends DurableObject {
         old: f => stored(f?.id),
       };
       this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
-      if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
+      if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone, steps }) => {
         const r = await this.run.files('see', { folder, probe: true }); if (r.error) return r;
-        return web.look(this.env.BROWSER, `https://${this.site}/see/${name}/${r.token}/${String(page || r.home).split('/').map(encodeURIComponent).join('/')}`, phone);
+        return web.look(this.env.BROWSER, `https://${this.site}/see/${name}/${r.token}/${String(page || r.home).split('/').map(encodeURIComponent).join('/')}`, phone, steps);
       };
       if (open) this.run.files = (op, x) => boxAt(this.env, name).files(op, Buffer.from(open, 'base64'), x, this.site);
       const raw = await req.arrayBuffer(); if (raw.byteLength > MAX_RUN) return fail('heavy');
@@ -434,7 +434,7 @@ async function link(op, x, env, url, s, db) {
     if (op === 'check') return json(await apps.check(x.link, c));
     if (op === 'login') return json(await apps.login(x, url.origin + '/', google, self));
     if (op === 'finish') return json({ link: await apps.finish(x.pending, x.code, google, self) });
-    if (op === 'skill') return json({ skills: await getSkills(x.link) });
+    if (op === 'skill') return json({ skills: /^files:/.test(x.link) ? await fromFiles(x.link.slice(6), c.files) : await getSkills(x.link) });
     if (op === 'renew') return json(await apps.renew(x.link, google, self));
     // The user tapped "Allow" for exactly this.
     const a = apps.connect([x.link], c), r = a.has(x.name) ? await a.run(x.name, x.args) : 'This connection is no longer there.';

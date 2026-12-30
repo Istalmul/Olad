@@ -5,7 +5,7 @@ const NAMES = /^(draw_picture|run_code|make_file)$/, FORMATS = { word: 'word', p
 const LOOKS = /^(modern|executive|editorial|fresh|bold|sunset|plain)$/, MOST = 6e6; // bytes that go into one job
 export const canAlone = calls => calls.every(c => NAMES.test(c.function.name));
 
-/* x: { msg, bring: { from, loose, pics, folder }, sees, picture, note, state,
+/* x: { msg, kit: files of the skills in use, bring: { from, loose, pics, folder }, sees, picture, note, state,
         files(op, x), bytes(path) from the user's folders, old(file) from the chat, browse(job) runs it in Cloudflare's browser }
    Gives { text, small }. Throws "page" when only the user's page can do it. */
 export async function alone(call, x) {
@@ -26,7 +26,7 @@ export async function alone(call, x) {
     for (const f of bring.loose || []) if (code.includes(f.name)) add({ name: f.name }, await x.old(f));
     for (const p of (Array.isArray(a.files) ? a.files : []).slice(0, 20)) { const l = await x.files('list', { folder: p, max: 60 }); if (l.error) return { text: `There is no file or folder "${p}".` }; for (const f of l.list) add({ name: f.path }, await x.bytes(f.path)); }
   }
-  const got = await x.browse({ draw, lang: a.language, code, width: a.width, height: a.height, files }); if (got.shown) throw 'page';
+  const got = await x.browse({ draw, lang: a.language, code, width: a.width, height: a.height, files, kit: x.kit || [] }); if (got.shown) throw 'page';
   const bad = draw ? 'The picture was not made. ' : 'The code stopped with an error:\n'; if ('error' in got) return { text: bad + (got.error || 'Something went wrong in the app.') };
   for (const p of got.pictures.slice(0, 6)) if (/^image\/(png|jpeg|webp|gif)$/.test(p.type)) x.picture(`data:${p.type};base64,${p.data}`);
   if (draw) return { text: `The picture is finished and the user can see it.${got.text ? ' The code printed: ' + got.text.slice(0, 2000) : ''}`, small: x.sees && got.small ? 'data:image/jpeg;base64,' + got.small : '' };

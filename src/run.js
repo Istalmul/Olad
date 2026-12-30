@@ -9,7 +9,7 @@ import { goodKey, known, send } from './services.js';
 import { seal, unseal } from './seal.js';
 import { OWN } from './apis.js';
 import { open } from './tasks.js';
-import { okHead } from './getskill.js';
+import { okHead, fromFiles } from './getskill.js';
 import { alone, canAlone } from './alone.js';
 
 const BEAT = 25e3, PING = 15e3, KEEP = 14 * 86400e3, LOOK = 100e3, PART = 1.5e6;
@@ -67,14 +67,14 @@ export class Run {
         call, signal, pace: (p, id, ms) => { if (!own(p).length && cfg.open.some(m => m.p === p && m.id === id)) this.pace?.(p, id, ms)?.catch(() => {}); }, change: () => this.change(), note: t => { this.text = !this.lab && /^(Trying another model|The model stopped)/.test(t) ? '' : t; // users do not see how the models are switched
         this.change(); },
         picture: u => { if (typeof u === 'string' && !this.pics.includes(u)) { this.pics.push(u); this.tell({ pic: u }); } },
-        apps: links.tools.length ? links : null, skills: [...cfg.skills, ...mine], openSkill: async s => mine.includes(s) ? JSON.parse(await this.stored?.(s.f) || 'null') : this.shared.skill(s.id), skill: this.skill, look: this.look && this.files && (async x => { const r = await this.look(x); signal.throwIfAborted(); return r; }),
+        apps: links.tools.length ? links : null, skills: [...cfg.skills, ...mine], openSkill: async s => mine.includes(s) ? JSON.parse(await this.stored?.(s.f) || 'null') : this.shared.skill(s.id), skill: this.skill && (l => /^files:/.test(l) ? fromFiles(l.slice(6), io.files) : this.skill(l)), look: this.look && this.files && (async x => { const r = await this.look(x); signal.throwIfAborted(); return r; }),
         files: this.files && (async (op, x) => { const r = await this.files(op, x); if (op !== 'stop') signal.throwIfAborted(); return r; }),
         read: async (url, o) => { const x = await this.read(url, o); signal.throwIfAborted(); if (x.error) throw x.error; return x; },
       };
       for (;;) {
         end = await talk(ask, this.msg, io); if (!end.calls || (here = await this.here())) break;
         if (!canAlone(end.calls) || !this.alone) break;
-        const x = { ...this.alone, msg: this.msg, bring, sees: ask.sees?.includes('image'), files: io.files, picture: io.picture, state: end.state, signal, note: t => { this.msg.drawing = t; io.note(t); } }, got = [];
+        const x = { ...this.alone, msg: this.msg, bring, sees: ask.sees?.includes('image'), files: io.files, picture: io.picture, state: end.state, kit: end.kit, signal, note: t => { this.msg.drawing = t; io.note(t); } }, got = [];
         try { for (const c of end.calls) { got.push(await alone(c, x)); signal.throwIfAborted(); } } catch (e) { if (e !== 'page') throw e; break; } finally { if (this.msg) delete this.msg.drawing; }
         const small = got.filter(g => g.small);
         ask.messages = [...ask.messages.slice(0, ask.base), ...end.messages, ...end.calls.map((c, i) => ({ role: 'tool', tool_call_id: c.id, content: got[i].text })), ...end.after, ...(small.length ? [{ role: 'user', content: small.flatMap(g => [{ type: 'text', text: 'The picture made by the draw_picture tool:' }, { type: 'image_url', image_url: { url: g.small } }]) }] : [])]; ask.state = end.state;

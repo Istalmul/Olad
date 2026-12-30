@@ -7,15 +7,15 @@ export function ownSkills(x) {
   const q = () => '?' + new URLSearchParams({ user: x.user.id });
   const left = k => (found?.list || []).filter(s => !s[k]), all1 = (k, t) => left(k).length > 1 ? `<button class="solid" data-pack="${k}">${t}</button>` : '';
   // all: only for all users (the admin page). Otherwise the owner can choose.
-  const box = all => `<form class="getSkill" data-all="${all ? 1 : ''}"><label>Link from GitHub</label><div class="inline"><input type="url" inputmode="url" placeholder="https://github.com/…" aria-label="Link from GitHub" value="${esc(found?.link || '')}"><button class="solid">Find</button></div><p class="hint">A repository, or a folder in it with a SKILL.md. Add only skills from people you trust, because Olad follows them.</p><p class="err" role="alert" hidden></p></form>
+  const box = all => `<form class="getSkill" data-all="${all ? 1 : ''}"><label>Link from GitHub</label><div class="inline"><input type="url" inputmode="url" placeholder="https://github.com/…" aria-label="Link from GitHub" value="${esc(/^files:/.test(found?.link) ? '' : found?.link || '')}"><button class="solid">Find</button></div><p class="hint">A repository, or a folder in it with a SKILL.md. Add only skills from people you trust, because Olad follows them.</p><p class="err" role="alert" hidden></p></form>
     ${found?.list ? `${found.list.length > 1 ? `<div class="btns found">${all ? '' : all1('mine', x.setup.admin ? `Add all ${left('mine').length} for me` : `Add all ${left('mine').length}`)}${x.setup.admin ? all1('every', `Add all ${left('every').length} for everyone`) : ''}</div>` : ''}<ul class="rows found">${found.list.map((s, i) => `<li><button data-look="${i}" aria-expanded="${shown === i}"><b>${esc(s.name)}</b><small>${esc(s.when)}</small></button>${all ? '' : `<button class="line" data-mine="${i}" ${s.mine ? 'disabled' : ''}>${s.mine ? 'Added' : x.setup.admin ? 'For me' : 'Add'}</button>`}${x.setup.admin ? `<button class="line" data-every="${i}" ${s.every ? 'disabled' : ''}>${s.every ? 'Added' : 'For all'}</button>` : ''}</li>${shown === i ? `<li><pre class="skillText">${esc(s.text)}${s.files.length ? esc('\n\nFiles: ' + s.files.map(f => f.path).join(', ')) : ''}</pre></li>` : ''}`).join('')}</ul>` : ''}`;
   const redraw = () => { if ($('set').open && !$('p-skill').hidden) draw(); else x.admSkills(); sift(); };
   // A field to search a long list, which comes right after it.
   const filter = n => n > 12 ? `<input type="search" class="sift" placeholder="Search skills" aria-label="Search skills" value="${esc(seek)}">` : '';
   const sift = () => { for (const f of document.querySelectorAll('.sift')) for (const li of f.nextElementSibling.children) li.hidden = !!seek && !li.innerText.toLowerCase().includes(seek.toLowerCase()); };
   function draw() {
-    $('p-skill').innerHTML = `<p>A skill is know-how for one kind of task. Olad opens it by itself when a task needs it.</p>${box(false)}<h3>Your skills${S.skills.length ? ` (${S.skills.length})` : ''}</h3>`
-      + (S.skills.length ? `${filter(S.skills.length)}<ul class="rows">${S.skills.map(s => `<li><span><b>${esc(s.name)}</b><small>${esc(s.when)}</small></span><label class="switch"><input type="checkbox" role="switch" data-sk="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.off ? '' : 'checked'}></label><button class="bad" data-out="${esc(s.id)}">Remove</button></li>`).join('')}</ul>` : '<p class="hint">You have not added any. Olad already has skills of its own.</p>');
+    $('p-skill').innerHTML = `<p>A skill is know-how for one kind of task. Olad opens it by itself when a task needs it. To be sure of it, write “use the … skill” with its name, or tap one below.</p>${box(false)}<h3>Your skills${S.skills.length ? ` (${S.skills.length})` : ''}</h3>`
+      + (S.skills.length ? `${filter(S.skills.length)}<ul class="rows">${S.skills.map(s => `<li><button data-go="${esc(s.id)}" aria-label="Use ${esc(s.name)}"><b>${esc(s.name)}</b><small>${esc(s.when)}</small></button><label class="switch"><input type="checkbox" role="switch" data-sk="${esc(s.id)}" aria-label="${esc(s.name)}" ${s.off ? '' : 'checked'}></label><button class="bad" data-out="${esc(s.id)}">Remove</button></li>`).join('')}</ul>` : '<p class="hint">You have not added any. Olad already has skills of its own.</p>');
     sift();
   }
   async function find(link) {
@@ -46,8 +46,9 @@ export function ownSkills(x) {
   }
   document.addEventListener('submit', e => { const f = e.target.closest?.('.getSkill'); if (!f) return; e.preventDefault(); e.stopPropagation(); const v = f.querySelector('input').value.trim(); if (v) find(v); }, true);
   document.addEventListener('click', async e => {
-    const b = e.target.closest('.found button,[data-out]'); if (!b) return; const d = b.dataset;
+    const b = e.target.closest('.found button,[data-out],[data-go]'); if (!b) return; const d = b.dataset;
     if (d.out) { const s = S.skills.find(s => s.id === d.out); change('skills', S.skills.filter(o => o !== s)); x.dropFiles([s?.f]); return draw(); }
+    if (d.go) { const s = S.skills.find(s => s.id === d.go); if (s.off) change('skills', S.skills.map(o => o === s ? { ...o, off: false } : o)); return x.write(`Use the ${s.name} skill: `); }
     if (d.look) { shown = shown === +d.look ? -1 : +d.look; return redraw(); }
     if (busy) return; busy = true; const mine = d.mine !== undefined || d.pack === 'mine', l = d.pack ? left(d.pack) : [found.list[d.mine ?? d.every]], what = l.length > 1 ? `${l.length} skills are` : `${l[0].name} is`; b.disabled = true;
     try {
