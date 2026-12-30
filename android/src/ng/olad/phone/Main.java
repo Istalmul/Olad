@@ -31,7 +31,7 @@ public class Main extends Activity {
   private boolean dark() { return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES; }
   private static android.graphics.drawable.GradientDrawable shape(int color, int r) { android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setColor(color); g.setCornerRadius(r); return g; }
   private TextView text(String s, int size, boolean bold) {
-    TextView t = new TextView(this); t.setTextColor(dark() ? (bold ? 0xFFF4F4F4 : 0xFFBDBDBD) : bold ? 0xFF0D0D0D : 0xFF4A4A4A); t.setText(s); t.setTextSize(size); t.setLineSpacing(0, 1.2f); t.setTypeface(Bar.face(this, bold)); t.setPadding(0, dp(8), 0, dp(8)); return t;
+    TextView t = new TextView(this); t.setTextColor(dark() ? (bold ? 0xFFF4F4F4 : 0xFFBDBDBD) : bold ? 0xFF0D0D0D : 0xFF4A4A4A); t.setText(s); t.setTextSize(size); t.setLineSpacing(0, 1.2f); t.setTypeface(Bar.face(this, bold)); t.setPadding(0, dp(bold ? 22 : 6), 0, dp(6)); return t;
   }
   private void paint(Button b, boolean main) { b.setTextColor(main != dark() ? 0xFFFFFFFF : 0xFF0D0D0D); b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33808AC0), shape(main ? dark() ? 0xFFF4F4F4 : 0xFF0D0D0D : dark() ? 0xFF242424 : 0xFFF0F0F0, dp(18)), null)); }
   private Button button(String s, View.OnClickListener l) { Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setTextSize(17); b.setTypeface(Bar.face(this, true)); b.setMinHeight(dp(56)); b.setOnClickListener(l); b.setStateListAnimator(null); paint(b, false);

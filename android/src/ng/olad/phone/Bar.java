@@ -61,7 +61,7 @@ final class Bar extends FrameLayout {
     write = row(c); field = new EditText(c); field.setBackground(null); field.setTextColor(TEXT); field.setHintTextColor(SOFT); field.setTextSize(18); field.setTypeface(face(c, false)); field.setPadding(px(8), px(12), px(4), px(12)); field.setFilters(new InputFilter[] { new InputFilter.LengthFilter(1500) });
     field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT); field.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI); field.setHorizontallyScrolling(false); field.setMaxLines(4); if (Build.VERSION.SDK_INT >= 29) { GradientDrawable k = Hands.round(TEXT, px(1)); k.setSize(px(2), 0); field.setTextCursorDrawable(k); } field.setHighlightColor(0x55FFFFFF);
     write.addView(new Eye(c), new LinearLayout.LayoutParams(px(48), px(44))); write.addView(field, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1)); mic = new Icon(c, Icon.MIC, "Talk to Olad"); write.addView(mic, new LinearLayout.LayoutParams(px(48), px(48))); go = new Icon(c, Icon.SEND, "Ask"); write.addView(go, new LinearLayout.LayoutParams(px(48), px(48))); in.addView(write);
-    chips = new HorizontalScrollView(c); chips.setHorizontalScrollBarEnabled(false); chips.setHorizontalFadingEdgeEnabled(true); chips.setFadingEdgeLength(px(24)); chips.setClipToPadding(false); chips.setPadding(px(14), px(2), px(14), 0); in.addView(chips);
+    chips = new HorizontalScrollView(c); chips.setHorizontalScrollBarEnabled(false); chips.setHorizontalFadingEdgeEnabled(true); chips.setFadingEdgeLength(px(24)); chips.setPadding(0, px(2), 0, 0); in.addView(chips);
     end = row(c); end.setPadding(px(20), px(6), px(6), px(6)); reads = text(c, 14, SOFT, false); reads.setMaxLines(2); end.addView(reads, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1)); in.addView(end);
     write.setVisibility(GONE); chips.setVisibility(GONE); end.setVisibility(GONE);
   }
@@ -77,7 +77,7 @@ final class Bar extends FrameLayout {
   private void buttons() { boolean words = field.length() > 0; go.setVisibility(words || !talks ? VISIBLE : GONE); go.setAlpha(words ? 1 : .35f); mic.setVisibility(words || !talks ? GONE : VISIBLE); }
   /** The empty bar: a field, a few ready questions, what Olad can see, and the button that turns it off. */
   void ask(String sees, String[][] ready, Consumer<String> tap, Runnable off) {
-    fresh = true; reads.setText(sees); LinearLayout l = row(getContext()); for (String[] q : ready) { TextView t = chip(q[0], CHIP, v -> tap.accept(q[1])); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT); p.rightMargin = px(8); l.addView(t, p); } chips.removeAllViews(); chips.addView(l);
+    fresh = true; reads.setText(sees); LinearLayout l = row(getContext()); for (String[] q : ready) { TextView t = chip(q[0], CHIP, v -> tap.accept(q[1])); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT); p.rightMargin = px(8); l.addView(t, p); } l.setPadding(px(14), 0, px(6), 0); chips.removeAllViews(); chips.addView(l);
     if (end.getChildCount() == 1) { TextView t = chip("Turn off", LEAVE, v -> off.run()); t.setContentDescription("Turn Olad off"); end.addView(t); Icon x = new Icon(getContext(), Icon.CLOSE, "Close"); x.setOnClickListener(v -> close.run()); end.addView(x, new LinearLayout.LayoutParams(px(48), px(48))); }
     layout("", "", ""); type(true);
   }
@@ -107,7 +107,7 @@ final class Bar extends FrameLayout {
   }
   private void layout(String heard, String answer, String more) {
     said.setText(heard); body.setText(answer); foot.setText(more); show(top, !fresh); show(scroll, !answer.isEmpty()); show(foot, !more.isEmpty()); show(copy, !answer.isEmpty() && copy.hasOnClickListeners()); show(write.getChildAt(0), fresh); show(chips, fresh); show(end, fresh); boolean asks = focus != null && (fresh || !answer.isEmpty()); show(write, asks);
-    field.setHint(fresh ? "Ask about this screen" : "Ask something else"); write.setPadding(px(fresh ? 8 : 12), px(fresh ? 8 : 6), px(8), px(fresh ? 6 : 8)); in.setPadding(0, 0, 0, px(asks ? 0 : answer.isEmpty() && more.isEmpty() ? 6 : 20));
+    field.setHint(fresh ? "Ask about this screen" : "Ask something else"); write.setPadding(px(fresh ? 8 : 10), px(fresh ? 8 : 0), px(fresh ? 8 : 0), px(fresh ? 6 : 0)); write.setBackground(fresh ? null : Hands.round(CHIP, px(24))); int m = px(fresh ? 0 : 12); ((LinearLayout.LayoutParams) write.getLayoutParams()).setMargins(m, m, m, m); in.setPadding(0, 0, 0, px(asks ? 0 : answer.isEmpty() && more.isEmpty() ? 6 : 20));
   }
   private static void show(View v, boolean yes) { v.setVisibility(yes ? VISIBLE : GONE); }
   /** The words at the end of the bar are its button. */
