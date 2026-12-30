@@ -147,7 +147,7 @@ async function hear(p, body, msg, io, state, signal, head, wait) {
 }
 
 // How a service is asked to answer without thinking first, in the order to try. Nearly all the time of a phone task went into thinking.
-const calm = p => ({ openrouter: [{ reasoning: { enabled: false } }, { reasoning: { effort: 'low' } }, {}], zai: [{ thinking: { type: 'disabled' } }, {}], google: [{ reasoning_effort: 'low' }, {}], groq: [{ reasoning_effort: 'low' }, {}], cloudflare: [{ reasoning: { effort: 'low' } }, {}] })[p]
+export const calm = p => ({ openrouter: [{ reasoning: { enabled: false } }, { reasoning: { effort: 'low' } }, {}], zai: [{ thinking: { type: 'disabled' } }, {}], google: [{ reasoning_effort: 'low' }, {}], groq: [{ reasoning_effort: 'low' }, {}], cloudflare: [{ reasoning: { effort: 'low' } }, {}] })[p]
   || (/^own/.test(p) ? [{ chat_template_kwargs: { enable_thinking: false, thinking: false } }, { reasoning_effort: 'low' }, {}] : [{}]);
 
 // Web searches use a cheap model, because its reply is not used.

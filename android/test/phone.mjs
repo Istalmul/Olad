@@ -10,8 +10,9 @@ import { connect } from '../../src/connect.js';
 const [apk, dir = 'pictures'] = process.argv.slice(2), PKG = 'ng.olad.phone', me = `${PKG}/${PKG}.Hands`; mkdirSync(dir, { recursive: true });
 const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1e8 }), sh = c => adb('shell', c).toString(), wait = ms => new Promise(ok => setTimeout(ok, ms));
 const bridges = new Map, at = c => bridges.get(c) || bridges.set(c, new Bridge).get(c); let code = '';
+const asked = []; let answer = {};
 createServer(async (q, r) => {
-  const what = q.url.match(/^\/api\/bridge\/(poll|done)$/)?.[1]; let b = ''; for await (const p of q) b += p; if (!what) return r.end('Olad');
+  const what = q.url.match(/^\/api\/bridge\/(poll|done)$/)?.[1]; let b = ''; for await (const p of q) b += p; if (q.url === '/api/bridge/write') { asked.push(JSON.parse(b)); r.setHeader('Content-Type', 'application/json'); return r.end(JSON.stringify(answer)); } if (!what) return r.end('Olad');
   code = q.headers['x-olad-code'] || ''; const x = JSON.parse(b), y = await at(code)[what](x); r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify(y));
 }).listen(9000);
 let bad = 0; const lines = [], ok = (name, yes, more = '') => { if (!yes) bad++; const l = `${yes ? 'PASS' : 'FAIL'} ${name}${yes ? '' : ': ' + String(more).slice(0, 900)}`; lines.push(l); console.log(l); };
@@ -66,7 +67,7 @@ try {
   n = item(r.text, /field.*(first name|name)/i) || item(r.text, form); r = await step('phone_do', { action: 'type', item: n, text: 'Ada Test' }); ok('types', /Typed/.test(r.text) && /Ada Test/.test(r.text), n + ' ' + r.text); pic('6-typed');
 
   words = 'Something else'; r = await step('phone_screen', {}, [ALLOW]); ok('a new message is asked again', /App: /.test(r.text), r.text);
-  p = run('phone_do', { action: 'wait' }); await wait(500); { const [x, y] = await dot() || [0, 0]; sh(`input tap ${x} ${y}`); } r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !await dot()); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
+  { const [x, y] = await dot() || [0, 0]; p = run('phone_do', { action: 'wait' }); await wait(300); sh(`input tap ${x} ${y}`); } r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !await dot()); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
   ok('turns on again', await turnOn()); sh('input keyevent 223'); await wait(4000); ok('locking the screen turns it off', !at(code).state().on); sh('input keyevent 224'); sh('input keyevent 82');
 
   // "Only before paying, trading ...": a contact named Sell stands for the button of a trading app.
@@ -98,6 +99,19 @@ try {
   t = Date.now(); r = await run('phone_do', { goal: 'x', steps: [{ action: 'wait', seconds: 20 }] }); ok('waits until the screen stands still', /Waited/.test(r.text) && Date.now() - t < 12000, `${Date.now() - t} ms ${r.text}`);
   await link().finish('**Yes.** The phone is on the internet.', true); await wait(2500); pic('13-done'); ok('goes back to where the user was', front() === was, `${front()} not ${was}`); await wait(9000); pic('14-after');
   words = 'Open the settings'; r = await run('phone_do', { goal: 'x', steps: [{ action: 'open_app', app: 'Settings' }] }); await link().finish('The settings are open.', true); await wait(1500); pic('15-stays'); ok('stays in the app when the user wanted it', /settings/.test(front()), front());
+
+  // Help while the user writes: nothing leaves the phone before it is turned on, and never from the settings.
+  const down = async () => { sh(`am start -W -n ${PKG}/.Main`); await wait(1500); for (let i = 0; i < 2; i++) { sh('input swipe 540 1700 540 500 300'); await wait(700); } }, fresh = () => sh('am force-stop com.google.android.contacts; am force-stop com.android.contacts; am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact');
+  // uiautomator (in own) turns Olad off, so the field is found by Olad itself.
+  const write = async t => {
+    fresh(); await wait(4000); for (let i = 0; i < 5; i++) { const q = (await run('phone_screen', {})).text, f = q.match(/^\[\d+\] field “.*” at (\d+),(\d+)/m), c = q.match(/^\[\d+\] \S+ “(?:Device|Cancel|Skip|No thanks|OK|Save to device|Don.t allow)[^”]*” at (\d+),(\d+)/im); if (c || f) { await wait(1000); sh(`input tap ${(f || c)[1]} ${(f || c)[2]}`); await wait(1500); if (f) { sh(`input text "${t}"`); return true; } } else await wait(1500); } return false;
+  }, back = async () => { for (let i = 0; i < 3; i++) { sh('input swipe 540 500 540 1900 300'); await wait(500); } return turnOn(); };
+  answer = { better: 'I will be there at five.', fact: 'Writes short sentences' }; ok('a field to write in', await write('i%sgo%sreach%sby%sfive')); await wait(4000); ok('sends nothing while the help is off', !asked.length, JSON.stringify(asked));
+  await down(); ok('chooses the writing help', await own('When I am writing')); await wait(1200); pic('16-help'); ok('says what is read', await own('Turn on')); await wait(1000); pic('17-chosen'); ok('turns on with the help', await back());
+  await write('i%sgo%sreach%sby%sfive'); t = Date.now(); for (let k = 0; k < 20 && !find(ALLOW); k++) await wait(300); pic('18-better'); ok('suggests better words', /i go reach by five/i.test(asked.at(-1)?.draft) && !!find(ALLOW), JSON.stringify(asked.at(-1))); console.log(`suggestion after ${Date.now() - t} ms`); ok('Copy closes the card', await press(ALLOW) && (await wait(900), !find(ALLOW)));
+  await down(); ok('observes everything', await own('Observe everything')); await wait(1000); await own('Turn on'); await wait(1000); ok('turns on to observe', await back()); const n0 = asked.length; answer = { tip: 'You have one contact called Sell.' }; sh('am force-stop com.google.android.contacts; am force-stop com.android.contacts'); sh('monkey -p $(pm list packages contacts | grep -E "^package:com.(google.)?android.contacts$" | head -1 | cut -d: -f2) -c android.intent.category.LAUNCHER 1'); for (let k = 0; k < 40 && asked.length === n0; k++) await wait(700); await wait(1200); pic('19-observing'); ok('looks at a screen without writing', asked.at(-1)?.watch === 'screen' && asked.length > n0, JSON.stringify(asked.at(-1)));
+  const n1 = asked.length; sh('am start -W -a android.settings.SETTINGS'); await wait(24000); ok('never reads the settings', asked.length === n1, JSON.stringify(asked.slice(n1))); ok('still on', at(code).state().on);
+  await down(); sh('input swipe 540 1700 540 700 300'); await wait(800); ok('shows what it learned', await own('What Olad learned \\(\\d+\\)')); await wait(1000); pic('20-learned'); ok('deletes it', await own('Delete all'));
 } catch (e) { ok('the test ran to its end', false, e.stack); }
 const crash = sh('logcat -d -b crash').split('\n').filter(l => /olad/.test(l)); ok('no crash', !crash.length, sh('logcat -d -b crash | tail -40'));
 if (process.env.GITHUB_ACTIONS) for (const l of lines) console.log(`::${l.startsWith('PASS') ? 'notice' : 'error'} title=Phone test::${l.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}`);
