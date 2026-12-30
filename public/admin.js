@@ -150,11 +150,18 @@ export function adminPage(x) {
     },
     apps() {
       return `<p>Calendars, Blender and most other apps need nothing here. Each user connects their own in Settings, under Connections.</p><h3>GitHub</h3>
-        ${A.github ? `<p>GitHub is set up. Users tap Connect, sign in, and choose the repositories Olad may use. <a href="https://github.com/apps/${esc(A.github)}" target="_blank" rel="noopener">See the app</a></p><button class="bad" id="ghGone">Remove</button>` : '<p>Do this once, and every user can connect GitHub by signing in. GitHub opens with everything filled in. Tap <b>Create GitHub App</b> there, and you come back here.</p><button class="solid" id="ghMake">Set up GitHub</button>'}<h3>Gmail, Google Calendar and Google Drive</h3><p>Google wants every AI app to be registered by its owner. It is free. Until then, users can still read a calendar with its secret address.</p>
-        <ol><li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud credentials</a> and make a project.</li><li>Turn on the <a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener">APIs</a> for Gmail, Calendar and Drive, with their MCP servers.</li><li>Create credentials, OAuth client ID, Web application.</li><li>As redirect address add <code>${esc(location.origin)}/</code></li><li>Paste the client ID and the secret here.</li></ol>
-        <form id="gForm"><label for="gId">Client ID</label><input id="gId" autocomplete="off" spellcheck="false" value="${esc(A.google.id)}"><label for="gSecret">Client secret</label><input id="gSecret" type="password" autocomplete="off" placeholder="${A.google.secret ? 'Saved. Leave empty to keep it.' : ''}"><button class="solid">Save</button></form><p class="hint">While Google has not checked your app, only people that you add there as test users can connect.</p>`;
+        ${A.github ? `<p>GitHub is set up. Users tap Connect, sign in, and choose the repositories Olad may use. <a href="https://github.com/apps/${esc(A.github)}" target="_blank" rel="noopener">See the app</a></p><button class="bad" id="ghGone">Remove</button>` : '<p>Do this once, and every user can connect GitHub by signing in. GitHub opens with everything filled in. Tap <b>Create GitHub App</b> there, and you come back here.</p><button class="solid" id="ghMake">Set up GitHub</button>'}${google()}`;
     },
   };
+  // One client from Google is enough for logging in and for connecting Gmail, Calendar and Drive.
+  function google() {
+    const g = A.google, to = (path, name) => `<a href="https://console.cloud.google.com/${path}" target="_blank" rel="noopener">${name}</a>`;
+    return `<h3>Google</h3><p>${g.id && g.secret ? '<b>Continue with Google</b> is on. People can sign up and log in with their Google account.' : 'Let people sign up and log in with their Google account. It is free, and you set it up once.'}</p>
+      <details ${g.id ? '' : 'open'}><summary>How to set it up</summary><ol><li>${to('projectcreate', 'Make a project')} with the name Olad, and tap Create.</li><li>Open ${to('auth/overview', 'Google Auth Platform')} and tap <b>Get started</b>. Write Olad as the app name and choose your email. Under Audience choose <b>External</b>. Write your email once more, agree, and tap Create.</li><li>Open ${to('auth/clients', 'Clients')} and tap <b>Create client</b>. Choose <b>Web application</b>. Under Authorized redirect URIs tap <b>Add URI</b>, paste this address, and tap Create.<br><code>${esc(location.origin)}/</code> <button type="button" class="line" id="gCopy">Copy address</button></li><li>Copy the client ID and the client secret into the fields below. Google shows the secret only once.</li><li>Open ${to('auth/audience', 'Audience')} and tap <b>Publish app</b>, then Confirm. Without this, only people on your test list can log in.</li></ol></details>
+      <form id="gForm" novalidate><label for="gId">Client ID</label><input id="gId" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" placeholder="….apps.googleusercontent.com" value="${esc(g.id)}" aria-describedby="gErr"><label for="gSecret">Client secret</label><input id="gSecret" type="password" autocomplete="off" maxlength="300" placeholder="${g.secret ? 'Saved. Leave empty to keep it.' : ''}" aria-describedby="gErr">
+        <label class="switch"><input type="checkbox" role="switch" id="gApps" ${g.apps ? 'checked' : ''}><span><b>Users can also connect Gmail, Calendar and Drive</b><small>For this, also turn on the ${to('apis/library', 'APIs')} for them, with their MCP servers. Google shows a warning until it has checked your app.</small></span></label>
+        <p class="err" id="gErr" role="alert" hidden></p><button class="solid" id="gOk">Save</button></form>${g.id ? '<p class="hint" style="margin-top:14px">If you empty the client ID, people who signed up with Google cannot log in until you add it again.</p>' : ''}`;
+  }
   function draw() { if (timer) return; $('admBody').innerHTML = VIEW[tab](); if (tab === 'keys') link(); if (tab === 'skills') x.skills.sift(); }
   function flush() { if (!timer) return; clearTimeout(timer); timer = 0; const v = $('aText')?.value, c = $('aCode')?.value; if (v !== undefined && (v !== A.instructions || c !== A.codeText)) return api('admin/set', { instructions: v, codeText: c }).then(r => { A = r; if ($('aSaved')) $('aSaved').textContent = 'Saved for all users.'; }, e => toast(e?.error || 'The instructions could not be saved. Try again.')); }
   $('adm').addEventListener('close', flush);
@@ -184,7 +191,7 @@ export function adminPage(x) {
       got(A); test(...own); toast(`Moved ${count(n, 'key', 'keys')}. They answer all users now.`);
     }
     else if (b.id === 'ghGone') { if (b.classList.contains('armed')) set({ github: null }, 'Removed. Users who connected this way have to connect again.'); else { b.classList.add('armed'); b.textContent = 'Tap again to remove it'; } }
-    else if (b.id === 'ghMake') github();
+    else if (b.id === 'ghMake') github(); else if (b.id === 'gCopy') x.copy(location.origin + '/', b);
     else if (b.id === 'sNew') { skill = { id: 'own-' + Math.random().toString(36).slice(2, 9), name: '', when: '', text: '' }; draw(); $('sName').focus(); }
     else if (d.skill) { const s = A.skills.find(s => s.id === d.skill); b.disabled = true; api('admin/skill', { id: s.id }).then(r => { if (tab !== 'skills') return; skill = { ...s, text: r.text }; draw(); $('adm').scrollTop = 0; }, e => { b.disabled = false; toast(e?.error || 'This skill could not be opened. Try again.'); }); }
     else if (b.id === 'sBack') { skill = null; draw(); }
@@ -192,7 +199,12 @@ export function adminPage(x) {
   });
   $('admBody').addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target;
-    if (f.id === 'gForm') return set({ google: { id: $('gId').value, secret: $('gSecret').value } });
+    if (f.id === 'gForm') {
+      $('gOk').disabled = true; $('gOk').textContent = 'Checking with Google…'; $('gErr').hidden = true;
+      try { got(await api('admin/google', { id: $('gId').value, secret: $('gSecret').value, apps: $('gApps').checked })); toast(A.google.id ? 'Saved. Continue with Google is on.' : 'Google is off.'); }
+      catch (e) { if ($('gErr')) { $('gErr').textContent = e?.error || 'This could not be saved. Try again.'; $('gErr').hidden = false; $('gOk').disabled = false; $('gOk').textContent = 'Save'; } }
+      return;
+    }
     if (f.id === 'sForm') { const v = { id: skill.id, name: $('sName').value.trim(), when: $('sWhen').value.trim(), text: $('sText').value }; if (!v.name || !v.when || !v.text.trim()) return toast('Fill in all three fields.'); const was = skill; skill = null; if (!await run('set', { skill: v })) skill = was; else toast('The skill is saved.'); return; }
     if (f.id !== 'kAdd') return;
     const id = adding?.id || '', p = $('kSvc').value, k = $('kText')?.value.trim(), bad = t => { if (!$('kErr')) return toast(t); $('kErr').textContent = t; $('kErr').hidden = false; }; $('kErr').hidden = true;

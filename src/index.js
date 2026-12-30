@@ -17,12 +17,13 @@ import { picks } from './picks.js';
 import { SERVICES, goodKey, known, send, can } from './services.js';
 import { baseOf, namesIn, newId, probe } from './apis.js';
 import { seal, unseal } from './seal.js';
+import * as goog from './google.js';
 import { Drive } from './drive.js';
 import { Tasks } from './tasks.js';
 import { getSkills, fromFiles } from './getskill.js';
 import * as phone from './push.js';
 
-const COOKIE = '__Host-olad', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
+const COOKIE = '__Host-olad', GOING = '__Host-olad-google', DAY = 86400e3, SESSION = 60 * DAY, MIN = 60e3;
 const SCRYPT = { N: 16384, r: 8, p: 5, maxmem: 64 << 20 };
 const MAX_PART = 1.6e6, MAX_PARTS = 20, MAX_FILES = 150e6, MAX_RELAY = 45e6, MAX_RUN = 16e6, MAX_DRIVE = 8e6;
 const MAX_ITEM = 1.8e6, MAX_USER = 30e6, MAX_ITEMS = 3000, MAX_REPLY = 4e6;
@@ -48,6 +49,7 @@ export class Accounts extends DurableObject {
       CREATE TABLE IF NOT EXISTS items(user TEXT NOT NULL, id TEXT NOT NULL, t INTEGER NOT NULL, data BLOB, PRIMARY KEY(user, id));
       CREATE TABLE IF NOT EXISTS files(id TEXT NOT NULL, part INTEGER NOT NULL, parts INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id, part));
       CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, t INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS google(sub TEXT PRIMARY KEY, user TEXT UNIQUE NOT NULL, dek BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS phones(code TEXT PRIMARY KEY, user TEXT NOT NULL);`);
     // Accounts made before data was kept here get their data key at the next login.
     if (!this.sql.exec('PRAGMA table_info(users)').toArray().some(c => c.name === 'dek')) {
@@ -57,7 +59,9 @@ export class Accounts extends DurableObject {
   /* ---- What the owner sets for everyone (src/shared.js) ---- */
   get shared() { return this.common ??= new Shared(this.sql); }
   admin(id) { return !!id && this.shared.owner(this.env.ADMIN_EMAIL) === id; }
-  who(token) { const u = this.me(token), admin = !!u && this.admin(u.id); return u ? { user: { ...u, admin }, setup: this.shared.setup(admin) } : { user: null }; }
+  who(token) { const u = this.me(token), admin = !!u && this.admin(u.id); return u ? { user: { ...u, admin }, setup: this.shared.setup(admin) } : { user: null, google: this.door() }; }
+  // May visitors log in with Google?
+  door() { const g = this.shared.get('google'); return !!(g.id && g.secret); }
   limit(k, x) { this.shared.limit(k, x); }
   broke(p, id) { this.shared.broke(p, id); }
   pace(p, id, ms) { this.shared.pace(p, id, ms); }
@@ -130,7 +134,7 @@ export class Accounts extends DurableObject {
 
   check(email, ip) {
     if (!this.allow('check ' + ip, 100, 15 * MIN)) return { error: 'slow' };
-    return { exists: !!this.one('SELECT 1 FROM users WHERE email=?', email) };
+    const u = this.one('SELECT hash FROM users WHERE email=?', email); return { exists: !!u, google: !!u && !u.hash };
   }
   signup(email, password, ip) {
     if (this.one('SELECT 1 FROM users WHERE email=?', email)) return { error: 'exists' };
@@ -140,9 +144,10 @@ export class Accounts extends DurableObject {
     this.sql.exec('INSERT INTO users VALUES(?,?,?,?,?,?)', user.id, email, salt, hash.toString('hex'), new Date().toISOString(), seal(lock, user.id, dek));
     return this.open(user, dek);
   }
-  login(email, password, ip) {
+  login(email, password, ip, ticket) {
     const user = this.one('SELECT * FROM users WHERE email=?', email);
-    if (!user) return { error: 'unknown' };
+    if (!user) return { error: 'unknown' }; if (!user.hash) return { error: 'nopass' };
+    const who = ticket && goog.opened(this.lockbox, ticket); if (ticket && who?.email !== email) return { error: 'google' };
     // Only wrong passwords count: a right one is forgiven below.
     const byIp = 'login ' + ip, byEmail = 'login ' + email;
     if (!this.allow(byIp, 30, 15 * MIN) || !this.allow(byEmail, 50, 15 * MIN)) return { error: 'slow' };
@@ -151,8 +156,29 @@ export class Accounts extends DurableObject {
     this.forgive(byIp, byEmail);
     const dek = user.dek ? unseal(lock, user.id, user.dek) : randomBytes(32);
     if (!user.dek) this.sql.exec('UPDATE users SET dek=? WHERE id=?', seal(lock, user.id, dek), user.id);
+    if (who) this.join(who.sub, user.id, dek);
     return this.open(user, dek);
   }
+  // Google gives no secret that could lock the data key, so accounts with Google have it locked with a secret of this
+  // Olad and Google's number for the account. That number is stored only as a hash.
+  get lockbox() { let k = this.shared.get('lockbox'); if (!k) { k = randomBytes(32).toString('hex'); this.shared.put('lockbox', k); } return Buffer.from(k, 'hex'); }
+  subLock(sub) { return createHash('sha256').update(this.lockbox).update('google lock ' + sub).digest(); }
+  join(sub, user, dek) { this.sql.exec('DELETE FROM google WHERE user=? OR sub=?', user, sha('google ' + sub)); this.sql.exec('INSERT INTO google VALUES(?,?,?)', sha('google ' + sub), user, seal(this.subLock(sub), user, dek)); }
+  // The owner's client, for a visitor who begins or finishes a login with Google.
+  client(ip) { return !this.door() ? { error: 'nogoogle' } : !this.allow('google ' + ip, 60, 15 * MIN) ? { error: 'slow' } : this.shared.get('google'); }
+  // Google said who this is. An account that has a password is joined only after that password, because the email of
+  // such an account was never checked, and because only the password opens its data.
+  enter({ sub, email }, ip) {
+    const g = this.one('SELECT users.id, users.email, google.dek FROM google JOIN users ON users.id=google.user WHERE sub=?', sha('google ' + sub));
+    if (g) return this.open(g, unseal(this.subLock(sub), g.id, g.dek));
+    const old = this.one('SELECT hash FROM users WHERE email=?', email);
+    if (old) return old.hash ? { join: { email, ticket: goog.ticket(this.lockbox, { sub, email }) } } : { error: 'othergoogle' };
+    if (!this.allow('signup ' + ip, 20, 60 * MIN)) return { error: 'slow' };
+    const user = { id: crypto.randomUUID(), email }, dek = randomBytes(32);
+    this.sql.exec('INSERT INTO users(id, email, salt, hash, created) VALUES(?,?,?,?,?)', user.id, email, '', '', new Date().toISOString());
+    this.join(sub, user.id, dek); return this.open(user, dek);
+  }
+  setGoogle(token, g) { const u = this.me(token); if (!u || !this.admin(u.id)) return { error: 'owner' }; this.shared.put('google', { ...this.shared.get('google'), ...g }); return { ...this.shared.show(), setup: this.shared.setup(true) }; }
   me(token) {
     return this.one('SELECT users.id, users.email FROM sessions JOIN users ON users.id=sessions.user WHERE token=? AND expires>?', sha(token), Date.now()) || null;
   }
@@ -340,6 +366,15 @@ const ERRORS = {
   exists: [409, 'This email already has an account.'],
   unknown: [404, 'There is no account with this email yet.'],
   wrong: [401, 'That password is not right. Try again.'],
+  nopass: [401, 'This account has no password. Log in with Google.'],
+  nogoogle: [400, 'Logging in with Google is not set up here. Use your email.'],
+  google: [502, 'Google did not confirm your account. Try again.'],
+  gmail: [400, 'Google has not checked the email of this account. Use another account, or your email and a password.'],
+  gkey: [502, 'Google does not accept the client ID or the secret of this Olad. The owner has to check them on the admin page.'],
+  othergoogle: [409, 'This email already belongs to an Olad account with another Google login.'],
+  gnew: [400, 'Google does not know this client ID and secret. Check that you copied all of both. If you made them just now, wait five minutes and save again.'],
+  gid: [400, 'This is not a Google client ID. It ends with .apps.googleusercontent.com'],
+  gsecret: [400, 'Paste the client secret too.'],
   email: [400, 'Enter a full email address, like name@example.com.'],
   password: [400, 'Use a password of 8 to 200 characters.'],
   session: [401, 'You are logged out. Log in again.'],
@@ -468,7 +503,7 @@ export default {
     const db = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
     const token = (req.headers.get('Cookie') || '').match(/(?:^|;\s*)__Host-olad=([0-9a-f]{64})(?:;|$)/)?.[1];
 
-    if (path === '/api/me' && req.method === 'GET') return json(token ? await db.who(token) : { user: null });
+    if (path === '/api/me' && req.method === 'GET') return json(token ? await db.who(token) : { user: null, google: await db.door() });
     if (path === '/api/drive/get' && req.method === 'GET') { // a link, so that the browser saves big archives while they arrive
       const s = token && await db.driveKey(token, url.searchParams.get('user')); if (!s) return fail('session');
       const r = await boxAt(env, s.name).fetch('https://drive/send?' + url.searchParams, { headers: { 'X-Key': Buffer.from(s.key).toString('base64') } });
@@ -488,6 +523,23 @@ export default {
     if (path === '/api/logout') {
       if (token) await db.logout(token);
       return json({}, 200, cookie('', 0));
+    }
+    if (path === '/api/google/start') { // the page then goes to Google, which sends the visitor back to it with a code
+      const g = await db.client(address(req)); if (g.error) return fail(g.error); const x = await req.json().catch(() => null), hint = typeof x?.email === 'string' && x.email.length < 255 ? x.email : '';
+      const { go, keep } = goog.begin(g.id, url.origin + '/', hint); return json({ go }, 200, { 'Set-Cookie': `${GOING}=${keep}; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax` });
+    }
+    if (path === '/api/google/finish') {
+      const [, state, verifier] = (req.headers.get('Cookie') || '').match(/(?:^|;\s*)__Host-olad-google=(in-[\w-]+)\.([\w-]+)(?:;|$)/) || [], x = await req.json().catch(() => null);
+      if (!state || x?.state !== state || typeof x.code !== 'string' || !x.code || x.code.length > 2000) return fail('google');
+      const ip = address(req), g = await db.client(ip); if (g.error) return fail(g.error);
+      const who = await goog.finish(g, x.code, verifier, url.origin + '/'), r = who.error ? who : await db.enter(who, ip); if (r.error) return fail(r.error);
+      const h = new Headers({ 'Cache-Control': 'no-store' }); h.append('Set-Cookie', `${GOING}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`); if (r.token) h.append('Set-Cookie', cookie(r.token, SESSION / 1000)['Set-Cookie']);
+      return Response.json(r.join ? { join: r.join } : { user: r.user }, { headers: h });
+    }
+    if (path === '/api/admin/google') { // { id, secret, apps }: the owner's Google client. Without a new secret, the old one stays.
+      const x = await req.json().catch(() => null), me = token && await db.me(token); if (!me) return fail('session'); if (!(await db.config(me.id)).admin) return fail('owner'); if (typeof x?.id !== 'string') return fail('request');
+      const old = await db.google(), id = x.id.trim(), secret = String(x.secret || '').trim() || (id === old.id ? old.secret : ''); let why = !id ? '' : !goog.ID.test(id) ? 'gid' : !secret || secret.length > 300 ? 'gsecret' : await goog.works(id, secret);
+      if (why === 'gkey') why = 'gnew'; if (why) return fail(why); const r = await db.setGoogle(token, { id, secret: id && secret, apps: x.apps === true }); return r.error ? fail(r.error) : json(r);
     }
     if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat|key|images|edits)$/);
@@ -594,7 +646,7 @@ export default {
     }
     const { password } = body;
     if (typeof password !== 'string' || password.length < 8 || password.length > 200) return fail(path === '/api/login' ? 'wrong' : 'password');
-    const r = await (path === '/api/signup' ? db.signup(email, password, ip) : db.login(email, password, ip));
+    const r = await (path === '/api/signup' ? db.signup(email, password, ip) : db.login(email, password, ip, typeof body.ticket === 'string' ? body.ticket : ''));
     return r.error ? fail(r.error) : json({ user: r.user }, 200, cookie(r.token, SESSION / 1000));
   },
 };
