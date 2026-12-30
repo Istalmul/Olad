@@ -513,7 +513,7 @@ export async function talk(job, msg, io) {
   const first = job.fast && apps?.instant && !state.round && !state.phone && apps.instant(job.words);
   if (first) {
     const { say, ...x } = first, r = await useApp('phone_do', x); delete state.tapped;
-    if (r.off || r.done && say && !/App: Android( System)?\./.test(r.text)) { msg.content = r.off ? 'Your phone is not connected right now. Open the Olad Phone app on it and tap Turn on, then ask me again.' : say; return { done: true }; }
+    if (r.off || r.done && say && !/App: Android( System)?\./.test(r.text)) { msg.content = r.off ? 'Your phone is not connected right now. Open Olad on it, tap the eye, and tap Turn on. Then ask me again.' : say; return { done: true }; }
     messages.push({ role: 'assistant', content: null, tool_calls: [{ id: 'phone0001', type: 'function', function: { name: 'phone_do', arguments: JSON.stringify(x) } }] }, { role: 'tool', tool_call_id: 'phone0001', content: r.text || r });
     if (r.shot) messages.push({ role: 'user', content: pictureOf(r) });
   }

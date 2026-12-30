@@ -78,11 +78,14 @@
   <button id="seekBtn" class="icon float" aria-label="Search chats" aria-expanded="false" aria-controls="seek"></button>
   <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats" hidden>
   <div class="scroll">
-    <button id="libBtn" class="row"></button>
-    <button id="diskBtn" class="row"></button>
-    <button id="tasksBtn" class="row"></button>
-    <button id="codeBtn" class="row"></button>
-    <button id="custBtn" class="row"></button>
+    <button id="sideEye" class="eyeCard" data-eye hidden></button>
+    <div class="deck">
+      <button id="libBtn"></button>
+      <button id="diskBtn"></button>
+      <button id="tasksBtn"></button>
+      <button id="codeBtn"></button>
+      <button id="custBtn"></button>
+    </div>
     <nav id="projNav" aria-label="Projects"><button id="newProj" class="row"></button><div id="projs"></div></nav>
     <button id="toAdmin" class="row" hidden></button>
     <button id="toUser" class="row" hidden></button>
@@ -163,9 +166,11 @@
         <button id="setModel" data-ic="spark"><span>Model</span><em data-say="model"></em></button>
         <button data-to="bell" data-ic="bell"><span>Notifications</span><em data-say="bell"></em></button>
         <button id="setDev" data-ic="phone"><span>Full access</span><em data-say="dev"></em></button>
+        <button id="setPhone" data-eye data-ic="eye" hidden><span>Eye and voice</span></button>
       </div>
       <div class="list">
         <button data-get data-ic="save" hidden><span>Download the app</span></button>
+        <a id="setNew" href="/olad.apk" download="olad.apk" data-ic="save" hidden><span>Update the app</span></a>
         <a href="/privacy" data-ic="shield"><span>Privacy</span></a>
         <a href="/terms" data-ic="doc"><span>Terms</span></a>
       </div>
@@ -275,6 +280,7 @@
   <header><button class="icon float" data-close aria-label="Back"></button><h2 id="getTitle" tabindex="-1">Download Olad</h2></header>
   <p id="getText"></p>
   <ol id="getSteps"></ol>
+  <a id="getApk" class="solid" href="/olad.apk" download="olad.apk" hidden>Download for Android</a>
   <button id="getLink" class="line">Copy link to Olad</button>
   <p class="hint">Olad needs the internet to reply, also as an app.</p>
 </dialog>

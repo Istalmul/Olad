@@ -61,21 +61,22 @@ public class Hands extends AccessibilityService {
   private volatile HttpURLConnection line; private volatile CountDownLatch asking;
   private volatile String code = ""; private String task = ""; private long until; // the chat that the user allowed, and how long that counts
   private List<AccessibilityNodeInfo> items = new ArrayList<>(); private String itemsOf = "", seen = "", opening = ""; private boolean loading; // seen: the last screen that was read
-  private View stop, card, cover, done; private TextView doing; private String asker = "", from = ""; // from: the app that the user was in when the task began
+  private Pill stop; private View card, cover, done; private TextView doing; private String asker = "", from = ""; // from: the app that the user was in when the task began
   private final Runnable late = () -> uncover(true);
   private final BroadcastReceiver dark = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { if (Code.word(Hands.this)) dark(); else off("The screen was locked"); } };
   private final BroadcastReceiver open = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { voice.unlocked(); } };
   /** With "Hey Olad" it stays on in the dark, but every task ends there. */
   private void dark() { task = ""; CountDownLatch a = asking; if (a != null) a.countDown(); drop(card); card = null; drop(done); done = null; uncover(false); help.forget(); voice.rest(); }
 
-  @Override protected void onServiceConnected() { me = this; registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); registerReceiver(open, new IntentFilter(Intent.ACTION_USER_PRESENT)); if (Site.TEST) { BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { String w = str(i.getStringExtra("words")); if (!w.equals("#sound")) { voice.spokenIn(w); return; } short[] a = new short[Ear.RATE * 2]; for (int k = 0; k < a.length; k++) a[k] = (short) (4000 * Math.sin(k * .17) * Math.sin(k * .0007)); voice.clip(a); } }; if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD"), Context.RECEIVER_EXPORTED); else registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD")); } }
-  final Voice voice = new Voice(this); void redraw() { if (on) { drop(stop); showStop(); } }
+  @Override protected void onServiceConnected() { me = this; if (Code.wished(this) && Code.kept(this)) startActivity(new Intent(this, Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); /* back from Android's settings, where the user just gave the right */ registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); registerReceiver(open, new IntentFilter(Intent.ACTION_USER_PRESENT)); if (Site.TEST) { BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { String w = str(i.getStringExtra("words")); if (!w.equals("#sound")) { voice.spokenIn(w); return; } short[] a = new short[Ear.RATE * 2]; for (int k = 0; k < a.length; k++) a[k] = (short) (4000 * Math.sin(k * .17) * Math.sin(k * .0007)); voice.clip(a); } }; if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD"), Context.RECEIVER_EXPORTED); else registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD")); } }
+  final Voice voice = new Voice(this);
   private final Help help = new Help(this); private volatile boolean working;
-  @Override public void onAccessibilityEvent(AccessibilityEvent e) { help.event(e); }
-  boolean busy() { return working || cover != null || card != null; }
+  private volatile String window = ""; // the last one that opened, to know Olad's own page from the rest of the browser
+  @Override public void onAccessibilityEvent(AccessibilityEvent e) { if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && String.valueOf(e.getClassName()).endsWith("Activity")) window = String.valueOf(e.getClassName()); help.event(e); }
+  boolean busy() { return working || cover != null || card != null || voice.writing(); }
   void stay() { last = SystemClock.elapsedRealtime(); } // the user is there, so it does not turn off by itself
   /** The phone tells what the user types and sees only while the user wants help with it. */
-  void helpChanged() { android.accessibilityservice.AccessibilityServiceInfo i = getServiceInfo(); if (i == null) return; int n = Code.help(this); i.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | (!on || n == Code.OFF ? 0 : AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED | AccessibilityEvent.TYPE_VIEW_FOCUSED) | (on && n == Code.EVERYTHING ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0); setServiceInfo(i); help.forget(); if (on) { drop(stop); showStop(); } }
+  void helpChanged() { android.accessibilityservice.AccessibilityServiceInfo i = getServiceInfo(); if (i == null) return; int n = Code.help(this); i.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | (!on || n == Code.OFF ? 0 : AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED | AccessibilityEvent.TYPE_VIEW_FOCUSED) | (on && n == Code.EVERYTHING ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0); setServiceInfo(i); help.forget(); redraw(); }
   @Override public void onInterrupt() {}
   @Override public boolean onUnbind(Intent i) { off(""); if (me == this) { me = null; try { unregisterReceiver(dark); unregisterReceiver(open); } catch (IllegalArgumentException ignored) {} } return super.onUnbind(i); }
   @Override public void onDestroy() { off(""); if (me == this) me = null; super.onDestroy(); }
@@ -86,7 +87,7 @@ public class Hands extends AccessibilityService {
   /* ---- On and off. Both run on the main thread. ---- */
   synchronized boolean turnOn() {
     if (on) return true; if (!Code.kept(this)) return false;
-    on = true; code = Code.of(this); task = ""; note = "Connecting"; last = SystemClock.elapsedRealtime(); int mine = ++turn; helpChanged(); android.widget.Toast.makeText(this, "Olad is on. Tap the eye to stop it.", android.widget.Toast.LENGTH_LONG).show(); new Thread(() -> listen(mine), "olad").start(); voice.start(); return true;
+    on = true; code = Code.of(this); task = ""; tasked = 0; note = "Connecting"; last = SystemClock.elapsedRealtime(); int mine = ++turn; helpChanged(); redraw(); android.widget.Toast.makeText(this, "Olad is on. Tap the eye to ask about your screen.", android.widget.Toast.LENGTH_LONG).show(); new Thread(() -> listen(mine), "olad").start(); voice.start(); return true;
   }
   synchronized void off(String why) {
     if (!on) return; on = false; turn++; note = why; task = ""; CountDownLatch a = asking; if (a != null) a.countDown(); HttpURLConnection c = line;
@@ -132,11 +133,11 @@ public class Hands extends AccessibilityService {
     if (!getSystemService(android.os.PowerManager.class).isInteractive() || getSystemService(KeyguardManager.class).isKeyguardLocked()) return say("The phone is locked. The user has to unlock it.");
     String chat = j.optString("chat"), op = j.optString("op"), goal = j.optString("goal"), words = str(j.optString("words"));
     long now = SystemClock.elapsedRealtime();
-    if (op.equals("end")) { task = ""; finish(lines(j.optString("text")), mine); return say(""); }
-    if (!chat.equals(asker)) { asker = chat; behind = false; ui.post(() -> { drop(done); done = null; }); AccessibilityNodeInfo r = root(); from = r == null ? "" : str(r.getPackageName()); }
+    if (op.equals("end")) { task = ""; task(false); finish(lines(j.optString("text")), mine); return say(""); }
+    if (!chat.equals(asker)) { asker = chat; behind = false; ui.post(() -> { drop(done); done = null; redraw(); }); AccessibilityNodeInfo r = root(); from = r == null ? "" : str(r.getPackageName()); if (Home.front(this, from, window)) from = getPackageName(); }
     if (!spoken.isEmpty()) task = chat; // the user asked for it on this phone just now
     if (Code.level(this) == Code.ALL && (chat.isEmpty() || !chat.equals(task) || now > until)) { if (!ask("Olad wants to use your phone", words.isEmpty() ? "For what you asked in your chat." : "You asked: “" + words + "”", "Allow", mine)) return say(live(mine) ? NO : OFF); task = chat; }
-    until = SystemClock.elapsedRealtime() + TASK; note = "Working. " + goal;
+    until = SystemClock.elapsedRealtime() + TASK; if (spoken.isEmpty()) task(true); note = "Working. " + goal;
     if (op.equals("apps")) return say(apps());
     if (j.optBoolean("behind")) cover(words, mine); else if (cover != null) ui.post(() -> { ui.removeCallbacks(late); ui.postDelayed(late, 90_000); }); if (cover != null) ui.post(() -> { if (doing != null) doing.setText(goal); });
     if (op.equals("do")) { String r = act(j, mine); if (!live(mine)) return say(OFF); if (r.startsWith("!")) return say(r.substring(1)); return screen(r, j.optBoolean("see"), rest(j.optString("action")), j.optString("action").equals("wait") ? Math.max(3, Math.min(30, j.optInt("seconds", 5))) * 1000 : 0, mine); }
@@ -146,7 +147,12 @@ public class Hands extends AccessibilityService {
   private static int rest(String action) { switch (action) { case "open_app": case "open_link": case "enter": return 900; case "tap": case "hold": case "back": return 450; case "wait": return 2500; default: return 250; } }
   /** What the phone shows at the moment when the user asks about it, or null. The limits of every other look count here too. Not on the main thread. */
   JSONObject glance() { try { if (!on || working || Rules.never(str(root() == null ? "" : root().getPackageName()), getPackageName())) return null; JSONObject x = screen("", true, 0, 0, turn); return x.optString("text").startsWith("App: ") ? x : null; } catch (JSONException | RuntimeException e) { return null; } }
-  private AccessibilityNodeInfo root() { for (int i = 0; i < 12; i++) { AccessibilityNodeInfo r = getRootInActiveWindow(); if (r != null) return r; SystemClock.sleep(150); } return null; }
+  /** The app that the user is in, also while they write in Olad's own bar above it. */
+  private AccessibilityNodeInfo app() {
+    AccessibilityNodeInfo r = getRootInActiveWindow(); if (r != null && !getPackageName().contentEquals(str(r.getPackageName()))) return r;
+    AccessibilityNodeInfo first = null; for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) if (w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) { AccessibilityNodeInfo n = w.getRoot(); if (n != null && first == null) first = n; } return first != null ? first : r;
+  }
+  private AccessibilityNodeInfo root() { for (int i = 0; i < 12; i++) { AccessibilityNodeInfo r = app(); if (r != null) return r; SystemClock.sleep(150); } return null; }
   private static String lines(String s) { return s.replaceAll("[ \\t]+", " ").replaceAll("\\s*\\n\\s*", "\n").trim(); }
   static String str(CharSequence s) { return s == null ? "" : s.toString().replaceAll("\\s+", " ").trim(); }
   private static String cut(String s, int n) { return s.length() > n ? s.substring(0, n) + "…" : s; }
@@ -190,7 +196,7 @@ public class Hands extends AccessibilityService {
     items = list; itemsOf = pkg;
     Rect b = new Rect(); r.getBoundsInScreen(b); JSONObject x = say((did.isEmpty() ? "" : did + "\n") + "App: " + name(pkg) + ". Screen: " + b.right + " by " + b.bottom + ".\n" + (out.length() == 0 ? "No words or buttons can be read here." : out.toString()));
     boolean clean = clean();
-    if (see && clean) { String p = picture(); AccessibilityNodeInfo after = getRootInActiveWindow(); if (!p.isEmpty() && after != null && pkg.equals(str(after.getPackageName()))) x.put("picture", p); } return x;
+    if (see && clean) { String p = picture(); AccessibilityNodeInfo after = app(); if (!p.isEmpty() && after != null && pkg.equals(str(after.getPackageName()))) x.put("picture", p); } return x;
   }
   /** Other windows, such as a bank's, can lie beside this one. */
   boolean clean() { boolean clean = true; for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo n = w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION ? w.getRoot() : null; if (n != null && Rules.never(str(n.getPackageName()), getPackageName())) clean = false; } return clean; }
@@ -314,29 +320,44 @@ public class Hands extends AccessibilityService {
   static GradientDrawable round(int color, int r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(r); return g; }
   WindowManager.LayoutParams window(int w, int gravity) { WindowManager.LayoutParams l = new WindowManager.LayoutParams(w, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT); l.gravity = gravity; return l; }
   private void showStop() {
-    // A small eye at the top that looks around. It stands below the status bar, because many phones have the camera there. The part that takes the tap is a bit larger.
-    View t = new Eye(this); t.setContentDescription("Olad is on. Tap to stop it.");
-    t.setOnClickListener(v -> { off("You stopped it"); android.widget.Toast.makeText(this, "Olad is off", android.widget.Toast.LENGTH_SHORT).show(); }); boolean seen = Code.help(this) == Code.EVERYTHING, talk = voice.on(), all = seen || talk; View w = t; int s = voice.state();
-    if (all) { LinearLayout b = new LinearLayout(this); b.setGravity(Gravity.CENTER_VERTICAL); b.setBackground(Bar.skin(this, 20)); b.addView(t, new LinearLayout.LayoutParams(dp(48), dp(40))); TextView o = new TextView(this); String now = !talk || s == Voice.IDLE ? seen ? "Observing" : "" : s == Voice.LISTENING ? "Listening" : s == Voice.THINKING ? "Working on it" : "Speaking"; o.setText(now); o.setTextColor(Bar.TEXT); o.setTextSize(14); o.setTypeface(Bar.face(this, true)); o.setPadding(0, 0, talk ? dp(4) : dp(14), 0); o.setOnClickListener(v -> t.performClick()); if (!now.isEmpty()) b.addView(o);
-      if (talk) { Mic m = new Mic(this, s == Voice.LISTENING); m.setContentDescription(s == Voice.IDLE ? "Talk to Olad" : "Stop"); m.setOnClickListener(v -> voice.tap()); b.addView(m, new LinearLayout.LayoutParams(dp(48), dp(40))); } w = b; } // the sign that it observes
-    WindowManager.LayoutParams l = window(all ? WindowManager.LayoutParams.WRAP_CONTENT : dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL); l.height = dp(40); stop = w; getSystemService(WindowManager.class).addView(w, l);
+    // The pill stands below the status bar, because many phones have the camera there.
+    Pill p = new Pill(this, this::askHere, () -> stopped("Olad is off"), () -> { if (voice.state() == Voice.IDLE && tasked()) stopped("Olad is off"); else voice.tap(); });
+    WindowManager.LayoutParams l = window(WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL); l.height = dp(40); stop = p; getSystemService(WindowManager.class).addView(p, l); redraw();
   }
+  private void stopped(String say) { off("You stopped it"); android.widget.Toast.makeText(this, say, android.widget.Toast.LENGTH_SHORT).show(); }
+  /** Shows what goes on now. Main thread. */
+  void redraw() {
+    if (!on) return; if (stop == null) { showStop(); return; } int s = voice.state(); boolean seen = Code.help(this) == Code.EVERYTHING, chat = tasked();
+    stop.set(s == Voice.LISTENING ? "Listening" : s == Voice.SPEAKING ? "Speaking" : s == Voice.THINKING || chat ? "Working on it" : seen ? "Observing" : "", s != Voice.IDLE || chat ? Icon.STOP : voice.on() ? Icon.MIC : -1, s == Voice.THINKING || chat);
+    stop.setVisibility(voice.card() != null || done != null ? View.INVISIBLE : View.VISIBLE); // the bar stands in its place, with the same eye
+  }
+  /** A task from a chat is going on. Between two steps the AI thinks, so it counts a while longer. */
+  private boolean tasked() { return SystemClock.elapsedRealtime() < tasked; } private volatile long tasked; private final Runnable idle = this::redraw;
+  private void task(boolean yes) { tasked = yes ? SystemClock.elapsedRealtime() + 75_000 : 0; ui.post(() -> { ui.removeCallbacks(idle); if (yes) ui.postDelayed(idle, 75_500); redraw(); }); }
+  private void askHere() {
+    AccessibilityNodeInfo r = app(); String p = r == null ? "" : str(r.getPackageName()); drop(done); done = null; help.hide(); stay();
+    voice.ask(p.isEmpty() ? "Olad reads the screen when you ask." : Rules.never(p, getPackageName()) ? p.equals(getPackageName()) ? "Open another app to ask about it." : "Olad does not look at " + name(p) + "." : "Reads " + name(p) + " when you ask.");
+  }
+  /** Is there a keyboard on the screen? */
+  boolean keys() { for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) if (w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true; return false; }
+  // Takes a bar away. It gives back touches and the keyboard at once, and is gone a moment later.
+  void leave(Bar b) { WindowManager.LayoutParams l = (WindowManager.LayoutParams) b.getLayoutParams(); l.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE; try { getSystemService(WindowManager.class).updateViewLayout(b, l); } catch (IllegalArgumentException e) { return; } b.leave(() -> ui.post(() -> drop(b))); }
   // Olad works in another app while the user stays with their question. The app is really open below, because Android does not let one app use another out of sight.
   private void cover(String words, int mine) {
     CountDownLatch up = new CountDownLatch(1);
     ui.post(() -> {
       ui.removeCallbacks(late); ui.postDelayed(late, 90_000); if (cover != null || !live(mine)) { up.countDown(); return; }
-      LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL); b.setGravity(Gravity.CENTER); b.setPadding(dp(32), dp(48), dp(32), dp(48)); b.setBackgroundColor(0xFF0F1120); b.setClickable(true);
-      android.widget.ProgressBar w = new android.widget.ProgressBar(this); b.addView(w, new LinearLayout.LayoutParams(dp(44), dp(44)));
-      TextView h = line("Olad is working on it", 22, Color.WHITE), q = line(cut(words, 200), 16, 0xFFC6CAE0); doing = line("", 16, 0xFF9AA5FF); h.setTypeface(null, android.graphics.Typeface.BOLD); b.addView(h); b.addView(q); b.addView(doing); b.addView(line("You come back to where you were when it is finished.", 14, 0xFFC6CAE0));
-      Button k = new Button(this); k.setText("Show what it does"); k.setAllCaps(false); k.setTextSize(16); k.setTextColor(Color.WHITE); k.setBackground(round(0xFF343A5A, dp(16))); k.setPadding(dp(22), 0, dp(22), 0); k.setMinHeight(dp(52)); LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); l.topMargin = dp(24); k.setOnClickListener(v -> uncover(false)); b.addView(k, l);
-      Button x = new Button(this); x.setText("Stop"); x.setAllCaps(false); x.setTextSize(16); x.setTextColor(Color.WHITE); x.setBackground(round(0xFF4A5CFF, dp(16))); x.setMinHeight(dp(52)); LinearLayout.LayoutParams e = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); e.topMargin = dp(10); x.setOnClickListener(v -> off("You stopped it")); b.addView(x, e);
+      LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL); b.setGravity(Gravity.CENTER); b.setPadding(dp(32), dp(48), dp(32), dp(48)); b.setBackgroundColor(0xFF0D0D0F); b.setClickable(true);
+      android.widget.ProgressBar w = new android.widget.ProgressBar(this); w.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Bar.TEXT)); b.addView(w, new LinearLayout.LayoutParams(dp(44), dp(44)));
+      TextView h = line("Olad is working on it", 22, Color.WHITE), q = line(cut(words, 200), 16, 0xFFC9C9CF); doing = line("", 16, Bar.PALE); h.setTypeface(Bar.face(this, true)); b.addView(h); b.addView(q); b.addView(doing); b.addView(line("You come back to where you were when it is finished.", 14, 0xFFC9C9CF));
+      Button k = new Button(this); k.setText("Show what it does"); k.setAllCaps(false); k.setTextSize(16); k.setTextColor(Color.WHITE); k.setTypeface(Bar.face(this, true)); k.setBackground(round(Bar.CALM, dp(26))); k.setPadding(dp(22), 0, dp(22), 0); k.setMinHeight(dp(52)); LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); l.topMargin = dp(24); k.setOnClickListener(v -> uncover(false)); b.addView(k, l);
+      Button x = new Button(this); x.setText("Stop"); x.setAllCaps(false); x.setTextSize(16); x.setTextColor(Bar.DARK); x.setTypeface(Bar.face(this, true)); x.setBackground(round(Bar.GO, dp(26))); x.setMinHeight(dp(52)); LinearLayout.LayoutParams e = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); e.topMargin = dp(10); x.setOnClickListener(v -> off("You stopped it")); b.addView(x, e);
       WindowManager.LayoutParams p = window(WindowManager.LayoutParams.MATCH_PARENT, Gravity.TOP); p.height = WindowManager.LayoutParams.MATCH_PARENT; p.flags = (p.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS; if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0); p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
       cover = b; behind = true; getSystemService(WindowManager.class).addView(b, p); drop(stop); showStop(); up.countDown();
     });
     try { up.await(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
   }
-  private TextView line(String s, int size, int color) { TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); t.setGravity(Gravity.CENTER); t.setPadding(0, dp(14), 0, 0); return t; }
+  private TextView line(String s, int size, int color) { TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); t.setTypeface(Bar.face(this, false)); t.setGravity(Gravity.CENTER); t.setPadding(0, dp(14), 0, 0); return t; }
   // On the main thread. Takes the cover away, and brings back the app that the user was in.
   private void uncover(boolean back) { ui.removeCallbacks(late); if (cover == null) return; if (back) goBack(); View v = cover; cover = null; doing = null; ui.postDelayed(() -> drop(v), back ? 900 : 0); }
   private void through(boolean yes) {
@@ -349,10 +370,10 @@ public class Hands extends AccessibilityService {
   private boolean behind; // the task began under the cover, so the user wants to end where they were
   private void finish(String text, int mine) {
     ui.post(() -> {
-      if (!live(mine)) return; if (cover != null) uncover(true); else if (behind) goBack(); boolean chat = from.isEmpty() || getPackageManager().getLaunchIntentForPackage(from) == null; drop(done);
-      Bar[] me = { null }; Runnable away = () -> { drop(me[0]); if (done == me[0]) done = null; }; Bar b = me[0] = new Bar(this, away); b.set(Voice.IDLE, "Done", text, chat ? "Open Olad" : "Go back to " + name(from)); b.onTouch(() -> { ui.removeCallbacks(away); ui.postDelayed(away, 60_000); });
-      b.onOpen(() -> { drop(b); if (done == b) done = null; if (chat) try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Site.URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (android.content.ActivityNotFoundException ignored) {} else goBack(); });
-      WindowManager.LayoutParams l = window(getResources().getDisplayMetrics().widthPixels - dp(24), Gravity.TOP | Gravity.CENTER_HORIZONTAL); l.y = dp(50); done = b; getSystemService(WindowManager.class).addView(b, l); b.enter(); b.announceForAccessibility("Olad is done. " + cut(text, 240)); ui.postDelayed(away, Math.min(30_000, 8000 + text.length() * 50L));
+      if (!live(mine)) return; if (cover != null) uncover(true); else if (behind) goBack(); boolean chat = from.isEmpty() || from.equals(getPackageName()) || getPackageManager().getLaunchIntentForPackage(from) == null; drop(done);
+      Bar[] me = { null }; Runnable away = () -> { if (done != me[0]) return; done = null; leave(me[0]); redraw(); }; Bar b = me[0] = new Bar(this, away); b.set(Voice.IDLE, "Done", text, chat ? "Open Olad" : "Go back to " + name(from)); b.onTouch(() -> { ui.removeCallbacks(away); ui.postDelayed(away, 60_000); });
+      b.onOpen(() -> { away.run(); if (chat) startActivity(getPackageManager().getLaunchIntentForPackage(getPackageName())); else goBack(); });
+      WindowManager.LayoutParams l = window(getResources().getDisplayMetrics().widthPixels - dp(16), Gravity.TOP | Gravity.CENTER_HORIZONTAL); done = b; redraw(); getSystemService(WindowManager.class).addView(b, l); b.enter(); b.announceForAccessibility("Olad is done. " + cut(text, 240)); ui.postDelayed(away, Math.min(30_000, 8000 + text.length() * 50L));
     });
   }
   // Waits for the user's own finger. The AI does nothing meanwhile, because its steps come one at a time.
@@ -362,9 +383,9 @@ public class Hands extends AccessibilityService {
       if (!live(mine)) { done.countDown(); return; }
       LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL); b.setPadding(dp(22), dp(20), dp(22), dp(18)); b.setBackground(Bar.skin(this, 28)); b.setFilterTouchesWhenObscured(true); b.setElevation(dp(12));
       TextView h = new TextView(this); h.setText(what); h.setTextColor(Color.WHITE); h.setTextSize(20); h.setTypeface(Bar.face(this, true)); b.addView(h);
-      if (!more.isEmpty()) { TextView m = new TextView(this); m.setText(cut(more, 400)); m.setTextColor(0xFFC6CAE0); m.setTextSize(16); m.setTypeface(Bar.face(this, false)); m.setPadding(0, dp(8), 0, 0); b.addView(m); }
+      if (!more.isEmpty()) { TextView m = new TextView(this); m.setText(cut(more, 400)); m.setTextColor(0xFFC9C9CF); m.setTextSize(16); m.setTypeface(Bar.face(this, false)); m.setPadding(0, dp(8), 0, 0); b.addView(m); }
       LinearLayout row = new LinearLayout(this); row.setPadding(0, dp(16), 0, 0); Button n = new Button(this), y = new Button(this); int i = 0;
-      for (Button k : new Button[] { n, y }) { boolean go = k == y; k.setText(go ? yes : "Don’t allow"); k.setAllCaps(false); k.setTextSize(17); k.setTypeface(Bar.face(this, true)); k.setTextColor(Color.WHITE); k.setBackground(round(go ? 0xFF4A5CFF : 0xFF343A5A, dp(16))); k.setMinHeight(dp(54)); LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); if (i++ > 0) l.leftMargin = dp(10); row.addView(k, l); }
+      for (Button k : new Button[] { n, y }) { boolean go = k == y; k.setText(go ? yes : "Don’t allow"); k.setAllCaps(false); k.setTextSize(17); k.setTypeface(Bar.face(this, true)); k.setTextColor(go ? Bar.DARK : Color.WHITE); k.setBackground(round(go ? Bar.GO : Bar.CALM, dp(27))); k.setMinHeight(dp(54)); LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); if (i++ > 0) l.leftMargin = dp(10); row.addView(k, l); }
       y.setOnClickListener(v -> { if (SystemClock.elapsedRealtime() - shown < 500) return; ok[0] = true; done.countDown(); }); n.setOnClickListener(v -> done.countDown()); b.addView(row);
       WindowManager.LayoutParams l = window(getResources().getDisplayMetrics().widthPixels - dp(24), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL); l.y = dp(36); drop(card); card = b; getSystemService(WindowManager.class).addView(b, l);
     });
