@@ -1,6 +1,6 @@
 // Reads skills from a public GitHub repository. A skill is a folder with a SKILL.md, whose first lines give its name and
 // when to use it. The repository comes as one archive, so this is one request, and only the needed files are kept.
-const MAX = 60e6, KEEP = 3e6, FILE = 4e4, SKILL = 6e4;
+const MAX = 60e6, KEEP = 8e6, FILE = 4e4, SKILL = 6e4;
 const TEXT = /\.(md|txt|py|js|mjs|ts|tsx|jsx|css|html|json|ya?ml|toml|csv|sh|sql|xml|svg)$/i;
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34);
 
@@ -23,7 +23,7 @@ async function untar(stream, want) {
       const h = await take(512); if (!h[0]) break; const size = parseInt(str(h, 124, 12), 8) || 0, type = String.fromCharCode(h[156] || 48), pad = (512 - size % 512) % 512, pre = str(h, 345, 155);
       if (type === 'x' || type === 'L') { if (size > 1e5) throw 'This repository could not be read.'; const t = (await take(size)).toString('utf8'); long = type === 'L' ? t.replace(/\0.*$/s, '') : /\d+ path=([^\n]+)\n/.exec(t)?.[1] || long; await skip(pad); continue; }
       const path = (long || (pre ? pre + '/' : '') + str(h, 0, 100)).split('/').slice(1).join('/'); if (type !== 'g') long = '';
-      if (type === '0' && size && want(path, size) && kept + size < KEEP) { out.set(path, Buffer.from(await take(size)).toString('utf8')); kept += size; await skip(pad); } else await skip(size + pad);
+      if (type === '0' && size && want(path, size) && kept + size < (/(^|\/)SKILL\.md$/i.test(path) ? KEEP * 1.5 : KEEP)) { out.set(path, Buffer.from(await take(size)).toString('utf8')); kept += size; await skip(pad); } else await skip(size + pad);
     }
   } finally { rd.cancel().catch(() => {}); }
   return out;
@@ -53,8 +53,10 @@ export async function getSkills(link) {
     }
     skills.push({ id: slug(name) || 'skill', name, when: (x.description || `Tasks about ${name}`).slice(0, 400), text: text.slice(0, SKILL), files, ...(left ? { left } : {}), from: `https://github.com/${at.repo}${dir ? `/tree/${at.ref}/${dir}` : ''}` });
   }
-  return skills.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
+  return skills.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 300);
 }
 // Is this a skill that a page may save? Used for the owner's and for users' own.
 export const okFiles = l => l === undefined || Array.isArray(l) && l.length <= 30 && l.every(f => typeof f?.path === 'string' && f.path.length < 300 && typeof f.text === 'string') && l.reduce((n, f) => n + f.text.length, 0) <= SKILL;
 export const okSkill = s => s && /^[\w-]{1,40}$/.test(s.id) && typeof s.name === 'string' && s.name.length <= 80 && typeof s.when === 'string' && s.when.length <= 400 && typeof s.text === 'string' && s.text.length <= SKILL && okFiles(s.files);
+// The same for the short form that comes with a message: with its text, or with the name of the file that holds it.
+export const okHead = s => s && (s.text !== undefined ? okSkill(s) : /^[\w-]{1,40}$/.test(s.f) && okSkill({ ...s, text: '', files: undefined }));
