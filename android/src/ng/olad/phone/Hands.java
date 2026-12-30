@@ -64,10 +64,11 @@ public class Hands extends AccessibilityService {
   private View stop, card, cover, done; private TextView doing; private String asker = "", from = ""; // from: the app that the user was in when the task began
   private final Runnable late = () -> uncover(true);
   private final BroadcastReceiver dark = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { if (Code.word(Hands.this)) dark(); else off("The screen was locked"); } };
+  private final BroadcastReceiver open = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { voice.unlocked(); } };
   /** With "Hey Olad" it stays on in the dark, but every task ends there. */
   private void dark() { task = ""; CountDownLatch a = asking; if (a != null) a.countDown(); drop(card); card = null; drop(done); done = null; uncover(false); help.forget(); voice.rest(); }
 
-  @Override protected void onServiceConnected() { me = this; registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); if (Site.TEST) { BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { voice.spokenIn(str(i.getStringExtra("words"))); } }; if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD"), Context.RECEIVER_EXPORTED); else registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD")); } }
+  @Override protected void onServiceConnected() { me = this; registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); registerReceiver(open, new IntentFilter(Intent.ACTION_USER_PRESENT)); if (Site.TEST) { BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { voice.spokenIn(str(i.getStringExtra("words"))); } }; if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD"), Context.RECEIVER_EXPORTED); else registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD")); } }
   final Voice voice = new Voice(this); void redraw() { if (on) { drop(stop); showStop(); } }
   private final Help help = new Help(this); private volatile boolean working;
   @Override public void onAccessibilityEvent(AccessibilityEvent e) { help.event(e); }
@@ -76,7 +77,7 @@ public class Hands extends AccessibilityService {
   /** The phone tells what the user types and sees only while the user wants help with it. */
   void helpChanged() { android.accessibilityservice.AccessibilityServiceInfo i = getServiceInfo(); if (i == null) return; int n = Code.help(this); i.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | (!on || n == Code.OFF ? 0 : AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED | AccessibilityEvent.TYPE_VIEW_FOCUSED) | (on && n == Code.EVERYTHING ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0); setServiceInfo(i); help.forget(); if (on) { drop(stop); showStop(); } }
   @Override public void onInterrupt() {}
-  @Override public boolean onUnbind(Intent i) { off(""); if (me == this) { me = null; try { unregisterReceiver(dark); } catch (IllegalArgumentException ignored) {} } return super.onUnbind(i); }
+  @Override public boolean onUnbind(Intent i) { off(""); if (me == this) { me = null; try { unregisterReceiver(dark); unregisterReceiver(open); } catch (IllegalArgumentException ignored) {} } return super.onUnbind(i); }
   @Override public void onDestroy() { off(""); if (me == this) me = null; super.onDestroy(); }
 
   boolean on() { return on; }

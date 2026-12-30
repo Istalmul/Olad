@@ -18,5 +18,5 @@ public class Wake extends Activity {
     KeyguardManager k = getSystemService(KeyguardManager.class); if (!k.isKeyguardLocked()) { done(true); return; }
     k.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() { @Override public void onDismissSucceeded() { done(true); } @Override public void onDismissCancelled() { done(false); } @Override public void onDismissError() { done(false); } });
   }
-  private void done(boolean open) { Hands h = Hands.me; if (h != null) h.voice.unlocked(open); finish(); overridePendingTransition(0, 0); }
+  private void done(boolean open) { Hands h = Hands.me; if (h != null && open) h.voice.unlocked(); finish(); overridePendingTransition(0, 0); }
 }

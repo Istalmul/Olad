@@ -70,7 +70,7 @@ final class Voice {
   static boolean allowed(android.content.Context c) { return c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED; }
   void stop() { quiet(); if (!id.isEmpty()) hush(id); id = ""; waiting = null; past.clear(); drop(); state = IDLE; hold(false); Ear.stop(h); if (tts != null) { tts.shutdown(); tts = null; speaks = false; } if (local != null) { local.destroy(); local = null; } }
   /** The screen went dark. What was going on ends, and Olad waits for its name again. */
-  void rest() { quiet(); if (!id.isEmpty()) hush(id); id = ""; drop(); set(IDLE); }
+  void rest() { waiting = null; quiet(); if (!id.isEmpty()) hush(id); id = ""; drop(); set(IDLE); }
   private void quiet() { turn++; ui.removeCallbacks(late); ui.removeCallbacks(deaf); next = false; busy = false; if (ear != null) { ear.destroy(); ear = null; } if (tts != null) tts.stop(); }
 
   /** A tap on the microphone: talk, or stop what is going on. */
@@ -153,8 +153,10 @@ final class Voice {
   private void spoke(String u) { if (!on() || state != SPEAKING || !u.endsWith(" " + turn)) return; if (!id.isEmpty()) { drop(); set(THINKING); return; } set(IDLE); ui.postDelayed(away, 6000); if (u.startsWith("more ") && !dark()) listen(false); }
 
   /* ---- A dark or locked phone ---- */
-  private void wake(String words) { waiting = words; set(IDLE); h.startActivity(new Intent(h, Wake.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); if (h.getSystemService(KeyguardManager.class).isKeyguardSecure() && h.getSystemService(KeyguardManager.class).isKeyguardLocked()) say("", "Unlock your phone, and I go on.", false); }
-  void unlocked(boolean open) { String w = waiting; waiting = null; if (!on() || w == null || !open) return; ui.postDelayed(() -> { if (!on() || dark()) return; if (w.isEmpty()) listen(true); else heard(w); }, 700); }
+  private void wake(String words) { waiting = words; ui.removeCallbacks(forget); ui.postDelayed(forget, 90_000); set(IDLE); h.startActivity(new Intent(h, Wake.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); if (h.getSystemService(KeyguardManager.class).isKeyguardSecure() && h.getSystemService(KeyguardManager.class).isKeyguardLocked()) say("", "Unlock your phone, and I go on.", false); }
+/** The phone is open. Android tells this in two ways, and on some phones only one of them works, so the words wait for the first and are done once. */
+  void unlocked() { ui.postDelayed(() -> { String w = waiting; if (!on() || w == null || dark()) return; waiting = null; ui.removeCallbacks(forget); if (w.isEmpty()) listen(true); else heard(w); }, 700); }
+  private final Runnable forget = () -> waiting = null; // someone who unlocks the phone much later wants something else
 
   /* ---- The card ---- */
   private void show(String heard, String text, long ms) {
