@@ -30,6 +30,8 @@ final class Rules {
   /** An address that only looks something up. */
   static boolean find(String url) { return LOOK.matcher(url).find(); }
   static boolean search(String label) { return FIND.matcher(plain(label)).find(); }
+  /** Card, phone and code numbers are not kept. */
+  static String quiet(String s) { return s.replaceAll("\\d[\\d .\\-]{2,}\\d", "…").trim(); }
   /** "com.whatsapp:id/send_btn" and "sendButton" become words. */
   static String plain(String s) { return s == null ? "" : s.replaceAll("^.*:id/", "").replaceAll("([a-z])([A-Z])", "$1 $2").replaceAll("[_\\-./]+", " ").trim(); }
 }

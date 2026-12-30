@@ -7,6 +7,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 import * as web from './web.js';
 import { Shared, SHARE, may } from './shared.js';
 import { Bridge } from './bridge.js';
+import { write } from './write.js';
 import * as apps from './connect.js';
 import { read } from '../public/web.js';
 import { Run } from './run.js';
@@ -44,7 +45,8 @@ export class Accounts extends DurableObject {
       CREATE TABLE IF NOT EXISTS tries(k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS items(user TEXT NOT NULL, id TEXT NOT NULL, t INTEGER NOT NULL, data BLOB, PRIMARY KEY(user, id));
       CREATE TABLE IF NOT EXISTS files(id TEXT NOT NULL, part INTEGER NOT NULL, parts INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id, part));
-      CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, t INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, t INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS phones(code TEXT PRIMARY KEY, user TEXT NOT NULL);`);
     // Accounts made before data was kept here get their data key at the next login.
     if (!this.sql.exec('PRAGMA table_info(users)').toArray().some(c => c.name === 'dek')) {
       this.sql.exec('ALTER TABLE users ADD COLUMN dek BLOB; ALTER TABLE sessions ADD COLUMN dek BLOB; DELETE FROM sessions;');
@@ -73,6 +75,13 @@ export class Accounts extends DurableObject {
     if (r.error) return r;
     const n = q => this.one(q, Date.now());
     return { ...this.shared.show(), setup: this.shared.setup(true), stats: { users: this.one('SELECT COUNT(*) AS n FROM users').n, week: this.one('SELECT COUNT(*) AS n FROM users WHERE created>?', new Date(Date.now() - 7 * DAY).toISOString()).n, today: n("SELECT COUNT(*) AS n FROM tries WHERE k LIKE 'day %' AND until>?").n, messages: n("SELECT COALESCE(SUM(n),0) AS n FROM tries WHERE k LIKE 'day %' AND until>?").n, spent: Math.min(1, this.spent() / 9500) } };
+  }
+  // Whose phone this is, known since the user connected it or used it in a chat. Only a hash of its code is kept.
+  phone(code, user) { this.sql.exec('INSERT INTO phones VALUES(?,?) ON CONFLICT(code) DO UPDATE SET user=excluded.user', code, user); this.sql.exec('DELETE FROM phones WHERE user=? AND rowid NOT IN (SELECT rowid FROM phones WHERE user=? ORDER BY rowid DESC LIMIT 5)', user, user); }
+  // Writing help on that phone. It has a limit of its own, so that it does not use up the user's messages.
+  writing(code) {
+    const u = this.one('SELECT user FROM phones WHERE code=?', code)?.user; if (!u || !this.one('SELECT 1 FROM users WHERE id=?', u)) return { error: 'link' };
+    const all = this.admin(u); return this.allow('write ' + u, all ? 400 : 120, 60 * MIN) && this.allow('writes ' + u, all ? 3000 : 500, DAY) ? this.shared.forWriting() : { error: 'many' };
   }
   // A program on the user's computer or phone (src/bridge.js).
   get line() { return this.wire ??= new Bridge; }
@@ -260,6 +269,7 @@ export class Accounts extends DurableObject {
       if (open) this.run.files = (op, x) => boxAt(this.env, name).files(op, Buffer.from(open, 'base64'), x, this.site);
       const raw = await req.arrayBuffer(); if (raw.byteLength > MAX_RUN) return fail('heavy');
       let job; try { job = JSON.parse(new TextDecoder().decode(raw)); } catch { return fail('request'); }
+      { const l = Array.isArray(job?.apps) && job.apps.find(l => l?.k === 'phone' && typeof l.token === 'string'); if (l) accounts.phone(sha('phone ' + l.token), whose).catch(() => {}); }
       r = await this.run.start(key, job); if (!r) return fail('request');
     } else r = await this.run.watch(key);
     return r || fail('lost');
@@ -371,6 +381,7 @@ const bridgeAt = (env, code) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('bridge
 async function bridge(req, env, what) {
   const code = req.headers.get('X-Olad-Code') || ''; if (!/^[a-z0-9]{24,64}$/.test(code) || +(req.headers.get('Content-Length') || 0) > 8e6) return fail('request');
   const x = await req.json().catch(() => null); if (!x) return fail('request');
+  if (what === 'write') { const cfg = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).writing(sha('phone ' + code)); return json(cfg.error ? cfg : await write(env, cfg, x)); }
   return json(what === 'poll' ? await bridgeAt(env, code).polled({ about: x.about, wait: x.wait === true, off: x.off === true, v: x.v }) : await bridgeAt(env, code).finished(x));
 }
 // Connections of the user to other systems (src/connect.js). The tokens in them are used and not kept.
@@ -378,6 +389,7 @@ async function link(op, x, env, url, s, db) {
   const google = /^(login|finish|renew)$/.test(op) ? (await db.google()) : null, self = url.hostname, c = { self, bridge: code => bridgeAt(env, code), zone: x.zone, files: (o, y) => boxAt(env, s.name).files(o, s.key, y, self) };
   try {
     if (op === 'repo') return json(await apps.repoOf(x.link, x));
+    if (op === 'check' && x.link?.k === 'phone' && typeof x.link.token === 'string') await db.phone(sha('phone ' + x.link.token), url.searchParams.get('user')); // the session was checked for this user
     if (op === 'check') return json(await apps.check(x.link, c));
     if (op === 'login') return json(await apps.login(x, url.origin + '/', google, self));
     if (op === 'finish') return json({ link: await apps.finish(x.pending, x.code, google, self) });
@@ -422,7 +434,7 @@ export default {
       const h = new Headers(r.headers); h.set('Cache-Control', 'no-store'); h.set('X-Content-Type-Options', 'nosniff'); h.set('Content-Security-Policy', "sandbox; default-src 'none'"); return new Response(r.body, { headers: h });
     }
     if (req.method !== 'POST') return json({ error: 'Not found' }, 404);
-    const wire = path.match(/^\/api\/bridge\/(poll|done)$/)?.[1]; if (wire) return bridge(req, env, wire);
+    const wire = path.match(/^\/api\/bridge\/(poll|done|write)$/)?.[1]; if (wire) return bridge(req, env, wire);
     // Other sites cannot send these requests in a visitor's name.
     if (req.headers.get('Origin') !== url.origin) return fail('request');
 

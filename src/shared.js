@@ -53,6 +53,7 @@ export class Shared {
   }
   // The last time a service refused the owner's key or had no more to give: { "openrouter chat": { status, day, why, t } }.
   limit(k, x) { const { [k]: old, ...rest } = this.get('limits'); if (x || old) this.put('limits', x ? { ...rest, [k]: x } : rest); }
+  forWriting() { return { models: this.open(), keys: this.get('keys'), apis: this.get('apis'), paid: this.get('paid') }; }
   // What the server needs to write a reply.
   forRun(admin) { return { admin, open: this.open().map(({ p, id }) => ({ p, id })), spare: this.spare(), limits: Object.keys(this.get('limits')), instructions: this.get('instructions'), keys: this.get('keys'), apis: this.get('apis'), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when, text, files }) => ({ id, name, when, text, files })) }; }
   async vapid() { let k = this.get('vapid'); if (!k) { k = await newKeys(); const was = this.get('vapid'); if (was) return was; this.put('vapid', k); } return k; }

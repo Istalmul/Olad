@@ -21,7 +21,8 @@ import android.widget.Toast;
 
 /** The only screen: connect this phone to an Olad account, give the right, and turn it on or off. */
 public class Main extends Activity {
-  private TextView state; private Button go, link, right; private final Button[] asks = new Button[3];
+  private TextView state; private Button go, link, right; private final Button[] asks = new Button[3], helps = new Button[3]; private Button known;
+  private static final String[] HELPS = { "Off", "When I am writing", "Observe everything" };
   private static final String[] ASKS = { "Before each task, and before Send, Pay or Delete", "Only before paying, trading, deleting or changing settings", "Never. Just do what I ask" }; private final Handler clock = new Handler(Looper.getMainLooper());
   private final Runnable tick = new Runnable() { public void run() { show(); clock.postDelayed(this, 1000); } };
 
@@ -54,6 +55,10 @@ public class Main extends Activity {
     box.addView(button("App info", v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
     box.addView(text("3. When should it ask you?", 19, true));
     for (int i = 0; i < 3; i++) { int n = i; box.addView(asks[i] = button(ASKS[i], v -> choose(n))); }
+    box.addView(text("4. Help you write", 19, true));
+    box.addView(text("While Olad is on, it can suggest a reply or better words for your sentence, with a button to copy them.", 16, false));
+    for (int i = 0; i < 3; i++) { int n = i; box.addView(helps[i] = button(HELPS[i], v -> help(n))); }
+    box.addView(known = button("What Olad learned", v -> known()));
     box.addView(text("What it does", 19, true));
     box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou choose above when it asks you first.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nA small blue eye shows at the top while it is on. It turns off when you tap the eye, when the screen locks, and after 20 minutes without work.", 16, false));
     box.addView(button("Disconnect: make a new code", v -> { if (Hands.me != null) Hands.me.off("Disconnected"); Code.forget(this); Toast.makeText(this, "The old code no longer works.", Toast.LENGTH_LONG).show(); show(); }));
@@ -66,6 +71,17 @@ public class Main extends Activity {
     new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings. It can also buy and sell in trading apps, and you can lose money if it misreads a chart or a button.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA small blue eye stays at the top of the screen. Tap it to stop Olad. Olad still stays out of the bank, money and password apps that it knows.")
       .setPositiveButton("Work without asking", (d, w) -> { Code.level(this, n); show(); }).setNegativeButton("Keep asking", null).show();
   }
+  private void set(int n) { Code.help(this, n); if (Hands.me != null) Hands.me.helpChanged(); show(); }
+  private void help(int n) {
+    if (n == Code.help(this)) return; if (n == Code.OFF) { set(n); return; } boolean all = n == Code.EVERYTHING;
+    new android.app.AlertDialog.Builder(this).setTitle(all ? "Observe everything?" : "Help while you write?").setMessage((all ? "While Olad is on, it reads the words on the screen in every app, also when you are not writing, and suggests something when it can help. The sign “Observing” stays at the top." : "When you are writing in an app, Olad reads what you write and the words on that screen, and suggests a reply or better words.")
+      + "\n\nThese words are sent to Olad and to the AI service that writes the suggestions. They can include messages that other people sent you.\n\nOlad leaves out screens with a password field, the phone’s settings, and the bank, money and password apps that it knows. It can miss a private app that it does not know.\n\nWhat it learns about how you write stays on this phone. You can see and delete it here.")
+      .setPositiveButton("Turn on", (d, w) -> set(n)).setNegativeButton("Cancel", null).show();
+  }
+  private void known() {
+    java.util.List<String> l = Code.learned(this); android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this).setTitle(l.isEmpty() ? "Nothing learned yet" : "Tap one to delete it").setPositiveButton("Close", null);
+    if (!l.isEmpty()) b.setItems(l.toArray(new String[0]), (d, i) -> { l.remove(i); Code.learned(this, l); show(); known(); }).setNegativeButton("Delete all", (d, w) -> { Code.learned(this, new java.util.ArrayList<>()); show(); }); b.show();
+  }
   private void rights() {
     Toast.makeText(this, "Choose Olad Phone and turn it on.", Toast.LENGTH_LONG).show(); startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
   }
@@ -74,6 +90,8 @@ public class Main extends Activity {
     boolean ready = Hands.me != null, linked = Code.kept(this), on = ready && Hands.me.on();
     put(state, on ? "On. " + Hands.me.note() : !linked ? "Off. Connect your Olad account first." : !ready ? "Off. Give the right in step 2." : "Off. Olad can’t see or do anything on this phone.");
     for (int i = 0; i < 3; i++) { boolean me = i == Code.level(this); if (!Boolean.valueOf(me).equals(asks[i].getTag())) { asks[i].setTag(me); asks[i].setSelected(me); paint(asks[i], me); asks[i].setText((me ? "✓  " : "") + ASKS[i]); } }
+    for (int i = 0; i < 3; i++) { boolean me = i == Code.help(this); if (!Boolean.valueOf(me).equals(helps[i].getTag())) { helps[i].setTag(me); helps[i].setSelected(me); paint(helps[i], me); helps[i].setText((me ? "✓  " : "") + HELPS[i]); } }
+    int many = Code.learned(this).size(); put(known, many == 0 ? "What Olad learned" : "What Olad learned (" + many + ")");
     put(go, on ? "Turn off" : "Turn on"); go.setEnabled(on || (ready && linked)); go.setAlpha(go.isEnabled() ? 1 : .45f); put(link, linked ? "Connect again" : "Connect"); put(right, ready ? "Right given. Open Accessibility" : "Open Accessibility");
   }
   @Override protected void onResume() { super.onResume(); tick.run(); }
