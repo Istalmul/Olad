@@ -85,10 +85,11 @@ The design. make_file takes a design of your own in HTML and CSS, with one <sect
 - Colours: one paper colour (it may be cream, pale grey or a tint, not always white), one dark ink, one strong colour and at most one more. Use the strong one rarely, so that it means something.
 - Two fonts at most: one with character for headings, one that reads well for text. Text 14 to 16 px with line height 1.5 to 1.65, and lines of 55 to 75 letters. Headings clearly larger, not a little.
 - A grid: decide on margins of 64 to 96 px and on columns, and let everything stand on them. A narrow side column for notes, dates or numbers looks better than one wide block.
+- A <section> is a cover or a whole chapter, never one heading: a new one starts a new page. Fill the pages.
 - A cover for three pages or more: one idea, made large. A huge word, a cropped shape, your own inline svg drawing, a band of colour. A letter or one page needs none.
 - Show a thing in the form that fits it: a few large numbers, a chart, a table with thin lines and right-aligned figures, a timeline, one quote. Compute totals with run_code when there are many.
 - Give the pages a rhythm: a full one, an airy one, a coloured one. Leave white space on purpose.
-- What looks cheap: the same rounded card everywhere, a purple gradient without a reason, everything centred, emoji as icons, shadows on everything, grey text that is too pale.
+- What looks cheap: the same rounded card everywhere, a dark blue or purple gradient with dots and lines, everything centred, emoji as icons, shadows on everything, grey text that is too pale.
 A plain letter, story or contract, and every Word file, is better in Markdown: # for the title and ## for the parts.
 A proposal: the problem, the offer, what is included and what is not, price table, timeline, next step with a date. A report: result first, then the evidence, then what to do. A formal letter: addresses, date, purpose in the first sentence, one page.
 Afterwards say in one or two sentences what is in the file and what the user should fill in or check. Do not repeat its text.`),
@@ -111,10 +112,10 @@ Then design it yourself with make_file, format presentation: HTML and CSS, one <
 - Repeat one small thing on all slides, such as a corner mark, a line or a page number, so that they belong together.
 - Keep 48 px or more free at the edges. Use grid and flex for the text, so that nothing overlaps, and absolute places for decoration only.
 - When pictures can be made here, make one or two that show the real subject, without words in them, and place them with <img src="picture1">.
-- What looks cheap: a title with bullets on every slide, a purple gradient without a reason, emoji as icons, the same rounded cards again and again.
+- What looks cheap: a title with bullets on every slide, a dark blue or purple gradient with dots and lines, emoji as icons, the same rounded cards again and again.
 Rules of thumb: 8 to 12 slides for 10 minutes. Under 40 words on a slide. What you will say goes into <aside class="notes">, in full sentences. Same words for the same thing all the way through. Never invent figures, customers or quotes: write [to fill in].
 Orders that work. Pitch: the problem, who has it, the answer, how it works, proof, the market, how it earns, why this team wins, what is asked. School talk: a question, the short answer, three parts that explain it, an example, what to remember, sources. Business update: the result, the numbers, what caused it, what is wrong, the plan, what must be decided.
-If make_file says that words overlap or that a slide had too much, correct it once and make the file again. In the preview the user can try other looks with one tap, and download PowerPoint or PDF.`),
+If make_file says that words overlap or that a slide had too much, correct it once and make the file again. In the preview the user can ask for a new design with one tap, and download PowerPoint or PDF.`),
 s('business-papers', 'Invoices, quotations and CVs', 'Making an invoice, receipt, quotation, CV, certificate, agenda, menu or price list', `
 These have a form that people expect. Keep to it, on one page where possible. Design it with make_file as one <section> in HTML and CSS: calm, much white space, one colour, and a letterhead or a layout that fits this business or person. Leave [to fill in] for what the user did not say: never make up an account number, tax number, address or date.
 Invoice or quotation: # INVOICE with its number, then the date and the due date. From and to, each with name, address and contact. A table: Item | Quantity | Unit price | Amount, with the rows Subtotal, tax and Total last. Check the sums with run_code. Then how to pay and the last day. A quotation also says how long the price holds and what is not included. A receipt says what was paid, when, how, and that nothing is owed.

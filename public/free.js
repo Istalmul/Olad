@@ -1,6 +1,6 @@
 // Files that the AI designs by itself. It writes HTML with its own CSS, one <section> for each slide or page. The browser
 // lays that out in a hidden frame (layout.html) without scripts or internet. This reads back where everything stands, as shapes and
-// lines of text, and makes a PDF and a PowerPoint file of it with real text. No look or layout of design.js is used.
+// lines of text, and makes a PDF and a PowerPoint file of it with real text.
 import * as ds from './design.js';
 import { toImage, dataUrl } from './files.js';
 import { kindOf } from './mark.js';
@@ -13,6 +13,12 @@ export const titleOf = (src, or) => { const d = parse(src.replace(/<br\b/gi, ' <
 function pagesOf(d) {
   for (const q of ['section', '.slide', '.page', 'body > article, body > main > div', 'body > div']) { const l = [...d.querySelectorAll(q)].filter(e => !e.parentElement.closest(q)); if (l.length) return l; }
   const s = d.createElement('section'); s.append(...d.body.childNodes); d.body.append(s); return [s];
+}
+
+// The lines of a chart. Some models write the title, the unit and the labels as attributes.
+function values(e) {
+  const t = e.textContent, many = /^[^:\n]+:\s*-?[\d.]+\s*[,|]\s*-?[\d.]/m.test(t), one = k => { const v = e.getAttribute(k); return v && !new RegExp(`^\\s*${k}\\s*:`, 'im').test(t) ? `${k}: ${v.replace(/\s+/g, ' ')}\n` : ''; };
+  return one('title') + one('unit') + (many ? one('labels') : '') + t;
 }
 
 /* ---- Fonts: every name a model may write becomes one that the PDF has ---- */
@@ -48,17 +54,19 @@ async function frame(src, kind, pic) {
   const [W, H] = SIZE[kind], d = parse(src); d.querySelectorAll('script,iframe,object,embed,link,meta,base,noscript,template,video,audio').forEach(e => e.remove());
   const notes = new Map, pages = pagesOf(d), pics = {};
   const named = new Set([...src.matchAll(/picture[ _-]?(\d+)/gi)].map(m => +m[1])); await Promise.all([...named].map(async i => { try { const f = await pic?.(i); if (f) { const p = await toImage(f, f.type === 'image/png' ? 'image/png' : 'image/jpeg'); pics[i] = await dataUrl(p); } } catch { /* without this picture */ } }));
-  const own = s => pics[String(s).match(/picture[ _-]?(\d+)/i)?.[1]] || '', css = [...d.querySelectorAll('style')].map(s => s.textContent).join('\n').replace(/@import[^;]+;/g, '').replace(/@font-face\s*\{[^}]*\}/g, '').replace(/url\(\s*(["']?)([^)]*?)\1\s*\)/g, (a, _, u) => /^data:|^#/.test(u) ? a : own(u) ? `url(${own(u)})` : 'none');
+  const own = s => pics[String(s).match(/picture[ _-]?(\d+)/i)?.[1]] || '', css = [...d.querySelectorAll('style')].map(s => s.textContent).join('\n').replace(/@import\s*(url\(\s*("[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;{]*;?/g, '').replace(/@font-face\s*\{[^}]*\}/g, '').replace(/url\(\s*(["']?)([^)]*?)\1\s*\)/g, (a, _, u) => /^data:|^#/.test(u) ? a : own(u) ? `url(${own(u)})` : 'none');
   d.querySelectorAll('[style*="url("]').forEach(e => e.setAttribute('style', e.getAttribute('style').replace(/url\(\s*(["']?)([^)]*?)\1\s*\)/g, (a, _, u) => /^data:|^#/.test(u) ? a : own(u) ? `url(${own(u)})` : 'none')));
   d.querySelectorAll('img').forEach(i => { const u = i.getAttribute('src') || ''; i.removeAttribute('srcset'); i.removeAttribute('loading'); if (!/^data:/.test(u)) own(u) ? i.setAttribute('src', own(u)) : i.remove(); });
   pages.forEach((p, i) => { const a = [...p.querySelectorAll('aside.notes, aside[data-notes], aside[hidden], .speaker-notes')]; notes.set(i, a.map(say).join('\n\n')); a.forEach(e => e.remove()); });
   const el = document.createElement('iframe'); el.setAttribute('sandbox', 'allow-same-origin'); el.setAttribute('aria-hidden', 'true'); el.tabIndex = -1; el.style.cssText = `position:fixed;left:-20000px;top:0;width:${W}px;height:${H}px;border:0;visibility:hidden`;
   const body = d.body.cloneNode(false), hold = pages[0].parentElement !== d.body && pages.every(p => p.parentElement === pages[0].parentElement) ? pages[0].parentElement.cloneNode(false) : null; (hold || body).append(...pages); if (hold) { body.append(hold); hold.setAttribute('data-hold', ''); } pages.forEach(p => p.setAttribute('data-page', ''));
-  const looks = `<style>*,*::before,*::after{box-sizing:border-box;font-synthesis:none}html,body{margin:0}:where(html,body){-webkit-text-size-adjust:none;text-size-adjust:none}body{font-family:Inter;color:#16181d;line-height:1.4}:where([data-page]){position:relative;background:#fff;padding:${kind === 'deck' ? '48px 56px' : '72px'}}chart{display:block;height:260px}img,svg{max-width:100%}</style><style>${css.replace(/<\/?style/gi, '')}</style><style>*,*::before,*::after{animation:none!important;transition:none!important}html,body,[data-hold]{display:block!important;margin:0!important;padding:0!important;width:${W}px!important;max-width:none!important;height:auto!important;min-height:0!important;overflow:visible!important;transform:none!important;zoom:1!important}[data-page]{width:var(--w,${W}px)!important;max-width:none!important;margin:0!important;flex:none!important;float:none!important;position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;visibility:visible!important;border-radius:0!important;${kind === 'deck' ? `height:var(--h,${H}px)!important;min-height:0!important;max-height:none!important` : `height:auto!important;min-height:var(--h,${H}px)!important;max-height:none!important`}}</style>`;
+  const looks = `<style>*,*::before,*::after{box-sizing:border-box;font-synthesis:none}html,body{margin:0}:where(html,body){-webkit-text-size-adjust:none;text-size-adjust:none}body{font-family:Inter;color:#16181d;line-height:1.4}:where([data-page]){position:relative;padding:${kind === 'deck' ? '48px 56px' : '72px'}}chart{display:block;height:260px}img,svg{max-width:100%}</style><style>${css.replace(/<\/?style/gi, '')}</style><style>*,*::before,*::after{animation:none!important;transition:none!important}html,body,[data-hold]{display:block!important;margin:0!important;padding:0!important;width:${W}px!important;max-width:none!important;height:auto!important;min-height:0!important;overflow:visible!important;transform:none!important;zoom:1!important}[data-page]{width:var(--w,${W}px)!important;max-width:none!important;margin:0!important;flex:none!important;float:none!important;position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;visibility:visible!important;border-radius:0!important;${kind === 'deck' ? `height:var(--h,${H}px)!important;min-height:0!important;max-height:none!important` : `height:auto!important;min-height:var(--h,${H}px)!important;max-height:none!important`}}</style>`;
   el.src = '/layout'; const ready = new Promise((ok, no) => { el.onload = ok; el.onerror = no; setTimeout(() => no(new Error('frame')), 20000); }); document.body.append(el);
   try { await ready; if (!el.contentDocument?.getElementById('layout')) throw new Error('frame'); } catch (e) { el.remove(); throw e; }
   for (const { name, value } of d.documentElement.attributes) if (/^(class|style|lang|dir)$/.test(name)) el.contentDocument.documentElement.setAttribute(name, value);
-  el.contentDocument.documentElement.innerHTML = `<head>${looks}</head>${body.outerHTML}`; const doc = el.contentDocument, win = el.contentWindow, list = [...doc.querySelectorAll('[data-page]')]; list.forEach(p => { if (win.getComputedStyle(p).display === 'none') p.style.setProperty('display', 'block', 'important'); });
+  el.contentDocument.documentElement.innerHTML = `<head>${looks}</head>${body.outerHTML}`; const doc = el.contentDocument, win = el.contentWindow, list = [...doc.querySelectorAll('[data-page]')]; const none = s => s.backgroundImage === 'none' && colour(s.backgroundColor)[1] < .02, under = [doc.querySelector('[data-hold]'), doc.body, doc.documentElement].filter(Boolean).map(e => win.getComputedStyle(e)).find(s => !none(s));
+  // The paper of a page without a background is that of the body, or white.
+  const paper = under && [under.backgroundColor, under.backgroundImage]; list.forEach(p => { const s = win.getComputedStyle(p); if (none(s)) { p.style.backgroundColor = paper?.[0] || '#fff'; if (paper && paper[1] !== 'none') p.style.backgroundImage = paper[1]; if (paper && colour(paper[0])[1] < .02 && paper[1] === 'none') p.style.backgroundColor = '#fff'; } if (s.display === 'none') p.style.setProperty('display', 'block', 'important'); });
   return { el, doc, win, list, notes, W, H, kind };
 }
 // Things that CSS makes and that cannot be read back become real elements: ::before and ::after, and numbers of lists.
@@ -93,13 +101,19 @@ const words = p => { const w = p.ownerDocument.createTreeWalker(p, 4), out = [];
 const rectOf = t => { const r = t.ownerDocument.createRange(); r.selectNodeContents(t); return r.getBoundingClientRect(); };
 // How much bigger the slide would have to be to hold all its words.
 function spill(p) { const b = p.getBoundingClientRect(); let v = 0; for (const t of words(p)) { const r = rectOf(t); if (r.width) v = Math.max(v, r.bottom - b.bottom, r.right - b.right, b.left - r.left, b.top - r.top); } for (const c of p.querySelectorAll('chart,img,table')) { const r = c.getBoundingClientRect(); v = Math.max(v, Math.min(r.bottom - b.bottom, 400)); } return v; }
+// A page with something wider than the paper is laid out wider and made smaller.
+function narrow({ list, W, H }) {
+  return list.map(p => { let k = 1; const out = () => { const b = p.getBoundingClientRect(); return Math.max(0, ...words(p).map(t => { const r = rectOf(t); return r.width ? r.right - b.right : 0; }), ...[...p.querySelectorAll('chart,table')].map(e => e.getBoundingClientRect().right - b.right)); }; for (const z of [1, 1.08, 1.16, 1.25, 1.35, 1.5]) { k = z; p.style.setProperty('--w', W * z + 'px'); p.style.setProperty('--h', H * z + 'px'); if (out() < 2) break; }
+    // What goes a little over one page is made smaller to fit, instead of leaving the second one nearly empty.
+    const set = z => { p.style.setProperty('--w', W * z + 'px'); p.style.setProperty('--h', H * z + 'px'); return p.getBoundingClientRect().height / (H * z); }, n = Math.ceil(set(k) - .01); if (n === 2) for (const z of [1.06, 1.12, 1.18, 1.25, 1.3]) if (z > k && set(z) <= n - 1 + .01 && out() < 2) return z; set(k); return k; });
+}
 function squeeze({ list, W, H }) { // a slide with too much on it is laid out on a larger sheet and made smaller as a whole
   return list.map(p => { let k = 1; for (const z of [1, 1.08, 1.16, 1.25, 1.35, 1.5, 1.7, 2, 2.4, 3]) { k = z; p.style.setProperty('--w', W * z + 'px'); p.style.setProperty('--h', H * z + 'px'); if (spill(p) < 3) break; } return k; });
 }
 // Long pages of a document go on to the next sheet, without cutting through lines, cards or rows.
-function paginate({ list, win, H, doc }) {
+function paginate({ list, win, H: paper, doc }, ks) {
   const css = e => win.getComputedStyle(e);
-  return list.map(p => {
+  return list.map((p, i) => { const H = paper * ks[i];
     const y0 = () => p.getBoundingClientRect().top, c = css(p); let top = px(c.paddingTop), low = px(c.paddingBottom); if (p.getBoundingClientRect().height <= H + 2) return 1; top = Math.max(44, Math.min(top, 96)); low = Math.max(44, Math.min(low, 96));
     const push = (e, by) => { if (e.tagName === 'TR') { const r = doc.createElement('tr'), t = doc.createElement('td'); t.colSpan = 50; t.style.cssText = `height:${by}px;padding:0;border:0;background:none`; r.style.cssText = 'background:none;border:0'; r.append(t); e.before(r); const h = e.closest('table').tHead?.rows[0]; if (h && h !== e) { const k = h.cloneNode(true); e.before(k); } return; }
       const was = e.getBoundingClientRect().top; e.style.setProperty('margin-top', px(css(e).marginTop) + by + 'px', 'important'); const left = by - (e.getBoundingClientRect().top - was); if (left > 1) e.style.setProperty('margin-top', px(css(e).marginTop) + left + 'px', 'important'); };
@@ -110,7 +124,7 @@ function paginate({ list, win, H, doc }) {
       for (const k of [...e.children]) {
         const s = css(k), r = k.getBoundingClientRect(); if (!r.height || /absolute|fixed/.test(s.position) || /^(BR|STYLE)$/.test(k.tagName)) continue;
         const t = r.top - y0(), b = t + r.height, at = Math.floor((t + 1) / H), end = (at + 1) * H - low; let cross = b > end + 1;
-        if (!cross && /^H[1-6]$/.test(k.tagName) && k.nextElementSibling) { const q = k.nextElementSibling.getBoundingClientRect(); cross = q.top - y0() + Math.min(q.height, 70) > end; }
+        if (!cross && /^H[1-6]$/.test(k.tagName) && k.nextElementSibling) { const q = k.nextElementSibling.getBoundingClientRect(); cross = q.top - y0() + (/^(CHART|FIGURE|IMG|SVG)$/i.test(k.nextElementSibling.tagName) ? Math.min(q.height, H / 2) : Math.min(q.height, 70)) > end; }
         if (!cross) continue;
         const kids = [...k.children].filter(x => !/^(inline|none|contents)/.test(css(x).display)), flows = kids.length && !/^(svg|chart|img|tr|p|figure)$/i.test(k.tagName) && ![...k.childNodes].some(x => x.nodeType === 3 && x.data.trim());
         if (flows && t < end - 60 && (r.height > H * .3 || /^(TABLE|TBODY|UL|OL)$/.test(k.tagName)) && deep < 12) { if (k.tagName === 'TABLE') for (const x of k.querySelectorAll('tr,td,th')) x.style.background = css(x).background; walk(k, deep + 1); }
@@ -134,7 +148,7 @@ async function read(f, p, k) {
   // The colour behind an element, or nothing when a picture or a gradient is there.
   const behind = e => { for (let q = e; q; q = q.parentElement) { const c = css(q), [h, a] = colour(c.backgroundColor); if (c.backgroundImage !== 'none') return null; if (a > .9) return h; if (a > .05) return null; if (q === p) return '#ffffff'; } return '#ffffff'; };
   // The colour that is really there, whatever element it belongs to.
-  const below = (x, y) => { for (let i = out.length; i--;) { const s = out[i], b = s.at || (s.k === 'circle' ? { x: s.x - s.r, y: s.y - s.r, w: 2 * s.r, h: 2 * s.r } : s); if (s.k === 'text' || s.soft || s.mx || !(b.x <= x && b.x + b.w >= x && b.y <= y && b.y + b.h >= y)) continue; if (s.k === 'image' || s.k === 'raw' || s.k === 'chart' || s.grad) return null; if (s.k === 'circle' && Math.hypot(x - s.x, y - s.y) > s.r || !s.fill || s.fill === 'none') continue; if ((s.op ?? 1) < .9) { if ((s.op ?? 1) < .3) continue; return null; } return s.fill; } return '#ffffff'; };
+  const below = (x, y) => { for (let i = out.length; i--;) { const s = out[i], b = s.at || (s.k === 'circle' ? { x: s.x - s.r, y: s.y - s.r, w: 2 * s.r, h: 2 * s.r } : s); if (s.k === 'text' || s.soft || s.mx || !(b.x <= x && b.x + b.w >= x && b.y <= y && b.y + b.h >= y)) continue; if (s.grad) { const l = s.grad.stops, m = l[l.length >> 1]; if ((s.op ?? 1) < .3) continue; return l.every(q => q[2] > .9 && ds.contrast(q[1], m[1]) < 1.6) ? m[1] : null; } if (s.k === 'image' || s.k === 'raw' || s.k === 'chart') return null; if (s.k === 'circle' && Math.hypot(x - s.x, y - s.y) > s.r || !s.fill || s.fill === 'none') continue; if ((s.op ?? 1) < .9) { if ((s.op ?? 1) < .3) continue; return null; } return s.fill; } return '#ffffff'; };
   const raster = (e, c, b, r) => { // the browser draws backgrounds that a PDF cannot hold
     const s = { k: 'image', ...b, src: {} }, style = ['background-image', 'background-size', 'background-position', 'background-repeat', 'background-origin', 'background-clip'].map(q => `${q}:${c.getPropertyValue(q)}`).join(';').replace(/"/g, "'"), kk = b.w * b.h > 3e5 ? 1.5 : 2;
     later.push((async () => { try { const i = new Image; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${b.w}" height="${b.h}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${b.w}px;height:${b.h}px;box-sizing:border-box;${style.replace(/&/g, '&amp;').replace(/</g, '&lt;')}"></div></foreignObject></svg>`); await i.decode(); s.src.url = await paint(b.w, b.h, g => { g.clip(path(r, b.w, b.h)); g.drawImage(i, 0, 0, b.w, b.h); }, kk); } catch (x) { console.warn(x); } })()); return s;
@@ -143,6 +157,7 @@ async function read(f, p, k) {
     const b = box(e); if (b.w < .3 || b.h < .3) return; const r = corners(c, b.w, b.h), [fill, a] = colour(c.backgroundColor), sides = ['Top', 'Right', 'Bottom', 'Left'].map(s => ({ w: /none|hidden/.test(c[`border${s}Style`]) ? 0 : px(c[`border${s}Width`]), c: colour(c[`border${s}Color`]), s: c[`border${s}Style`] })), lines = sides.map(s => s.w && s.c[1] ? s : { ...s, w: 0 }), some = lines.filter(s => s.w), same = some.length === 4 && some.every(s => s.w === some[0].w && s.c[0] === some[0].c[0]), op = v => { const t = v * o; return t < .995 ? { op: +t.toFixed(3) } : {}; };
     const sh = c.boxShadow !== 'none' && split(c.boxShadow).filter(s => !/inset/.test(s))[0]; let shade;
     if (sh) { const [sc, sa] = colour(sh.match(/^(rgba?\([^)]*\)|\w+\([^)]*\)|#\w+)/)?.[0] || '#000'), [dx, dy, bl, sp] = (sh.replace(/^(\w+\([^)]*\)|#\w+)/, '').match(/-?[\d.]+px/g) || []).map(px); if (sa > .01) { shade = { dx, dy, bl, c: sc, a: sa * o }; const N = bl > 1 ? Math.min(18, Math.max(6, Math.round(bl * .8))) : 1; for (let i = 0; i < N; i++) { const g = (sp || 0) + (N > 1 ? bl * (.8 - 1.5 * i / N) : 0), w = b.w + 2 * g, h = b.h + 2 * g; if (w > 0 && h > 0) put({ ...shape(b.x + dx - g, b.y + dy - g, w, h, r.map(v => v ? Math.max(0, v + g) : N > 1 ? Math.max(0, g) : 0), { fill: sc, op: +(sa * o * (N > 1 ? 1.1 / N * Math.sin(Math.PI * (i + .7) / (N + .6)) * 1.4 : 1)).toFixed(4) }), soft: true }); } } }
+    if (shade && a < .1 && c.backgroundImage === 'none') { const paper = behind(e); if (paper) put(shape(b.x, b.y, b.w, b.h, r, { fill: paper })); } // CSS draws no shadow inside a card without a colour
     // One thick side on a card with round corners follows the corners.
     const edge = some.length === 1 && r.some(Boolean) && a > .98 && c.backgroundImage === 'none' && lines.findIndex(s => s.w);
     if (typeof edge === 'number' && edge >= 0) { const l = lines[edge], d = l.w; put({ ...shape(b.x, b.y, b.w, b.h, r, { fill: l.c[0], ...op(l.c[1]) }), shade }); const q = [[0, d, 0, -d], [0, 0, -d, 0], [0, 0, 0, -d], [d, 0, -d, 0]][edge], cut = [[0, 1], [1, 2], [2, 3], [3, 0]][edge]; put(shape(b.x + q[0], b.y + q[1], b.w + q[2], b.h + q[3], r.map((v, i) => cut.includes(i) ? Math.max(0, v - d) : v), { fill, ...op(a) })); return; }
@@ -154,9 +169,12 @@ async function read(f, p, k) {
   const metrics = {}, rise = (face, b, i) => metrics[`${face}${b}${i}`] ??= (pen ??= new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }), pen.font = `${i ? 'italic ' : ''}${b ? 700 : 400} 100px Olad${face}`, pen.measureText('x').fontBoundingBoxAscent / 100);
   function text(t, o, put) {
     const e = t.parentElement, c = css(e); if (c.visibility === 'hidden') return; const size = px(c.fontSize), face = e.__face || c.fontFamily.match(/Olad(\w+)/)?.[1] || 'Inter', b = +c.fontWeight >= 600, i = c.fontStyle !== 'normal', ls = px(c.letterSpacing); let [fill, a] = colour(c.webkitTextFillColor || c.color);
+    // Words filled with a gradient get its colour at the place where they stand.
+    if (a < .1) for (let q = e; q && q !== p.parentElement; q = q.parentElement) { const s = css(q); if (!/text/.test(s.webkitBackgroundClip || s.backgroundClip || '')) continue; const z = box(q), g = linear(split(s.backgroundImage)[0], z.x, z.y, z.w, z.h), w = rectOf(t); if (g) { const X = w.left - base.left + w.width / 2, Y = w.top - base.top + w.height / 2, dx = g.x2 - g.x1, dy = g.y2 - g.y1, at = Math.max(0, Math.min(1, ((X - g.x1) * dx + (Y - g.y1) * dy) / (dx * dx + dy * dy || 1))), j = Math.max(1, g.stops.findIndex(v => v[0] >= at)), [u, v] = [g.stops[j - 1], g.stops[j]]; fill = ds.mix(u[1], v[1], v[0] > u[0] ? (at - u[0]) / (v[0] - u[0]) : 0); a = 1; } else [fill, a] = colour(s.color); break; }
+
     if (size < 1) return; if (a < .05) { let g = e; while (g !== p && css(g).backgroundImage === 'none') g = g.parentElement; const m = css(g).backgroundImage.match(/rgba?\([^)]*\)|#\w{3,8}/); if (!m) return; [fill, a] = colour(m[0]); } // letters filled with a gradient
     let turned = false; for (let q = e; q && !turned; q = q.parentElement) turned = !!q.__mx;
-    if (a > .5 && !turned) { const q = rectOf(t), bg = below(q.left - base.left + q.width / 2, q.top - base.top + q.height / 2); if (bg && ds.contrast(fill, bg) < 1.3) fill = lum(bg) > 6 ? '#16181d' : '#ffffff'; } // words that nobody could see
+    if (a > .5 && !turned) { const q = rectOf(t), bg = below(q.left - base.left + q.width / 2, q.top - base.top + q.height / 2); if (bg && ds.contrast(fill, bg) < (px(c.fontSize) < 40 ? 3 : 1.3)) fill = lum(bg) > 6 ? '#16181d' : '#ffffff'; } // words that nobody could see
     let blk = e; while (blk !== p && /^inline$|^contents$/.test(css(blk).display)) blk = blk.parentElement; const up = c.textTransform, change = s => up === 'uppercase' ? s.toLocaleUpperCase() : up === 'lowercase' ? s.toLocaleLowerCase() : up === 'capitalize' ? s.replace(/(^|\s)(\p{L})/gu, (_, x, y) => x + y.toLocaleUpperCase()) : s;
     const r = t.ownerDocument.createRange(), keep = /pre/.test(c.whiteSpace), under = (() => { for (let q = e; q; q = q.parentElement) { const d = css(q).textDecorationLine; if (/underline|line-through/.test(d)) return d; if (q === blk) break; } return ''; })(), link = e.closest('a[href]')?.getAttribute('href'), href = /^(https?:|mailto:|tel:)/i.test(link || '') ? link : undefined, just = css(blk).textAlign === 'justify'; let line = null; const lines = [];
     const push = (s, q, em) => {
@@ -195,7 +213,7 @@ async function read(f, p, k) {
     const src = new XMLSerializer().serializeToString(copy).replace(/url\(#/g, 'url(#' + tag).replace(/href="#/g, 'href="#' + tag); put({ k: 'raw', at: b, fonts: [...fonts], make: pre => { const t = pre ? src.replace(/font-family="/g, `font-family="${pre}`) : src; return o < .995 ? `<g opacity="${o}">${t}</g>` : t; } });
   }
   function graph(e, c, o, put) {
-    const g = ds.chart(e.__text, e.getAttribute('type') || e.className || 'bar'); if (!g) return; const b = box(e), [ink] = colour(c.color), paper = behind(e) || (lum(ink) > 6 ? '#22242c' : '#ffffff'), own = (e.getAttribute('colors') || '').match(/#[0-9a-f]{6}\b/gi) || [], size = Math.max(9, Math.min(16, px(c.fontSize) || 13)); let accent = own[0];
+    const g = ds.chart(e.__text, e.getAttribute('type') || e.className || 'bar'); if (!g) return; let [ink] = colour(c.color); const b = box(e), paper = behind(e) || (lum(ink) > 6 ? '#22242c' : '#ffffff'), own = (e.getAttribute('colors') || '').match(/#[0-9a-f]{6}\b/gi) || [1, 2, 3, 4].map(i => c.getPropertyValue('--c' + i).trim()).filter(Boolean).map(v => colour(v)[0]), size = Math.max(9, Math.min(16, px(c.fontSize) || 13)); let accent = own[0]; if (ds.contrast(ink, paper) < 3.5) ink = lum(paper) > 6 ? '#22242c' : '#ffffff'; // light words from a dark page, on a white card
     if (!accent) for (const q of p.querySelectorAll('h1,h2,h3,strong,span,div,b')) { const s = css(q); for (const v of [s.color, s.backgroundColor]) { const [h, a] = colour(v), m = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); if (a > .9 && Math.max(...m) - Math.min(...m) > 90 && ds.contrast(h, paper) > 2.4) { accent = h; break; } } if (accent) break; } accent ||= ink;
     const series = [accent, ...own.slice(1), ...['#0e9f9a', '#e0862b', '#c2408f', '#3b54e6'].filter(x => x !== accent)].slice(0, 4), look = { series, ink, paper, soft: ds.mix(ink, paper, .3), line: ds.mix(ink, paper, .82), tint: ds.mix(accent, paper, .85) }; let y = b.y, h = b.h;
     if (g.title) { put({ k: 'text', x: b.x, y: y + size, top: y, tall: size * 1.3, w: b.w, size: size * 1.05, font: 'Inter', b: true, fill: ink, text: g.title, blk: e, node: e, align: 'left', line: 'normal', under: '' }); y += size * 2; h -= size * 2; }
@@ -213,7 +231,7 @@ async function read(f, p, k) {
   }
   function marker(e, c, o, put) { const t = words(e)[0]; if (!t || t.parentElement.closest('li') !== e) return; const r = t.ownerDocument.createRange(); r.setStart(t, t.data.search(/\S/)); r.setEnd(t, t.data.search(/\S/) + 1); const q = r.getBoundingClientRect(), z = px(c.fontSize), y = q.top - base.top, all = [...e.parentElement.children].filter(x => x.tagName === 'LI'), num = /decimal|alpha|roman/.test(c.listStyleType), mark = win.getComputedStyle(e, '::marker'), [fill, a] = colour(mark.color || c.color), x = q.left - base.left; if (num) { const v = (+e.parentElement.getAttribute('start') || 1) + all.indexOf(e), s = (/alpha/.test(c.listStyleType) ? String.fromCharCode(96 + v) : v) + '.', w = ds.measure(s, z, 'Inter', +mark.fontWeight >= 600); put({ k: 'text', x: x - w - z * .45, y: y + q.height / 2 + z * .36, top: y, tall: q.height, w, size: z, font: 'Inter', b: +mark.fontWeight >= 600, fill, text: s, blk: e.__m ??= {}, node: e, align: 'left', line: 'normal', under: '', op: a * o }); } else put({ k: 'circle', x: x - z * .75, y: y + q.height / 2, r: z * .15, fill, op: a * o }); }
   // Turned and moved things are measured as if they stood straight, and then turned as shapes.
-  for (const e of p.querySelectorAll('chart')) { e.__text = e.textContent; e.textContent = ''; }
+  for (const e of p.querySelectorAll('chart')) { e.__text = values(e); e.textContent = ''; }
   for (const e of p.querySelectorAll('*')) { if (e.closest('svg') && e.tagName !== 'svg') continue; const c = css(e), t = c.transform, ro = c.rotate, sc = c.scale, tr = c.translate; let m = new DOMMatrix, any = false; const b = e.getBoundingClientRect(); if (tr && tr !== 'none') { const [a, d = '0'] = tr.split(' '), v = (s, l) => s.endsWith('%') ? parseFloat(s) / 100 * l : px(s); m = m.translate(v(a, b.width), v(d, b.height)); any = true; } if (ro && ro !== 'none') { m = m.rotate(parseFloat(ro)); any = true; } if (sc && sc !== 'none') { const [a, d = a] = sc.split(' ').map(Number); m = m.scale(a, d); any = true; } if (t !== 'none') { m = m.multiply(new DOMMatrix(t)); any = true; } if (any && !m.isIdentity) e.__mx = m; }
   for (const e of p.querySelectorAll('*')) if (e.__mx) for (const q of ['transform', 'rotate', 'scale', 'translate']) e.style.setProperty(q, 'none', 'important');
   for (const e of p.querySelectorAll('*')) if (/vertical|sideways/.test(css(e).writingMode) && !/vertical|sideways/.test(css(e.parentElement).writingMode)) { const b = e.getBoundingClientRect(), f = /flow|auto/.test(css(e).position); e.style.cssText += `;writing-mode:horizontal-tb!important;white-space:nowrap!important;width:${b.height}px!important;height:${b.width}px!important;margin:${(b.height - b.width) / 2}px ${(b.width - b.height) / 2}px!important`; e.__mx = new DOMMatrix().rotate(90).multiply(e.__mx || new DOMMatrix); }
@@ -231,13 +249,23 @@ function turn(s, m) { // moving is simple, turning goes along with the shape
   const q = s.mx ? m.multiply(new DOMMatrix(s.mx)) : m; return { ...s, mx: [q.a, q.b, q.c, q.d, q.e, q.f] };
 }
 
+// Models start a page for every heading, which leaves them half empty. Where the next page has the same plain background and
+// fits below as a whole, it moves up. The first page stays alone.
+function join(pages, W, H) {
+  const span = g => { if (g.sheets > 1 || g.k !== 1) return null; let a = H, b = 0; for (const s of g.shapes) { const q = s.at || (s.k === 'circle' ? { x: s.x - s.r, y: s.y - s.r, w: 2 * s.r, h: 2 * s.r } : s.k === 'text' ? { y: s.top ?? s.y - s.size, h: s.tall ?? s.size * 1.3, w: 0 } : s); if (s.mx || !Number.isFinite(q.y + q.h)) return null; if (q.w >= W - 4 && q.h >= H - 4) { if (s.k !== 'rect' || s.grad || s.fill !== g.bg[0]) return null; continue; } if (s.soft) continue; a = Math.min(a, q.y); b = Math.max(b, q.y + q.h); } return b > a ? [a, b] : null; }, out = [];
+  for (const [i, g] of pages.entries()) {
+    const last = out.at(-1), p = i > 1 && String(last.bg) === String(g.bg) && span(last), q = p && span(g), dy = q && p[1] + 44 - q[0];
+    if (q && q[1] + dy <= H - 60) { last.shapes = [...last.shapes, ...g.shapes.filter(s => !(s.w >= W - 4 && s.h >= H - 4)).map(s => turn(s, new DOMMatrix([1, 0, 0, 1, 0, dy])))]; last.problems.push(...g.problems); } else out.push({ ...g });
+  }
+  return out;
+}
 // All pages as shapes. Gives [{ shapes, notes, sheets, k }].
 const kept = new Map;
 async function build(src, kind, pic) {
   const key = kind + src; if (kept.has(key)) return kept.get(key); const job = (async () => {
     const f = await frame(src, kind, pic); try {
-      settle(f); await fonts(f); const ks = kind === 'deck' ? squeeze(f) : f.list.map(() => 1), sheets = kind === 'deck' ? ks.map(() => 1) : paginate(f), out = [];
-      for (let i = 0; i < f.list.length; i++) out.push({ ...await read(f, f.list[i], ks[i]), sheets: sheets[i], notes: f.notes.get(i), bg: colour(f.win.getComputedStyle(f.list[i]).backgroundColor) }); return out.filter(p => p.shapes.length);
+      settle(f); await fonts(f); const ks = kind === 'deck' ? squeeze(f) : narrow(f), sheets = kind === 'deck' ? ks.map(() => 1) : paginate(f, ks), out = [];
+      for (let i = 0; i < f.list.length; i++) out.push({ ...await read(f, f.list[i], ks[i]), sheets: sheets[i], notes: f.notes.get(i), bg: colour(f.win.getComputedStyle(f.list[i]).backgroundColor) }); const some = out.filter(p => p.shapes.length); return kind === 'page' ? join(some, f.W, f.H) : some;
     } finally { f.el.remove(); }
   })(); kept.set(key, job); if (kept.size > 3) kept.delete(kept.keys().next().value); try { return await job; } catch (e) { kept.delete(key); throw e; }
 }
@@ -246,11 +274,12 @@ const flat = (l, move) => l.flatMap(s => s.k === 'chart' ? move(ds.chartShapes(s
 
 export async function pdf(src, title, { pic } = {}, kind) {
   const [pages, { pdfMake }, { move }] = await Promise.all([build(src, kind, pic), import('./docs.js'), import('./slides.js')]), p = await pdfMake(), [W, H] = SIZE[kind], w = kind === 'deck' ? 960 : 595.28, h = kind === 'deck' ? 540 : 841.89, content = [], total = pages.reduce((a, g) => a + g.sheets, 0);
+  const numbered = pages.filter(g => g.shapes.some(s => s.k === 'text' && /^\W*(page )?\d{1,3}( ?(\/|of) ?\d+)?\W*$/i.test(s.text) && s.top > g.sheets * H * g.k - 90 * g.k)).length > pages.length / 2; // the AI wrote numbers itself
   for (const g of pages) {
     const l = flat(g.shapes, move), reach = s => { const b = s.at || (s.k === 'circle' ? { y: s.y - s.r, h: 2 * s.r } : s.k === 'text' ? { y: s.top ?? s.y - s.size, h: (s.tall ?? s.size) + s.size * .4 } : s); return s.mx || s.k === 'path' && !s.at ? [-1e9, 1e9] : [b.y, b.y + b.h]; };
     for (let i = 0; i < g.sheets; i++) {
-      const y = i * H, on = g.sheets < 2 ? l : l.filter(s => { const [a, b] = reach(s); return b > y && a < y + H; }), z = 1 / g.k; let more = [];
-      if (kind === 'page' && total > 2 && content.length && !l.some(s => s.k === 'text' && s.top > y + H - 60 && s.top < y + H)) { const dark = g.bg[1] > .5 && ds.contrast(g.bg[0], '#ffffff') > 4; more = [{ k: 'text', x: W - 56, y: y + H - 30, size: 11, anchor: 'end', font: 'Inter', fill: dark ? '#ffffff' : '#555b66', op: .8, text: String(content.length + 1) }]; }
+      const T = kind === 'page' ? H * g.k : H, y = i * T, on = g.sheets < 2 ? l : l.filter(s => { const [a, b] = reach(s); return b > y && a < y + T; }), z = 1 / g.k; let more = [];
+      if (kind === 'page' && !numbered && total > 2 && content.length && !l.some(s => s.k === 'text' && s.top > y + T - 60 * g.k && s.top < y + T)) { const dark = g.bg[1] > .5 && ds.contrast(g.bg[0], '#ffffff') > 4; more = [{ k: 'text', x: (W - 56) * g.k, y: y + T - 30 * g.k, size: 11 * g.k, anchor: 'end', font: 'Inter', fill: dark ? '#ffffff' : '#555b66', op: .8, text: String(content.length + 1) }]; }
       const m = [z, 0, 0, z, 0, -y * z]; content.push({ svg: ds.svg([{ k: 'rect', x: 0, y: 0, w: W, h: H, fill: '#ffffff' }, ...[...on, ...more].map(s => { if (z === 1 && !y) return s; const q = s.mx ? new DOMMatrix(m).multiply(new DOMMatrix(s.mx)) : new DOMMatrix(m); return { ...s, mx: [q.a, q.b, q.c, q.d, q.e, q.f] }; })], W, H), width: w, ...(content.length ? { pageBreak: 'before' } : {}) });
     }
   }
@@ -306,7 +335,7 @@ export async function check(src, kind, opts) {
 }
 
 export const textOf = t => toMd(t, kindOf(t)).md;
-/* ---- As plain Markdown: for Word, for a ready look, and to copy the text ---- */
+/* ---- As plain Markdown: for Word, and to copy the text ---- */
 export function toMd(src, kind = 'page') {
   const d = parse(src.replace(/<br\b/gi, ' <br').replace(/(<\/(?:b|strong|span)>)(?=[\p{L}\p{N}<])/giu, '$1 ')), css = [...d.querySelectorAll('style')].map(s => s.textContent).join('\n'); d.querySelectorAll('script,style,svg,title').forEach(e => e.remove()); const pages = pagesOf(d), out = [], inline = e => [...e.childNodes].map(c => c.nodeType === 3 ? c.data.replace(/\s+/g, ' ').replace(/([*_`|])/g, '\\$1') : c.nodeType !== 1 ? '' : c.tagName === 'BR' ? ' ' : /^(B|STRONG)$/.test(c.tagName) && say(c) ? `**${inline(c).trim()}**` : /^(I|EM)$/.test(c.tagName) && say(c) ? `*${inline(c).trim()}*` : c.tagName === 'A' && /^https?:/.test(c.getAttribute('href') || '') ? `[${inline(c).trim()}](${c.getAttribute('href')})` : inline(c)).join(''), one = e => inline(e).replace(/\s+/g, ' ').trim();
   const BLOCK = /^(DIV|P|UL|OL|LI|TABLE|H[1-6]|SECTION|ARTICLE|HEADER|FOOTER|MAIN|FIGURE|FIGCAPTION|BLOCKQUOTE|CHART|IMG|ASIDE|NAV|DL|DT|DD|PRE|HR)$/;
@@ -316,7 +345,7 @@ export function toMd(src, kind = 'page') {
       if (/^H[1-6]$/.test(t)) { const s = one(c).replace(/(^|[^\\])\*+/g, '$1'); if (s) { const k = kind === 'deck' ? (head ? 3 : i ? 2 : 1) : Math.max(+t[1], i && !head && t === 'H1' ? 2 : 1); head = true; l.push('#'.repeat(k) + ' ' + s); } }
       else if (/^(UL|OL)$/.test(t)) { const s = [...c.children].map((x, j) => `${t === 'OL' ? j + 1 + '.' : '-'} ${one(x)}`).filter(x => /\S\s+\S/.test(x)).join('\n'); if (s) l.push(s); }
       else if (t === 'TABLE') { const r = [...c.rows].map(x => '| ' + [...x.cells].map(y => one(y) || ' ').join(' | ') + ' |'); if (r.length) l.push([r[0], '|' + '---|'.repeat(c.rows[0].cells.length), ...r.slice(1)].join('\n')); }
-      else if (t === 'CHART') l.push('```chart ' + (c.getAttribute('type') || 'bar') + '\n' + c.textContent.split('\n').map(x => x.trim()).filter(Boolean).join('\n') + '\n```');
+      else if (t === 'CHART') l.push('```chart ' + (c.getAttribute('type') || 'bar') + '\n' + values(c).split('\n').map(x => x.trim()).filter(Boolean).join('\n') + '\n```');
       else if (t === 'IMG') { const m = (c.getAttribute('src') || '').match(/^picture\d+/i); if (m) l.push(`![${c.alt || ''}](${m[0]})`); } else if (t === 'BLOCKQUOTE') l.push('> ' + one(c));
       else if (t === 'ASIDE' && /notes|speaker/.test(c.className + c.outerHTML.slice(0, 60))) l.push('Notes: ' + say(c)); else if ([...c.children].some(x => BLOCK.test(x.tagName) || x.querySelector('div,p,h1,h2,h3,ul,ol,table'))) walk(c); else { const s = one(c); if (s && !/^(\W*|\d{1,3}( ?\/ ?\d{1,3})?)$/.test(s)) l.push(s); }
     } }; walk(p); const at = l.findIndex(x => /^#{1,2} /.test(x)); if (kind === 'deck' && at > 0) l.unshift(...l.splice(at, 1)); if (l.length) out.push(l.join('\n\n'));
@@ -327,6 +356,6 @@ export function toMd(src, kind = 'page') {
 export function lookFrom(src) {
   const { css } = toMd(src), all = [...(css + src).matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)].map(m => m[1].length === 3 ? '#' + [...m[1]].map(c => c + c).join('') : m[0]).map(c => c.toLowerCase()), count = {}; for (const c of all) count[c] = (count[c] || 0) + 1;
   const ch = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return Math.max(...v) - Math.min(...v); }, l = Object.keys(count).sort((a, b) => count[b] - count[a]), vivid = l.filter(c => ch(c) > 70), fit = vivid.filter(c => ds.contrast(c, '#ffffff') > 3), dark = l.find(c => ds.contrast(c, '#ffffff') > 9 && ch(c) > 8) || l.find(c => ds.contrast(c, '#ffffff') > 9) || '#16181d';
-  const fam = r => (css.match(r) || [])[1], body = fontOf(fam(/(?:body|html|section)[^{}]*\{[^}]*font-family:\s*([^;}]+)/i) || 'Inter'), head = fontOf(fam(/h[12][^{}]*\{[^}]*font-family:\s*([^;}]+)/i) || body), accent = fit[0] || dark;
-  return { own: { name: 'Own design', head, body, office: [ds.OFFICE[head], ds.OFFICE[body]], ink: ds.mix(dark, '#101014', .75), dark, series: [accent, ...vivid.filter(c => c !== accent), '#0e9f9a', '#e0862b', '#c2408f'].slice(0, 4), art: 'waves' } };
+  const fam = r => (css.match(r) || [])[1], body = fontOf(fam(/(?:body|html|section|\.text|\.slide|\.body)[^{}]*\{[^}]*font-family:\s*([^;}]+)/i) || 'Inter'), head = fontOf(fam(/h[12][^{}]*\{[^}]*font-family:\s*([^;}]+)/i) || body), accent = fit[0] || dark;
+  return { head, body, office: [ds.OFFICE[head], ds.OFFICE[body]], ink: ds.mix(dark, '#101014', .75), dark, series: [accent, ...vivid.filter(c => c !== accent), '#0e9f9a', '#e0862b', '#c2408f'].slice(0, 4) };
 }

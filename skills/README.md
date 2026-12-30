@@ -12,7 +12,7 @@ Guides that teach Olad how to do a kind of job well. Each folder is one skill, w
 | [canvas-design](canvas-design) | Posters, covers and prints |
 | [algorithmic-art](algorithmic-art) | Living art with sliders |
 | [gif-maker](gif-maker) | Animated GIFs and stickers |
-| [theme-factory](theme-factory) | Ten colour and font themes |
+| [theme-factory](theme-factory) | Making a theme of colours and fonts for one subject |
 | [brand-guidelines](brand-guidelines) | Olad's own colours, type and tone |
 | [web-app-builder](web-app-builder) | Web apps with several screens |
 | [ai-api](ai-api) | Apps and bots that use an AI model |

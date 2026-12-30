@@ -265,9 +265,10 @@ const WATCH = `<script>addEventListener('error',e=>{if(e.message)parent.postMess
 const watched = h => { let hit = false; const put = r => { h = h.replace(r, m => { hit = true; return m + WATCH; }); }; put(/<head(\s[^>]*)?>/i); if (!hit) put(/<html(\s[^>]*)?>/i); if (!hit) put(/<!doctype[^>]*>/i); return hit ? h : '<!doctype html>' + WATCH + h; };
 
 const FMT = { pdf: ['PDF', 'pdf'], word: ['Word document', 'docx'], slides: ['PowerPoint', 'pptx'], deck: ['PDF', 'pdf'] };
-const docOf = m => ({ kind: 'doc', fmt: m.doc.fmt, title: m.doc.title, md: m.doc.md ?? m.content, m });
+// Older versions kept some designs as plain text, with the code on the pages.
+const docOf = m => { const d = m.doc, own = d.md && !docs.isFree(d.md) && docs.mark(d.md, conv.isDeck(d.fmt)); if (own) d.md = own; return { kind: 'doc', fmt: d.fmt, title: d.title, md: d.md ?? m.content, m }; };
 // How a file is drawn: the look that was picked for it, and the pictures from the chat that its text names.
-const looksOf = d => ({ look: d.look, seed: d.seed, pic: async n => d.pics?.[n - 1] && files.get(d.pics[n - 1]) });
+const looksOf = d => ({ dress: d.dress, pic: async n => d.pics?.[n - 1] && files.get(d.pics[n - 1]) });
 
 /* ---- Drawing the chat ---- */
 const artHTML = (a, icon, title, sub, busy, thumb) => `<button class="art${busy ? ' busy' : ''}" ${a}><i ${thumb || ''}>${ICON[icon]}</i><span><b>${esc(title)}</b><small>${esc(sub)}</small></span>${busy ? '' : ICON.go}</button>`;
@@ -553,7 +554,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       const refs = a.sees.includes('image') ? await Promise.all(from.slice(0, 4).map(async f => p === 'pollinations' ? small(f) : files.dataUrl(await files.get(f)))) : [];
       return { p, model: id, image: { model: id, prompt: last?.content || 'Improve this picture', refs } };
     }
-    if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(fmt, conv.isDeck(fmt) ? 'presentation' : FMT[fmt][0], pics.length) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
+    if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(fmt, conv.isDeck(fmt) ? 'presentation' : FMT[fmt][0], pics.length, conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) ? '' : lastLooks(c)) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
     const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, ...(x.dark ? { dark: true } : {}), quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
     if (by && able) looks ??= !by.edit ? [] : (await Promise.all(pics.map(async f => ({ name: f.name, url: await small(f).catch(() => '') })))).filter(x => x.url);
     const offers = !msg.n && !draws && !msg.run.pack && /\b(connect\w*|link|log ?in|sign ?in|github|git|repo\w*|push|calendar|blender|gmail|e-?mails?|drive|notion|todoist|linear|airtable|gamma|netlify|cloudflare|supabase|neon|sentry|stripe|calendly|hugging ?face|android|my phone|whats ?app|phone apps?)\b/i.test(said(history)) ? links.offers() : [];
@@ -809,18 +810,40 @@ async function fileCard(c, msg, fmt, history, last, again) {
   }
   if (!fmt) return;
   if (msg.choice || !msg.content || conv.asksBack(msg.content) || conv.onlyRefuses(msg.content)) return void delete msg.doc; // a question, not a document
-  const own = fmt !== 'word' && docs.mark(msg.content, conv.isDeck(fmt)), md = own || conv.clean(msg.content), old = conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) && history.findLast(m => m.role === 'assistant').doc.look;
-  msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true, ...(old && !docs.front(md).meta.look ? { look: old } : own ? {} : { seed: seed() }) };
+  const own = docs.mark(msg.content, conv.isDeck(fmt)), md = own || conv.clean(msg.content), old = conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) && history.findLast(m => m.role === 'assistant').doc.dress;
+  msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true, ...(old && !own ? { dress: old } : {}) }; dressUp(msg.doc, c);
 }
-const seed = () => 1 + Math.floor(Math.random() * 4e9); // a number that gives a text a look of its own
-const copyOf = ({ m, ...from }, fmt, c) => ({ ...(m?.doc?.look ? { look: m.doc.look } : {}), ...(m?.doc ? (m.doc.seed ? { seed: m.doc.seed } : {}) : { seed: seed() }), ...(m?.doc?.pics ? { pics: m.doc.pics } : {}), fmt: fmt === 'pdf' && conv.isDeck(m?.doc?.fmt) ? 'deck' : fmt, title: m?.doc?.title || docs.titleOf(from.text, c.title), md: from.text, copy: true });
+const copyOf = ({ m, ...from }, fmt, c) => ({ ...(m?.doc?.dress ? { dress: m.doc.dress } : {}), ...(m?.doc?.pics ? { pics: m.doc.pics } : {}), fmt: fmt === 'pdf' && conv.isDeck(m?.doc?.fmt) ? 'deck' : fmt, title: m?.doc?.title || docs.titleOf(from.text, c.title), md: from.text, copy: true });
+// A text that is not designed yet gets its design from the AI: a short request with an outline, not the whole text (dress.js).
+// The first of the models that answers with a design counts. Without one, the file is plain, and opening it later asks again.
+async function designFor(md, fmt, title, c, before = '') {
+  if (docs.isFree(md)) md = docs.designText(md);
+  const end = new AbortController, late = AbortSignal.any([end.signal, AbortSignal.timeout(75e3)]), q = docs.askDesign(md, conv.isDeck(fmt), title, before || lastLooks(c)), m = pickFor(chosen()[0] || AUTO, c), line = [{ p: m.p, m: m.m }, ...(m.next || [])].filter(x => x.p !== 'pollinations').slice(0, 5);
+  const one = async x => { const j = await (await call(x.p, 'chat', { body: { model: x.m, messages: [{ role: 'user', content: q }], stream: false }, signal: late })).json(), got = docs.readDesign(j.choices?.[0]?.message?.content); if (!got) throw new Error('no design'); return got; };
+  try {
+    return await new Promise((ok, no) => {
+      let begun = 0, dead = 0, timer; const go = () => { clearTimeout(timer); if (begun >= line.length) return; const i = begun++; timer = setTimeout(go, 25e3); one(line[i]).then(ok, e => { console.warn('design', e); if (++dead === line.length) no(e); else if (i === begun - 1) go(); }); };
+      late.addEventListener('abort', () => { clearTimeout(timer); no(late.reason); }, { once: true }); go();
+    });
+  } catch { return ''; } finally { end.abort(); }
+}
+const dressing = new WeakMap; // one request for each file, also when it is opened while the first one runs
+function dressUp(d, c) {
+  if (!d || d.dress || !d.md || docs.isFree(d.md)) return Promise.resolve();
+  if (!dressing.has(d)) dressing.set(d, designFor(d.md, d.fmt, d.title, c).then(got => { if (!got) { setTimeout(() => dressing.delete(d), 60e3); return; } d.dress = got; if (chats.includes(c) && !runs.has(c)) save(c); }));
+  return dressing.get(d);
+}
+// The colours and fonts of the newest files.
+function lastLooks(c) {
+  const l = [c, ...chats.filter(x => x !== c).slice(0, 12)].flatMap(x => (x?.msgs || []).filter(m => m.doc?.md).slice(-2).reverse()).map(m => m.doc.dress || (docs.isFree(m.doc.md) ? m.doc.md : '')).filter(Boolean).slice(0, 3);
+  return [...new Set(l.flatMap(t => [...new Set(t.match(/#[0-9a-f]{6}\b/gi) || [])].slice(0, 4).concat((t.match(/font-family:\s*["']?([A-Z][\w ]+)/g) || []).slice(0, 2).map(f => f.replace(/.*:\s*["']?/, '')))))].slice(0, 14).join(', ');
+}
 // The make_file tool. Gives the text that the model gets back.
-async function makeFile({ format, title, content, look } = {}, msg, c) {
-  const fmt = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }[format] || 'pdf', text = typeof content === 'string' && content.trim(), own = text && fmt !== 'word' && docs.mark(text, conv.isDeck(fmt)) || text;
+async function makeFile({ format, title, content } = {}, msg, c) {
+  const fmt = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }[format] || 'pdf', text = typeof content === 'string' && content.trim(), own = text && docs.mark(text, conv.isDeck(fmt)) || text;
   const from = own ? null : conv.source(c.msgs.filter(m => m !== msg && !replies(m).includes(msg)));
   if (!own && !from) return 'There is no text in this chat yet. Call the tool again with the complete text in "content".';
-  msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true, ...(docs.isFree(own) ? {} : { seed: seed() }) } : copyOf(from, fmt, c);
-  if (Object.hasOwn(docs.LOOKS, look)) msg.doc.look = look;
+  msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true } : copyOf(from, fmt, c); dressUp(msg.doc, c);
   drawLive(); const more = own ? await docs.check(fmt, own, msg.doc.title, looksOf(msg.doc)).catch(e => (console.error(e), '')) : '';
   return fileReady(FMT[fmt][0], more);
 }
@@ -869,7 +892,7 @@ async function convertFiles(list, fmt) {
       texts.push(list.length > 1 ? `# ${bare(f.name)}\n\n${t}` : t);
     }
   }
-  return docs.make(fmt, texts.join('\n\n'), bare(list[0].name), { pictures: pics });
+  const md = texts.join('\n\n'), title = bare(list[0].name); return docs.make(fmt, md, title, { pictures: pics, dress: md && !pics.length ? await designFor(md, fmt, title, chat) : '' });
 }
 async function convert({ fmt, files: list, md, from }) {
   const c = chat, msg = { role: 'assistant', content: '' };
@@ -1051,12 +1074,18 @@ async function drawView() {
     else { const t = await docs.textOf(await files.get(f), f.kind); if (view !== v) return; if (f.kind === 'word' || /\.(md|markdown)$/i.test(f.name)) paper(t); else { const p = el('pre'); p.textContent = t; stage.replaceChildren(p); } }
   } catch (e) { console.error(e); fail(e?.error || 'This could not be opened here. You can still try to download it.'); }
 }
-// The PDF of a document. It is kept until the look changes.
+// The PDF of a document. It is kept until the design changes.
 const wordsIn = t => docs.isFree(t) ? docs.designText(t) : t;
-const pdfOf = v => v.blob ??= docs.make(conv.isDeck(v.fmt) ? 'deck' : 'pdf', v.md, v.title, looksOf(v.m.doc)).catch(e => { v.blob = null; throw e; });
+const pdfOf = v => v.blob ??= dressUp(v.m.doc, chat).then(() => docs.make(conv.isDeck(v.fmt) ? 'deck' : 'pdf', v.md, v.title, looksOf(v.m.doc))).catch(e => { v.blob = null; throw e; });
 $('viewLook').onclick = () => {
-  const v = view, d = v.m.doc, own = docs.isFree(v.md), now = own || d.seed ? d.look : docs.lookOf(v.md, d.look), c = chat, set = (look, seed) => () => { delete d.look; delete d.seed; if (look) d.look = look; if (seed) d.seed = seed; v.blob = null; if (chats.includes(c)) save(c); if (view === v) drawView(); };
-  menu($('viewLook'), [...(own ? [[now || d.seed ? 'look' : 'ok', 'The AI’s own design', set(), 'as the AI drew it']] : []), ['again', 'Surprise me', set('', seed()), 'new colours, fonts and cover, different each time'], ...Object.entries(docs.LOOKS).map(([key, l]) => [key === now ? 'ok' : 'look', l.name, set(key), l.about])]);
+  const v = view, d = v.m.doc, c = chat, show = () => { v.blob = null; if (chats.includes(c)) save(c); if (view === v) drawView(); };
+  const last = c.msgs.findLast(m => m.role === 'assistant'), whole = docs.isFree(d.md) && !d.dress && last && replies(last).includes(v.m) && !runs.has(c);
+  const again = async () => {
+    if (v.busy) return; if (whole) { $('view').close(); return say(c, { content: 'Change the design completely: other colours, fonts, layouts and drawings. Keep the words.' }); } // the AI draws every page again, as a new reply v.busy = true; clearView(); $('stage').innerHTML = '<p class="none">The AI is making a new design…</p>';
+    const before = d.dress || (docs.isFree(d.md) ? d.md : ''); let got = ''; try { got = await designFor(d.md, d.fmt, d.title, c, before); } finally { v.busy = false; }
+    if (got) d.dress = got; else toast('No AI model answered, so the design stays as it is. Try again in a moment.'); show();
+  };
+  menu($('viewLook'), [['again', 'Make a new design', again, whole ? 'the AI draws it again in the chat, the words stay' : 'the AI designs it again, the words stay'], ...(d.dress && docs.isFree(d.md) ? [['look', 'Back to the first design', () => { delete d.dress; show(); }, 'as the AI drew it at first']] : [])]);
 };
 $('view').addEventListener('close', () => { view = null; clearView(); });
 $('viewX').onclick = () => $('view').close();
@@ -1079,7 +1108,7 @@ $('viewSave').onclick = () => {
   if (v.kind === 'page') return files.save(new Blob([v.code], { type: v.ext === 'js' ? 'text/javascript' : 'text/html' }), name + '.' + v.ext);
   const orig = f && ['save', `Download ${kindName(f).replace(/^(?!PDF|Word)./, c => c.toLowerCase())}`, go(async () => files.save(await files.get(f), f.name))];
   if (f?.kind === 'video') return orig[2]();
-  const to = fmt => ['doc', `${f ? 'Convert to' : 'Download'} ${{ word: 'Word', slides: 'PowerPoint' }[fmt] || 'PDF'}`, go(async () => { if (!f) toast('Making your file…'); files.save(f ? await convertFiles([f], fmt) : /^(pdf|deck)$/.test(fmt) ? await pdfOf(v) : await docs.make(fmt, v.md, v.title, looksOf(v.m.doc)), `${name}.${FMT[fmt][1]}`); })];
+  const to = fmt => ['doc', `${f ? 'Convert to' : 'Download'} ${{ word: 'Word', slides: 'PowerPoint' }[fmt] || 'PDF'}`, go(async () => { if (!f) toast('Making your file…'); files.save(f ? await convertFiles([f], fmt) : /^(pdf|deck)$/.test(fmt) ? await pdfOf(v) : (await dressUp(v.m.doc, chat), await docs.make(fmt, v.md, v.title, looksOf(v.m.doc))), `${name}.${FMT[fmt][1]}`); })];
   if (f) return menu($('viewSave'), [orig, ...['pdf', 'word'].filter(x => x !== f.kind).map(to)]);
   menu($('viewSave'), [to(v.fmt), to({ pdf: 'word', word: 'pdf', slides: 'deck', deck: 'slides' }[v.fmt]), ['doc', 'Download Markdown', () => files.save(new Blob([wordsIn(v.md)], { type: 'text/markdown' }), name + '.md')]]);
 };
