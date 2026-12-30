@@ -2,7 +2,6 @@ package ng.olad.phone;
 
 import android.app.KeyguardManager;
 import android.content.Intent;
-import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
@@ -23,8 +22,6 @@ import android.speech.tts.UtteranceProgressListener;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.WindowManager;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -47,7 +44,7 @@ final class Voice {
   static final int IDLE = 0, LISTENING = 1, THINKING = 2, SPEAKING = 3; private static final long LONG = 4 * 60_000L;
   private final Hands h; private final Handler ui = new Handler(Looper.getMainLooper()); private final ExecutorService out = Executors.newCachedThreadPool();
   private volatile int state = IDLE; private volatile boolean busy, next; private boolean noLocal, noLive; // busy: the microphone belongs to the phone's speech service. next: the next sentence is meant for Olad
-  private AudioFocusRequest focus; private TextToSpeech tts; private boolean speaks; private SpeechRecognizer ear, local; private LinearLayout card; private String id = "", asked = "", waiting = null; private int turn; private final List<JSONObject> past = new ArrayList<>(); private long lastSaid;
+  private AudioFocusRequest focus; private TextToSpeech tts; private boolean speaks; private SpeechRecognizer ear, local; private Bar card; private String id = "", asked = "", waiting = null; private int turn; private final List<JSONObject> past = new ArrayList<>(); private long lastSaid;
   private final Runnable late = () -> { if (state == THINKING) { id = ""; show("", "No answer came. Try again.", 6000); set(IDLE); } }, away = this::drop, deaf = () -> { next = false; if (state == LISTENING) set(IDLE); };
   Voice(Hands h) { this.h = h; }
 
@@ -56,7 +53,7 @@ final class Voice {
   boolean busyWith(String run) { return !run.isEmpty() && run.equals(id); }
   /** May the sentence catcher use the microphone now? */
   boolean open() { return on() && !busy && state != SPEAKING; }
-  private void set(int s) { state = s; h.redraw(); hold(s != IDLE); }
+  private void set(int s) { state = s; h.redraw(); if (card != null) card.pace(s); hold(s != IDLE); }
   // A video or music stops while the user and Olad talk, if its app follows Android's rules, and goes on after that.
   private void hold(boolean yes) {
     AudioManager m = h.getSystemService(AudioManager.class); if (yes && focus == null) { focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).setOnAudioFocusChangeListener(c -> {}).build(); m.requestAudioFocus(focus); }
@@ -160,12 +157,12 @@ final class Voice {
 
   /* ---- The card ---- */
   private void show(String heard, String text, long ms) {
-    drop(); if (heard.isEmpty() && text.isEmpty()) return; LinearLayout b = new LinearLayout(h); b.setOrientation(LinearLayout.VERTICAL); b.setPadding(h.dp(18), h.dp(13), h.dp(18), h.dp(14)); b.setBackground(Hands.round(0xFF181B2B, h.dp(22))); b.setElevation(h.dp(10));
-    if (!heard.isEmpty()) b.addView(line("“" + heard + "”", 15, 0xFFB4BAD6, 3)); if (!text.isEmpty()) b.addView(line(text, 17, Color.WHITE, 12)); b.setContentDescription(text.isEmpty() ? "You said: " + heard : "Olad: " + text);
-    b.setOnClickListener(v -> { if (state == SPEAKING || state == LISTENING) end(); else drop(); }); WindowManager.LayoutParams l = h.window(h.getResources().getDisplayMetrics().widthPixels - h.dp(24), Gravity.TOP | Gravity.CENTER_HORIZONTAL); l.y = h.dp(52); if (Build.VERSION.SDK_INT >= 30 && dark()) l.flags |= WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED;
-    card = b; h.getSystemService(WindowManager.class).addView(b, l); if (ms > 0) ui.postDelayed(away, ms);
+    ui.removeCallbacks(away); if (heard.isEmpty() && text.isEmpty()) { drop(); return; } boolean fresh = card == null;
+    if (fresh) { card = new Bar(h, () -> { if (state == SPEAKING || state == LISTENING) end(); else drop(); }); card.onTouch(() -> { ui.removeCallbacks(away); if (state == IDLE) ui.postDelayed(away, 30_000); }); }
+    boolean call = heard.isEmpty() && text.equals("I’m listening"); card.set(state, call ? text : heard.isEmpty() ? "Olad" : heard, call ? "" : text, "");
+    WindowManager.LayoutParams l = fresh ? h.window(h.getResources().getDisplayMetrics().widthPixels - h.dp(24), Gravity.TOP | Gravity.CENTER_HORIZONTAL) : (WindowManager.LayoutParams) card.getLayoutParams(); l.y = h.dp(50); int f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED; l.flags = dark() ? l.flags | f : l.flags & ~f;
+    if (fresh) { h.getSystemService(WindowManager.class).addView(card, l); card.enter(); } else h.getSystemService(WindowManager.class).updateViewLayout(card, l); if (ms > 0) ui.postDelayed(away, ms);
   }
-  private TextView line(String s, int size, int color, int most) { TextView t = new TextView(h); t.setText(s); t.setTextSize(size); t.setTextColor(color); t.setMaxLines(most); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setLineSpacing(0, 1.15f); t.setPadding(0, h.dp(2), 0, h.dp(2)); return t; }
   private void drop() { ui.removeCallbacks(away); if (card != null) { h.drop(card); card = null; } }
   android.view.View card() { return card; }
 }

@@ -287,7 +287,7 @@ export function connect(links, c) {
     // The reply is finished. The phone shows that over the app that is open, and goes back to the chat if the task was done behind it.
     async finish(said, before, voice) {
       const l = c.phone || before && links.find(l => l?.k === 'phone'); if (!l) return; const line = c.bridge(l.token), at = await line.look(); if (!at.on || at.v < 3) return;
-      await line.tell(JSON.stringify({ op: 'end', ...(voice ? { voice } : {}), text: String(said || '').replace(/```[^]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, voice ? 1500 : 400) }));
+      await line.tell(JSON.stringify({ op: 'end', ...(voice ? { voice } : {}), text: String(said || '').replace(/```[^]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*[-*+] /gm, '• ').replace(/[*_`#>|]+/g, '').replace(/[^\S\n]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, voice || at.v > 4 ? 1500 : 400) }));
     },
     async run(name, x) {
       if (name === 'find_app_tools') {
