@@ -65,7 +65,7 @@ export function use({ job, msg, state, io, gate, web, step }) {
   async function look({ folder, page, screen, steps }, intent) {
     folder = inside(folder); if ((state.looks = (state.looks || 0) + 1) > (root ? 10 : 7)) return { text: 'You have looked often enough for this reply. Finish with what you know.' };
     const phone = screen !== 'computer', c = await ask('info', { folder }); if (!c.site) return { text: 'There is no web page in this folder.' };
-    io.note(`Looking at ${c.folder} on a ${phone ? 'phone' : 'computer'}`); stranger(c.folder); if (!steps?.length) state.looked = true;
+    io.note(`Looking at ${c.folder} on a ${phone ? 'phone' : 'computer'}`); stranger(c.folder); if (!steps?.length) { state.looked = true; state[phone ? 'onPhone' : 'onWide'] = true; }
     const [r, m] = await Promise.all([io.look({ folder: c.folder, page: page || c.home, phone, steps: Array.isArray(steps) && steps.length ? steps.slice(0, 12) : undefined }), ask('missing', { folder: c.folder })]), faults = [...(r.errors || []).map(e => 'Error on the page: ' + e), ...m.missing.map(f => 'Missing file: ' + f)];
     step({ k: 'look', path: c.folder, n: faults.length, phone, ...(r.error ? { err: r.error } : {}) }, 'Checking the page');
     let seen = r.error || ''; const sees = job.sees.includes('image');
@@ -110,8 +110,10 @@ export function use({ job, msg, state, io, gate, web, step }) {
     came(folder) { state.files = true; made(folder); (state.got ||= []).push(top(folder)); (state.wrote ||= []).push(folder); state.guarded = true; },
     // One look at a new website before the reply ends, so that the model can repair what it could not know.
     async review(intent) {
-      const f = (state.wrote || []).filter(f => !(state.got || []).includes(top(f))).at(-1); if (!io.look || state.looked || !f) return null;
-      try { const x = await look({ folder: f }, intent); return x.ok || x.faults ? { ...x, folder: f } : null; } catch (e) { if (io.signal.aborted) throw e; return null; }
+      const f = (state.wrote || []).filter(f => !(state.got || []).includes(top(f))).at(-1); if (!io.look || !f) return null;
+      // The coding agent has to have seen its page on both kinds of screen.
+      const wide = !!root && !!state.onPhone; if (root ? state.onPhone && state.onWide : state.looked) return null;
+      try { const x = await look({ folder: f, ...(wide ? { screen: 'computer' } : {}) }, intent); return x.ok || x.faults ? { ...x, folder: f, wide } : null; } catch (e) { if (io.signal.aborted) throw e; return null; }
     },
     async run(name, x) {
       if (!Object.hasOwn(DO, name)) return '';

@@ -220,6 +220,8 @@ async function paint(p, { model, prompt, refs = [], shape, quiet }, io) {
 // A coding session can write and read hundreds of thousands of letters. What lies far back is shortened, so that it still
 // fits into the model: files can be read again, and old output is no longer needed.
 // Cloudflare's free amount is counted by what is read, again in every round, so there it happens much sooner. Skills stay whole.
+// Files that are there to be run, and not only shown on a page.
+const RUNS = /(^|\/)(tests?|spec)\/|[._-](test|spec)\.\w+$|(^|\/)test_[^/]+$|\.(py|rb|php|go|c|cc|cpp|lua|sql|sh|ts)$/i;
 const FULL = 24e4, LEAN = 6e4;
 function shorten(l, from, FULL) {
   const know = new Set(l.flatMap(m => m.tool_calls || []).filter(c => c.function.name === 'use_skill').map(c => c.id));
@@ -548,10 +550,16 @@ export async function talk(job, msg, io) {
       throw e;
     } finally { if (state.cost) w.cost = state.cost; }
     if (!got.calls.length || !able || over()) {
-      const said = msg.content.slice(from), seen = able && !over() && !got.cut && box ? await box.review(job.words) : null;
+      const said = msg.content.slice(from), more = able && !over() && !got.cut && box;
+      // Small models like to say that tests pass without having run them.
+      if (more && job.code && state.untried && !state.told) {
+        state.told = true; state.final = said.trim(); msg.content = msg.content.slice(0, from);
+        messages.push({ role: 'assistant', content: said || 'The files are written.' }, { role: 'user', content: `[This is the app’s own check, not the user. You wrote or changed ${state.untried} after the last command, and did not run it.]\n\nRun the tests or the program now with run_command, and repair what fails. If it is in a language that cannot run here, do not try. Then write your final message for the user, with what really happened, without mentioning this check.` }); continue;
+      }
+      const seen = more ? await box.review(job.words) : null;
       if (seen) {
         state.final = said.trim(); msg.content = msg.content.slice(0, from); messages.push({ role: 'assistant', content: said || 'The files are written.' });
-        messages.push({ role: 'user', content: [{ type: 'text', text: `[This is the app’s own check, not the user. It opened the website in "${seen.folder}" in a browser on a phone.]\n\n${seen.text}\n\nCompare it with what the user asked for. Repair errors, missing files and what looks weak with edit_file or write_file. If nothing needs repair, leave the files alone. Then write your final message for the user, without mentioning this check.` }, ...(seen.shot ? [{ type: 'image_url', image_url: { url: seen.shot } }] : [])] });
+        messages.push({ role: 'user', content: [{ type: 'text', text: `[This is the app’s own check, not the user. It opened the website in "${seen.folder}" in a browser on a ${seen.wide ? 'computer' : 'phone'}.]\n\n${seen.text}\n\nCompare it with what the user asked for. Repair errors, missing files and what looks weak with edit_file or write_file. If nothing needs repair, leave the files alone. Then write your final message for the user, without mentioning this check.` }, ...(seen.shot ? [{ type: 'image_url', image_url: { url: seen.shot } }] : [])] });
         if (!seen.shot) messages.at(-1).content = messages.at(-1).content[0].text;
         continue;
       }
@@ -564,6 +572,7 @@ export async function talk(job, msg, io) {
     messages.push({ role: 'assistant', content: said || null, tool_calls: got.calls, ...(got.details.length ? { reasoning_details: got.details } : {}), ...(got.thought ? { thought: got.thought } : {}) });
     // The same request three times in a row leads nowhere. On the phone it can be right, such as scrolling on.
     const now = JSON.stringify(got.calls.map(c => c.function)); state.same = now === state.last ? (state.same || 0) + 1 : 0; state.last = now; if (state.same > 1 && !state.phone) state.stop = true;
+    if (job.code) for (const c of got.calls) { if (c.function.name === 'run_command') delete state.untried; else if (/^(write|edit)_file$/.test(c.function.name)) { const f = /"path"\s*:\s*"([^"]+)"/.exec(c.function.arguments)?.[1] || ''; if (RUNS.test(f)) state.untried = f; } }
     const forPage = got.calls.filter(c => pageTools.some(t => t.function.name === c.function.name)), mine = got.calls.filter(c => !forPage.includes(c));
     const results = await Promise.all(mine.map(async c => {
       let x; try { x = JSON.parse(c.function.arguments || '{}'); } catch { return 'The request was not valid JSON.'; }
