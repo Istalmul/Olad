@@ -85,7 +85,7 @@ export function best(models, picks, kind, need = '') {
   const l = picks?.order?.[kind] || picks?.order?.[kind === 'phone' ? 'chat' : kind] || [], big = id => Math.max(0, ...[...id.matchAll(/(\d+(?:\.\d+)?)b\b/gi)].map(m => +m[1]));
   const slow = m => kind !== 'phone' ? 0 : m.tools === false ? 4e4 : m.ms > 5000 || !m.ms && (big(m.id) > 200 || /\b(ultra|pro|max|large|reasoning|thinking|preview)\b/i.test(m.id)) ? 2e4 : m.ms > 0 && m.ms < 2000 || !m.ms && /\b(flash|lightning|mini|nano|small|turbo|instant|fast|lite)\b/i.test(m.id) ? -100 : 0; // without a measured time, the name tells
   const at = m => { const i = l.indexOf(plain(m.id)); return i >= 0 ? i : 1e4 - Math.min(big(m.id), 2000) - (/^(code|site)$/.test(kind) && /cod(e|er|ing)\b/i.test(m.id) ? 3000 : 0); };
-  const weak = m => kind === 'phone' && need && big(m.id) > 0 && big(m.id) < 20 ? 5e3 : 0; // small models misread charts and miss buttons in a picture
+  const weak = m => kind === 'phone' && need && big(m.id) > 0 && big(m.id) < 20 ? 15e3 : 0; // small models misread charts and miss buttons in a picture
   return models.filter(m => !need || m.sees.includes(need)).map(m => [at(m) + slow(m) + weak(m), m]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }
 
