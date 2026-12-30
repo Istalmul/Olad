@@ -74,7 +74,9 @@ try {
   sh('content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:'); const raw = [...sh('content query --uri content://com.android.contacts/raw_contacts --projection _id').matchAll(/_id=(\d+)/g)].at(-1)?.[1];
   sh(`content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:${raw} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Sell`); sh('for p in $(pm list packages contacts | cut -d: -f2); do am force-stop $p; done');
   sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 500 300'); await wait(1000); ok('chooses fewer questions', await own('Only before paying, trading, deleting or changing settings')); await wait(800); sh('input swipe 540 500 540 1900 300'); await wait(800); ok('turns on with fewer questions', await turnOn());
-  words = 'Sell it'; p = run('phone_do', { goal: 'Sell', steps: [{ action: 'open_app', app: 'Contacts' }, { action: 'tap', find: 'Sell' }] }); for (let k = 0; k < 30 && !find(ALLOW); k++) await wait(500); pic('6-trade'); const askedTrade = !!find(ALLOW); if (askedTrade) await press(DENY); r = await p; ok('asks before Sell', askedTrade && /did not allow/.test(r.text), r.text);
+  words = 'Sell it'; r = await run('phone_do', { goal: 'Open', steps: [{ action: 'open_app', app: 'Contacts' }] }); // Contacts sometimes asks first where to save
+  for (let i = 0; i < 3 && (n = item(r.text, /device only|skip|cancel|no thanks/i)); i++) r = await run('phone_do', { goal: 'Close the question', steps: [{ action: 'tap', item: n }] });
+  p = run('phone_do', { goal: 'Sell', steps: [{ action: 'open_app', app: 'Contacts' }, { action: 'tap', find: 'Sell' }] }); for (let k = 0; k < 30 && !find(ALLOW); k++) await wait(500); pic('6-trade'); const askedTrade = !!find(ALLOW); if (askedTrade) await press(DENY); r = await p; ok('asks before Sell', askedTrade && /did not allow/.test(r.text), r.text);
   { const [x, y] = await dot() || [0, 0]; sh(`input tap ${x} ${y}`); await wait(2000); ok('off again', !at(code).state().on); }
 
   // Without questions: several steps in one go.
