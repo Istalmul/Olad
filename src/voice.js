@@ -38,4 +38,8 @@ export function spoken(x, code, cfg) {
   };
 }
 // Turns a short recording into words, for phones that cannot do it themselves.
-export const hear = async (env, x) => typeof x.wav === 'string' && /^[\w+/=]{100,700000}$/.test(x.wav) ? { text: await whisper(env, x.wav, /^[a-z]{2}$/.test(x.lang) ? x.lang : '') } : { error: 'request' };
+export async function hear(env, x) {
+  if (typeof x.wav !== 'string' || !/^[\w+/=]{100,700000}$/.test(x.wav)) return { error: 'request' };
+  const r = await whisper(env, x.wav, /^[a-z]{2}$/.test(x.lang) ? x.lang : '');
+  return r.spent ? { code: 'spent', error: '“Hey Olad” can’t hear you now, because today’s free amount for speech is used up. Tap the microphone beside the eye instead.' } : r.failed ? { code: 'failed', error: 'Olad’s speech service did not answer. Tap the microphone beside the eye instead.' } : { text: r.text };
+}
