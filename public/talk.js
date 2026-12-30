@@ -7,6 +7,7 @@ import { shelf, fitting, named, choice, isTask } from './know.js';
 import { plan } from './plan.js';
 import { asksUser, lead, choiceOf, FIND } from './question.js';
 import { blind } from './pick.js';
+import { filesDone } from './made.js';
 
 export const NAMES = { cloudflare: 'Cloudflare', openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google Gemini', groq: 'Groq', mistral: 'Mistral', deepseek: 'DeepSeek', xai: 'xAI', zai: 'Z.ai', classic: 'Pollinations’ free picture service', pollinations: 'Pollinations' };
 // Services that the owner added with a base URL. Users are not told their names.
@@ -93,9 +94,13 @@ async function listen(p, body, msg, io, state, first, patience) {
   finally { clearTimeout(timer); io.signal.removeEventListener('abort', stop); ctl.abort(); }
 }
 // Backups do not all take what another model left in the chat: some see no pictures, and Google wants a sign on requests for tools.
-function fit(p, body) {
-  const no = blind(p, body.model); if (!no && p !== 'google') return body;
+// The thinking behind a request for tools goes back to the service that it came from. Without it, a model that thinks plans the whole task again
+// after every result. Services that refuse it are in "bare"; DeepSeek always wants it.
+const THINKS = /^(own|zai$|deepseek$)/;
+function fit(p, body, bare) {
+  const no = blind(p, body.model);
   return { ...body, messages: body.messages.map(m => {
+    if (m.thought || m.reasoning_details) { const { thought: t, reasoning_details: d, ...rest } = m; m = { ...rest, ...(d && p === 'openrouter' ? { reasoning_details: d } : {}), ...(t && (p === 'deepseek' ? { reasoning_content: t.text } : t.p === p && THINKS.test(p) && !bare ? { [t.as]: t.text } : {})) }; }
     if (no && Array.isArray(m.content) && m.content.some(x => x.type !== 'text')) m = { ...m, content: m.content.map(x => x.type === 'text' ? x.text : '[A picture that you cannot see]').join('\n') };
     if (p === 'google' && m.tool_calls) m = { ...m, tool_calls: m.tool_calls.map((c, i) => i || c.extra_content?.google?.thought_signature ? c : { ...c, extra_content: { google: { thought_signature: 'skip_thought_signature_validator' } } }) };
     return m;
@@ -113,8 +118,10 @@ function written(got, own, tools) {
 // A failure that can be over in a moment, unlike a refusal or an amount for the day that is used up.
 const passing = e => !e?.status ? !!e?.again : e.status === 408 || e.status >= 500 || e.status === 429 && !/per[- ]day|daily|free (cloudflare )?amount|credit/i.test(e.shown || '');
 async function hear(p, body, msg, io, state, signal, head, wait) {
-  const res = await io.call(p, 'chat', { signal, body: fit(p, body) }), rd = res.body.getReader(), dec = new TextDecoder, calls = [], details = [];
-  let buf = '', done = false, cut = false, think = '', more = '';
+  let res; try { res = await io.call(p, 'chat', { signal, body: fit(p, body, state.bare?.[p]) }); }
+  catch (e) { if (![400, 422].includes(e?.status) || state.bare?.[p] || p === 'deepseek' || !THINKS.test(p) || !body.messages.some(m => m.thought?.p === p)) throw e; (state.bare ||= {})[p] = true; res = await io.call(p, 'chat', { signal, body: fit(p, body, true) }); }
+  const rd = res.body.getReader(), dec = new TextDecoder, calls = [], details = [];
+  let buf = '', done = false, cut = false, think = '', as = 'reasoning_content', more = '';
   const line = s => {
     if (!s.startsWith('data:')) return;
     s = s.slice(5).trim(); if (s === '[DONE]') { done = true; return; }
@@ -126,7 +133,7 @@ async function hear(p, body, msg, io, state, signal, head, wait) {
     const ch = j.choices?.[0]; if (!ch) return;
     const d = ch.delta || ch.message || {};
     if (typeof d.content === 'string') { more += d.content; msg.content = head && more.length < 1000 ? stitch(head, more) : msg.content + d.content; }
-    const th = d.reasoning ?? d.reasoning_content; if (typeof th === 'string') { think += th; msg.think = (msg.think || '') + th; }
+    const th = d.reasoning ?? d.reasoning_content; if (typeof th === 'string') { if (th) as = typeof d.reasoning === 'string' ? 'reasoning' : 'reasoning_content'; think += th; msg.think = (msg.think || '') + th; }
     for (const x of d.images || []) io.picture(x?.image_url?.url || x?.url);
     for (const t of d.tool_calls || []) {
       let c = t.index === undefined ? calls.at(-1) : calls.findLast(c => c.index === t.index);
@@ -155,7 +162,7 @@ async function hear(p, body, msg, io, state, signal, head, wait) {
   if (!done) throw { again: true, shown: 'The connection to the model dropped before the reply finished.' };
   // Of a reply that was cut off, only the tools that were asked for completely are used.
   const whole = c => { try { JSON.parse(c.function.arguments); return true; } catch { return false; } };
-  return { cut, details, think, calls: calls.filter(c => c.function.name && (!cut || whole(c))).map(({ index, ...c }, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` })) };
+  return { cut, details, thought: think ? { p, as, text: think } : null, calls: calls.filter(c => c.function.name && (!cut || whole(c))).map(({ index, ...c }, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` })) };
 }
 
 // How a service is asked to answer without thinking first, in the order to try. Nearly all the time of a phone task went into thinking.
@@ -299,7 +306,7 @@ export async function talk(job, msg, io) {
     try {
       const file = box && typeof x.file === 'string' && x.file.trim(), words = await paint(q, { model: from.length ? edit : model, prompt, refs: from, shape: x.shape, quiet: !!file }, io);
       if (file) { const said = await box.keep(file, words.all[0]); if (said) return said; words.all.forEach(u => io.picture(u)); }
-      (msg.painted ||= []).push(...words); state.made = true; return 'The picture is finished and the user can see it.';
+      (msg.painted ||= []).push(...words); state.made = true; return 'The picture is finished and the user can see it. Make another one only if the user asked for several in their last message.';
     } catch (e) {
       if (signal.aborted || !e?.shown) throw e;
       if ([401, 402, 403].includes(e.status)) { state.painted = 9; if (!job.quiet) msg.err = e.shown; } // the user has to act, so it is shown to them as it is
@@ -492,11 +499,12 @@ export async function talk(job, msg, io) {
     messages.push({ role: 'assistant', content: null, tool_calls: [{ id: 'phone0001', type: 'function', function: { name: 'phone_do', arguments: JSON.stringify(x) } }] }, { role: 'tool', tool_call_id: 'phone0001', content: r.text || r });
     if (r.shot) messages.push({ role: 'user', content: pictureOf(r) });
   }
+  const made = filesDone(messages.slice(job.base)), pageTools = made ? job.pageTools.filter(t => t.function.name !== 'make_file') : job.pageTools; // this reply has its file
   // A long list of other tools makes small models slow and confuses them, so a phone task gets those only when its words ask for them.
   const slim = job.fast && !/\b(files?|folders?|pdf|docx?|documents?|slides?|code|website|github|notion|calendar|blender|remind\w*|schedul\w*|every)\b/i.test(job.words || '');
   for (; ; state.round++) {
     if (able && slim) { body.tools = [...apps?.tools.filter(t => t.function.name.startsWith('phone_')) || [], ...(job.on && NEEDS_WEB.test(job.words || '') ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, false)] : [])]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; }
-    else if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...job.pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
+    else if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
     const system = sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0];
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
     io.note(!w.steps.length ? '' : /^(file|look)$/.test(w.steps.at(-1).k) ? 'Working on the files' : w.steps.at(-1).k === 'app' ? 'Thinking' : 'Thinking about what was found');
@@ -534,10 +542,13 @@ export async function talk(job, msg, io) {
     const said = msg.content.slice(from); msg.content = msg.content.slice(0, from);
     if (said.trim()) msg.think = [msg.think, said.trim()].filter(Boolean).join('\n\n');
     if (msg.think) msg.think += '\n\n';
-    messages.push({ role: 'assistant', content: said || null, tool_calls: got.calls, ...(p === 'openrouter' && got.details.length ? { reasoning_details: got.details } : {}), ...(p === 'deepseek' && got.think ? { reasoning_content: got.think } : {}) });
-    const forPage = got.calls.filter(c => job.pageTools.some(t => t.function.name === c.function.name)), mine = got.calls.filter(c => !forPage.includes(c));
+    messages.push({ role: 'assistant', content: said || null, tool_calls: got.calls, ...(got.details.length ? { reasoning_details: got.details } : {}), ...(got.thought ? { thought: got.thought } : {}) });
+    // The same request three times in a row leads nowhere. On the phone it can be right, such as scrolling on.
+    const now = JSON.stringify(got.calls.map(c => c.function)); state.same = now === state.last ? (state.same || 0) + 1 : 0; state.last = now; if (state.same > 1 && !state.phone) state.stop = true;
+    const forPage = got.calls.filter(c => pageTools.some(t => t.function.name === c.function.name)), mine = got.calls.filter(c => !forPage.includes(c));
     const results = await Promise.all(mine.map(async c => {
       let x; try { x = JSON.parse(c.function.arguments || '{}'); } catch { return 'The request was not valid JSON.'; }
+      if (made && c.function.name === 'make_file') { state.stop = true; return 'The file is there already. Tell the user in one short sentence that it is ready.'; }
       if (job.on && c.function.name === 'search_web' && job.canSearch && typeof x?.query === 'string' && x.query.trim()) return find(x.query.trim());
       if (job.on && c.function.name === 'open_website') return visit(x?.url, x?.design === true);
       if (job.painter && c.function.name === 'generate_picture') return make(x);
