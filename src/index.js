@@ -445,7 +445,7 @@ async function relay(req, env, service, what, cfg) {
 
 // Each program that is joined to Olad has an object of its own, found with its secret code.
 const bridgeAt = (env, code) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('bridge ' + sha('bridge ' + code)));
-// Asked by the add-on in Blender and by the Olad Phone app, which have no login: the code is what lets it in.
+// Asked by the add-on in Blender and by the Olad app, which have no login: the code is what lets it in.
 async function bridge(req, env, what) {
   const code = req.headers.get('X-Olad-Code') || ''; if (!/^[a-z0-9]{24,64}$/.test(code) || +(req.headers.get('Content-Length') || 0) > 8e6) return fail('request');
   const x = await req.json().catch(() => null); if (!x) return fail('request');

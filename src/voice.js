@@ -1,4 +1,4 @@
-// What the user says or writes to the Olad Phone app (android/, Voice.java). The phone has only its code and no login, so these replies use
+// What the user says or writes to the Olad app (android/, Voice.java). The phone has only its code and no login, so these replies use
 // the owner's keys, and nothing of them is stored: the answer goes to the phone over its bridge, to be shown or read aloud.
 import { best, byEye, kindOf, onPhone, instant, points } from '../public/pick.js';
 import { outside } from '../public/web.js';
@@ -27,7 +27,7 @@ export function spoken(x, code, cfg) {
   const blind = see.length ? best(ready.filter(m => !m.sees?.includes('image')), null, 'phone').slice(0, 3).map(m => ({ p: m.p, m: m.id, dark: true })) : []; // they go on with the words of the screen when none that sees pictures answers
   const line = [...best(shot || see.length ? see : ready, null, 'phone', eye && see.length ? 'image' : '').slice(0, 5).map(m => ({ p: m.p, m: m.id })), ...blind, BACKUP].filter((m, i, l) => l.findIndex(o => o.p === m.p && o.m === m.m) === i);
   const past = (Array.isArray(x.past) ? x.past : []).slice(-6).flatMap(t => [{ role: 'user', content: str(t?.u, 600) }, { role: 'assistant', content: str(t?.a, 1200) }]).filter(m => m.content);
-  const how = x.typed ? 'The user writes to you in the Olad Phone app on their Android phone, in a bar over the app that they are in.' : 'The user talks to you by voice through the Olad Phone app on their Android phone, and speech recognition wrote down their words, so some may be misheard.';
+  const how = x.typed ? 'The user writes to you in the Olad app on their Android phone, in a bar over the app that they are in.' : 'The user talks to you by voice through the Olad app on their Android phone, and speech recognition wrote down their words, so some may be misheard.';
   const sys = `${how} Your reply is ${x.aloud ? 'read aloud to them' : 'shown to them on a small card over the app that they are in'}. You have tools that see and use this phone. It is now ${clock(zone)} (${zone}).`;
   const ask = seen ? `${words}\n\n[The app added what the phone showed when the user asked this${shot ? ', with a picture' : ''}.]\n${outside(seen, 'an app on the user’s phone')}` : words;
   const messages = [...past, { role: 'user', content: shot ? [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + shot } }] : ask }], [first, ...next] = line;

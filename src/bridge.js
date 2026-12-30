@@ -1,4 +1,4 @@
-// Joins Olad to a program on one of the user's own devices: Blender (public/olad-blender.py) or the Olad Phone app
+// Joins Olad to a program on one of the user's own devices: Blender (public/olad-blender.py) or the Olad app
 // (android/). The program asks whether there is work, so no port has to be opened. Blender asks every few seconds; the
 // phone says "wait", and then its question stays open until there is work. Each connection has an object of its own,
 // found only with its secret code. Nothing is stored: a job waits in memory until the program takes it.

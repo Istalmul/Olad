@@ -184,7 +184,7 @@ async function blender(l, { code }, c) {
   return { text: (r.error ? 'The script stopped with an error:\n' + r.error + '\n' : 'The script ran.\n') + (r.text ? 'It printed:\n' + r.text : ''), shot: r.shot };
 }
 
-/* ---- The user's Android phone, with the Olad Phone app (android/, src/bridge.js) ---- */
+/* ---- The user's Android phone, with the Olad app (android/, src/bridge.js) ---- */
 const WHY = text('What this step is for, in a few words for the user');
 const STEP = {
   action: { type: 'string', enum: ['open_app', 'open_link', 'tap', 'hold', 'type', 'enter', 'swipe', 'back', 'home', 'recent', 'notifications', 'drag', 'zoom', 'wait'], description: 'open_link opens a web address in its own app, or in the browser: https://www.youtube.com/results?search_query=rice+farming is a search in YouTube. type puts text in a field in place of what is there. enter is the Enter key of the keyboard. swipe shows more in a direction. drag moves a finger from x,y to x2,y2, for sliders, crop corners, charts and things that can be moved. zoom spreads two fingers at x,y, or closes them with "out": true.' },
@@ -198,8 +198,8 @@ const PHONE = [
   tool('phone_do', 'Do things on the user’s Android phone, in any app, and get back the screen after the last step. Several steps in one call are many times faster than one call for each: [{"action":"open_app","app":"Clock"},{"action":"tap","find":"Alarm"},{"action":"tap","find":"Add alarm"}]. When a step does not work, the rest is not done and the screen comes back.', { steps: { type: 'array', maxItems: 10, items: { type: 'object', required: ['action'], properties: STEP } }, goal: WHY, behind: { type: 'boolean', description: 'true when the user wants an answer or a small thing done, and not to end up in the app: asking another AI app something, or checking whether someone replied. Olad then covers the screen while it works, and the phone goes back to the chat when your reply is finished.' } }, ['steps', 'goal']),
   tool('phone_apps', 'List the apps on the user’s Android phone. open_app does not need it for apps with a known name.', { goal: WHY }, ['goal']),
 ];
-const TROUBLE = { off: 'The phone is not connected right now. The user has to open the Olad Phone app on the phone and tap Turn on.', slow: 'The phone did not answer in time. The user may still have to tap Allow on the phone. Look at the screen before you do the step again.', busy: 'Too many steps are waiting on the phone.', lost: 'The connection to the phone dropped during this step. Look at the screen to see whether it was done.' };
-const OLD = 'The Olad Phone app on this phone is an old version. The new one is much faster, shows when a task is done, can work while the user stays in the chat, and lets the user choose that it no longer asks first. It is in Olad under Settings, Connections, Android phone.';
+const TROUBLE = { off: 'The phone is not connected right now. The user has to open the Olad app on the phone and tap Turn on.', slow: 'The phone did not answer in time. The user may still have to tap Allow on the phone. Look at the screen before you do the step again.', busy: 'Too many steps are waiting on the phone.', lost: 'The connection to the phone dropped during this step. Look at the screen to see whether it was done.' };
+const OLD = 'The Olad app on this phone is an old version. The new one is much faster, shows when a task is done, can work while the user stays in the chat, and lets the user choose that it no longer asks first. It is in Olad under Settings, Connections, Android phone.';
 // The numbered list that the phone sends: [3] button “Search” at 900,120
 const listOf = t => [...String(t || '').matchAll(/^\[(\d+)\] (button|field|switch, on|switch, off|text|list|password field, for the user only)(?: “(.*)”)?(.*)$/gm)].map(([, n, kind, words = '', rest]) => ({ n: +n, kind, words: kind === 'field' ? words.replace(/(^| )\(empty\)$|: .*$/, '') : words, chosen: /, chosen/.test(rest) }));
 const flat = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -232,7 +232,7 @@ async function usePhone(l, name, x, c) {
   const stop = (i, why, r) => answer(r || { text: screen }, `${did.length ? did.join('\n') + '\n' : ''}Step ${i + 1} was not done${steps.length > i + 1 ? ', and nor were the steps after it' : ''}: ${why}`);
   for (const [i, a] of steps.entries()) {
     if (!a || typeof a !== 'object') return stop(i, 'it is not a step.');
-    if (/^(drag|zoom)$/.test(a.action) && line.look && (await line.look()).v < 4) return stop(i, 'this needs version 1.3 of the Olad Phone app. The user can get it in Olad under Settings, Connections, Android phone.');
+    if (/^(drag|zoom)$/.test(a.action) && line.look && (await line.look()).v < 4) return stop(i, 'this needs version 1.3 of the Olad app. The user can get it in Olad under Settings, Connections, Android phone.');
     const aim = /^(tap|hold|type|enter)$/.test(a.action), step = { ...a };
     if (aim && s(a.find).trim() || /^(type|enter)$/.test(a.action) && !(a.item > 0)) {
       step.item = 0; const end = Date.now() + 8000;

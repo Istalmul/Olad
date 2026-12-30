@@ -362,3 +362,4 @@ a.line{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;bor
 #skList svg,[data-use] svg{width:20px;height:20px;flex:none}#skWipe,#sWipe{margin:0 0 16px 4px}
 /* Long descriptions would push the next skill off the screen. */
 #skList small,#p-skill .rows:not(.found) small,#admBody [data-skill] small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}#skList h3{margin-left:18px}#skAll{margin:8px 0 24px}
+#getApk{display:flex;align-items:center;justify-content:center;min-height:52px;margin:20px 0 12px;border-radius:26px;text-decoration:none}#getApk[hidden]{display:none}

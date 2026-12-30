@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Olad Phone app without Gradle or the Android SDK. Needs java 17+, aapt2, zipalign and apksigner (all in Ubuntu),
+# Builds the Olad app without Gradle or the Android SDK. Needs java 17+, aapt2, zipalign and apksigner (all in Ubuntu),
 # and gets the Android classes and the dex tool by itself. The key that signs the app stays out of this repository:
 # whoever has it can make updates that phones accept.
 #   KEYSTORE=/path/olad.jks KEYPASS=... android/build.sh out.apk

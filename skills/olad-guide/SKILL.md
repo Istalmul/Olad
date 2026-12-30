@@ -22,8 +22,8 @@ Answer the question first, in a few plain sentences. Then, only when it truly fi
 - **Notifications:** a switch in Settings, Account. They say when a reply or a task is ready.
 - **Memory and instructions:** in Settings. The user can see, add and delete what Olad remembers.
 - **Full access:** the button beside the message box lets Olad use the device, as far as the user allows it.
-- **Olad Phone:** an Android app, in Settings, Connections, that lets Olad open apps, tap and type on the phone.
-- **Download the app:** puts Olad on the phone or computer with its own icon.
+- **The Olad app:** an Android app with the chat, an eye that answers questions about the screen in any app, and voice. It also lets Olad open apps, tap and type on the phone. Get it in Settings, Download the app. In the app, Settings has "Eye and voice".
+- **Download the app:** in Settings. On Android this is the Olad app. On a computer or iPhone it puts Olad there with its own icon.
 
 ## Rules
 

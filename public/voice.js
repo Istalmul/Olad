@@ -1,5 +1,5 @@
 // Talking with Olad on its page: the microphone beside Send, answers read aloud if the user wants both to talk, and Olad's questions
-// by voice. What the user told the Olad Phone app and belongs in a chat, such as a website, comes in here too (#say=).
+// by voice. What the user told the Olad app and belongs in a chat, such as a website, comes in here too (#say=).
 const KEEP = 'olad.talk', Ear = window.SpeechRecognition || window.webkitSpeechRecognition, mouth = window.speechSynthesis;
 // What a reply sounds like: no code, links or signs.
 export const aloud = t => String(t || '').replace(/```[^]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, ' ').replace(/^\s*\|.*$/gm, ' ').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim();

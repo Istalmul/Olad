@@ -10,9 +10,10 @@ import { connect } from '../../src/connect.js';
 const [apk, dir = 'pictures'] = process.argv.slice(2), PKG = 'ng.olad.phone', me = `${PKG}/${PKG}.Hands`; mkdirSync(dir, { recursive: true });
 const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1e8 }), sh = c => adb('shell', c).toString(), wait = ms => new Promise(ok => setTimeout(ok, ms));
 const bridges = new Map, at = c => bridges.get(c) || bridges.set(c, new Bridge).get(c); let code = '';
-const asked = [], told = []; let answer = {}; // told: what was said by voice
+const asked = [], told = [], pages = []; // pages: what the browser asked for
+ let answer = {}; // told: what was said by voice
 createServer(async (q, r) => {
-  const what = q.url.match(/^\/api\/bridge\/(poll|done)$/)?.[1]; let b = ''; for await (const p of q) b += p; if (q.url === '/api/bridge/write') { asked.push(JSON.parse(b)); r.setHeader('Content-Type', 'application/json'); return r.end(JSON.stringify(answer)); } { const v = q.url.match(/^\/api\/bridge\/(say|hush|hear)$/)?.[1]; if (v) { const x = JSON.parse(b); if (v === 'say') { told.push(x); speak(x); } r.setHeader('Content-Type', 'application/json'); if (v === 'hear') sounds.push(x); return r.end(v === 'hear' ? JSON.stringify(ears) : '{"ok":true}'); } } if (!what) return r.end('Olad');
+  const what = q.url.match(/^\/api\/bridge\/(poll|done)$/)?.[1]; let b = ''; for await (const p of q) b += p; if (q.url === '/api/bridge/write') { asked.push(JSON.parse(b)); r.setHeader('Content-Type', 'application/json'); return r.end(JSON.stringify(answer)); } { const v = q.url.match(/^\/api\/bridge\/(say|hush|hear)$/)?.[1]; if (v) { const x = JSON.parse(b); if (v === 'say') { told.push(x); speak(x); } r.setHeader('Content-Type', 'application/json'); if (v === 'hear') sounds.push(x); return r.end(v === 'hear' ? JSON.stringify(ears) : '{"ok":true}'); } } if (!what) { pages.push(q.url); r.setHeader('Content-Type', 'text/html'); return r.end('<!doctype html><title>Olad</title><meta name=viewport content="width=device-width"><body style="font:28px sans-serif;padding:60px 24px">Your chats'); }
   code = q.headers['x-olad-code'] || ''; const x = JSON.parse(b), y = await at(code)[what](x); r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify(y));
 }).listen(9000);
 let bad = 0; const lines = [], ok = (name, yes, more = '') => { if (!yes) bad++; const l = `${yes ? 'PASS' : 'FAIL'} ${name}${yes ? '' : ': ' + String(more).slice(0, 900)}`; lines.push(l); console.log(l); };
@@ -46,6 +47,8 @@ try {
   adb('install', '-r', '-g', apk); await wait(4000);
   const give = () => { sh(`cmd appops set ${PKG} ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null; settings put secure enabled_accessibility_services ${me}; settings put secure accessibility_enabled 1`); }, given = () => sh('dumpsys accessibility').split('\n').some(l => /Enabled services/.test(l) && l.includes(PKG));
   for (let i = 0; i < 5; i++) { give(); await wait(3000); if (given()) break; } ok('gets the right', given(), sh('settings get secure enabled_accessibility_services; dumpsys accessibility | grep -i services; logcat -d | grep -iE "olad|restricted" | tail -15')); sh('settings put system screen_off_timeout 1800000'); sh('input keyevent 82');
+  // A browser that was never used first shows its own questions, and it cannot check the link between the app and a test address.
+  sh('echo "_ --disable-fre --no-first-run --no-default-browser-check --disable-digital-asset-link-verification-for-url=http://10.0.2.2:9000" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome 2>/dev/null; am force-stop com.android.chrome');
   sh(`am start -W -n ${PKG}/.Main`); await wait(3000); pic('1-app'); ok('the app opens', /ng\.olad\.phone/.test(sh('dumpsys activity activities | grep -i resumed')));
   ok('Connect', await own('Connect')); await wait(4000);
   ok('turns on', await turnOn(), sh('dumpsys accessibility | grep -iE "olad|bound|enabled|crash" | head -20; logcat -d -t 400 | grep -iE "olad|10.0.2.2" | tail -20')); await wait(800); pic('2-on'); ok('the eye shows', !!await dot());
@@ -60,7 +63,7 @@ try {
   r = await step('phone_screen', {}); let n = item(r.text, /button “(Display|Battery|Storage|Sound|Notifications|Apps|System|Location)/i); p = run('phone_do', { action: 'tap', item: n, goal: 'Open this page' }); await wait(2500); pic('5-ask'); ok('asks before a tap in the settings', !!find(ALLOW)); await press(ALLOW); const next = await p; ok('taps', n > 0 && /Tapped/.test(next.text) && next.text.split('Screen:')[1] !== r.text.split('Screen:')[1], n + ' ' + next.text + r.text);
   r = await step('phone_do', { action: 'back' }); ok('goes back', /Went back/.test(r.text), r.text);
   r = await step('phone_do', { action: 'tap', item: 999 }); ok('refuses a number that is not there', /no item 999/.test(r.text), r.text);
-  r = await step('phone_do', { action: 'open_app', app: 'Olad Phone' }); ok('does not open itself', /no app called|does not open/.test(r.text), r.text);
+  r = await step('phone_do', { action: 'open_app', app: 'Olad' }); ok('does not open itself', /no app called|does not open/.test(r.text), r.text);
 
   r = await step('phone_do', { action: 'open_app', app: 'Contacts' }); ok('opens Contacts', /Opened Contacts/.test(r.text), r.text); console.log(r.text);
   if ((n = item(r.text, /field “Search/))) { // newer phones have a search box on the first page
@@ -117,6 +120,12 @@ const inBar = async () => (await dot())?.[0] < wide / 4, inPill = async () => (a
     await eye(); await wait(2200); sh('input keyevent 4'); await wait(1500); if (await inBar()) sh(`input tap ${wide >> 1} 1500`); await wait(1500); pic('37-outside'); ok('a tap beside the empty bar closes it', await inPill());
     await eye(true); await wait(2000); ok('holding the eye turns Olad off', !at(code).state().on && !await dot()); ok('turns on after that', await turnOn());
   }
+  // The chat in the same app.
+  { const n = pages.length, stack = () => sh('dumpsys activity activities | grep -E "Hist|ResumedActivity" | head -12'); sh(`am start -W -n ${PKG}/.Home`); for (let i = 0; i < 60 && pages.length === n; i++) await wait(500); await wait(5000); pic('38-chat'); console.log(stack()); const browser = front();
+    ok('the chat opens from the icon', /^\/\?app=\d+$/.test(pages[n]) && browser !== PKG, `${pages.slice(n)} ${browser}`); ok('in the same app, not in a browser tab', /CustomTab|TrustedWeb|Webapp/i.test(stack().split('\n').find(l => /ResumedActivity/.test(l)) || '') || !/chrome/.test(browser), stack());
+    chat = 'two'; words = 'Is the phone on the internet?'; r = await run('phone_do', { behind: true, goal: 'Look', steps: [{ action: 'open_app', app: 'Settings' }] }); await link().finish('Yes, it is.', true); await wait(3500); pic('39-back'); ok('a task from the chat goes back to the chat', front() === browser && /CustomTab|TrustedWeb|Webapp/i.test(stack()), stack()); await wait(9000);
+    sh('am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d olad://phone'); await wait(1500); pic('40-controls'); ok('the page can open the phone’s own settings', front() === PKG); ok('still on after that', at(code).state().on); }
+
   // Help while the user writes: nothing leaves the phone before it is turned on, and never from the settings.
   const down = async () => { sh(`am start -W -n ${PKG}/.Main`); await wait(1500); for (let i = 0; i < 2; i++) { sh('input swipe 540 1700 540 500 300'); await wait(700); } }, fresh = () => sh('am force-stop com.google.android.contacts; am force-stop com.android.contacts; am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact');
   const seek = async label => { for (let i = 0; i < 8; i++) { if (await own(label, 2)) return true; sh('input swipe 540 900 540 1400 400'); await wait(700); } return false; }; // from the bottom of the screen upwards

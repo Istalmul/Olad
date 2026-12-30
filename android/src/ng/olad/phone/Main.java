@@ -40,18 +40,18 @@ public class Main extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(24), dp(24), dp(24), dp(24));
-    box.addView(text("Olad Phone", 30, true));
+    box.addView(text("Eye and voice", 30, true));
     box.addView(state = text("", 17, false));
     box.addView(go = button("Turn on", v -> { if (Hands.me == null) rights(); else if (Hands.me.on()) Hands.me.off("Turned off"); else if (!Hands.me.turnOn()) Toast.makeText(this, "Connect your Olad account first.", Toast.LENGTH_LONG).show(); show(); }));
-    box.addView(text("Tap the eye at the top of your screen to ask about what you see, in any app.", 16, false)); box.addView(text("1. Connect your Olad account", 19, true));
-    box.addView(text("This opens Olad, where you confirm that this phone is yours.", 16, false));
-    box.addView(link = button("Connect", v -> { Code.keep(this); try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Site.URL + "/#phone=" + Code.of(this)))); } catch (android.content.ActivityNotFoundException e) { Toast.makeText(this, "This phone has no browser. Copy the code instead.", Toast.LENGTH_LONG).show(); } }));
+    box.addView(text("Tap the eye at the top of your screen to ask about what you see, in any app.", 16, false)); box.addView(button("Open my chats", v -> startActivity(new Intent(this, Home.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)))); box.addView(text("1. Connect your Olad account", 19, true));
+    box.addView(text("This opens your chats, where you confirm that this phone is yours.", 16, false));
+    box.addView(link = button("Connect", v -> { Code.keep(this); startActivity(Home.at(this, "#phone=" + Code.of(this))); }));
     box.addView(button("Copy the code for another device", v -> {
       Code.keep(this); ClipData c = ClipData.newPlainText("Olad code", Code.of(this)); PersistableBundle x = new PersistableBundle(); x.putBoolean("android.content.extra.IS_SENSITIVE", true); c.getDescription().setExtras(x);
       getSystemService(ClipboardManager.class).setPrimaryClip(c); Toast.makeText(this, "Copied. In Olad: Settings, Connections, Android phone.", Toast.LENGTH_LONG).show(); }));
     box.addView(text("Whoever has the code can ask to use this phone while it is on. Don’t share it.", 14, false));
     box.addView(text("2. Give the right", 19, true));
-    box.addView(text("Android calls it Accessibility. Choose Olad Phone and turn it on. If Android says “Restricted setting”, open App info below, tap the three dots, choose Allow restricted settings, and try again.", 16, false));
+    box.addView(text("Android calls it Accessibility. Choose Olad and turn it on. If Android says “Restricted setting”, open App info below, tap the three dots, choose Allow restricted settings, and try again.", 16, false));
     box.addView(right = button("Open Accessibility", v -> rights()));
     box.addView(button("App info", v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
     box.addView(text("3. When should it ask you?", 19, true));
@@ -74,7 +74,7 @@ public class Main extends Activity {
   }
   private void choose(int n) {
     if (n == Code.level(this)) return; if (n != Code.NEVER) { Code.level(this, n); show(); return; }
-    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings. It can also buy and sell in trading apps, and you can lose money if it misreads a chart or a button.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA small eye stays at the top of the screen, with a stop button beside it while Olad works. Hold your finger on the eye to turn Olad off. Olad still stays out of the bank, money and password apps that it knows.")
+    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad is on, it does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings. It can also buy and sell in trading apps, and you can lose money if it misreads a chart or a button.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA small eye stays at the top of the screen, with a stop button beside it while Olad works. Hold your finger on the eye to turn Olad off. Olad still stays out of the bank, money and password apps that it knows.")
       .setPositiveButton("Work without asking", (d, w) -> { Code.level(this, n); show(); }).setNegativeButton("Keep asking", null).show();
   }
   private void set(int n) { Code.help(this, n); if (Hands.me != null) Hands.me.helpChanged(); show(); }
@@ -101,7 +101,7 @@ public class Main extends Activity {
     if (!l.isEmpty()) b.setItems(l.toArray(new String[0]), (d, i) -> { l.remove(i); Code.learned(this, l); show(); known(); }).setNegativeButton("Delete all", (d, w) -> { Code.learned(this, new java.util.ArrayList<>()); show(); }); b.show();
   }
   private void rights() {
-    Toast.makeText(this, "Choose Olad Phone and turn it on.", Toast.LENGTH_LONG).show(); startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+    Toast.makeText(this, "Choose Olad and turn it on.", Toast.LENGTH_LONG).show(); startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
   }
   private static void put(TextView t, String s) { if (!s.contentEquals(t.getText())) t.setText(s); } // only when it changes, or screen readers never come to rest
   private void show() {

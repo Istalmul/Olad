@@ -6,7 +6,6 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -89,7 +88,7 @@ final class Voice {
 
   /* ---- Listening ---- */
   private void listen(boolean said) { // said: the card says so. After an answer, that stays on the card instead
-    quiet(); set(LISTENING); if (said) show("", "I’m listening", 0); if (noLive || !SpeechRecognizer.isRecognitionAvailable(h)) { if (!Code.word(h) || Ear.me == null) { show("", "This phone has no speech service. Turn on “Hey Olad” in the Olad Phone app.", 7000); set(IDLE); return; } next = true; ui.postDelayed(deaf, 9000); return; }
+    quiet(); set(LISTENING); if (said) show("", "I’m listening", 0); if (noLive || !SpeechRecognizer.isRecognitionAvailable(h)) { if (!Code.word(h) || Ear.me == null) { show("", "This phone has no speech service. Turn on “Hey Olad” in the Olad app, under Eye and voice.", 7000); set(IDLE); return; } next = true; ui.postDelayed(deaf, 9000); return; }
     busy = true; int mine = turn; ui.postDelayed(() -> { if (mine != turn) return; ear = SpeechRecognizer.createSpeechRecognizer(h); Heard l = new Heard() {
       // Some speech services never say that they are finished. The microphone would stay taken, and Olad deaf.
       private final Runnable stuck = () -> onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); void still() { ui.removeCallbacks(stuck); ui.postDelayed(stuck, 12_000); } { still(); }
@@ -168,7 +167,7 @@ final class Voice {
       // same request then goes again on a new one. Its number keeps it from being done twice.
       JSONObject a = null; for (int wait : new int[] { 6000, 30_000 }) try { a = Help.ask(code, "say", q, wait); break; } catch (IOException | JSONException e) { android.util.Log.w("Olad", "The words did not arrive", e); } JSONObject got = a; ui.post(() -> {
       if (!run.equals(id)) return; if (got == null) answer(run, "Olad could not be reached. Check your internet connection."); else if (got.has("error")) answer(run, got.optString("error")); else if (got.has("page")) {
-        id = ""; ui.removeCallbacks(late); drop(); set(IDLE); try { h.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Site.URL + "/#say=" + run)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (android.content.ActivityNotFoundException e) { show("", "This phone has no browser to open Olad in.", 6000); } }
+        id = ""; ui.removeCallbacks(late); drop(); set(IDLE); h.startActivity(Home.at(h, "#say=" + run).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)); }
     }); });
   }
   private void hush(String run) { String code = Code.of(h); out.execute(() -> { try { Help.ask(code, "hush", new JSONObject().put("id", run), 10_000); } catch (IOException | JSONException ignored) {} }); }

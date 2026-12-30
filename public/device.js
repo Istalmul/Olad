@@ -1,6 +1,7 @@
 // Full access: lets the AI use this phone or computer, as far as a browser allows it. The user turns it on beside the
 // message box, picks what it covers, and it ends when they turn it off, log out or close Olad. Everything here runs in
 // the page of the user who turned it on. The server only passes on what a tool answers, as with the other page tools.
+import { inApp, CONTROLS } from './inapp.js';
 const text = d => ({ type: 'string', description: d }), tool = (name, description, properties = {}, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const phone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 export const THING = phone ? 'phone' : 'computer';
@@ -101,8 +102,8 @@ export function device(x) {
         + (k === 'files' && has.includes(k) ? `<div class="devF">${folders.length ? `<ul class="rows">${folders.map((f, i) => `<li><i>${ICON.box}</i><span>${esc(f.name)}${on && !f.ok ? '<small>The browser did not allow this folder</small>' : ''}</span><button class="bad" data-gone="${i}" aria-label="Remove ${esc(f.name)}">Remove</button></li>`).join('')}</ul>` : ''}<button class="line" data-add>Add a folder</button></div>` : '')).join('')
       + `<button class="solid devGo" data-go>${on ? 'Turn off full access' : 'Turn on full access'}</button>`
       + `<p class="hint">It is only for you, on this ${THING}. It ends when you turn it off, log out or close Olad. What Olad reads here goes to the AI service that writes the reply and is saved in your chat, so don’t share folders with passwords or bank papers. Once a website’s words are in a reply, Olad asks before each step here.</p>`
-      + `<p class="hint">${KINDS.files.can ? '' : 'This browser does not let Olad open folders. Chrome does, on Android and on computers. '}From a website, Olad can’t tap or type in other apps. ${/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'An iPhone does not allow that at all.' : 'The Olad Phone app for Android can.'}</p>`
-      + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '' : `<button class="line" data-app>Get the Android app</button>`);
+      + `<p class="hint">${KINDS.files.can ? '' : 'This browser does not let Olad open folders. Chrome does, on Android and on computers. '}From a website, Olad can’t tap or type in other apps. ${/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'An iPhone does not allow that at all.' : 'The Olad app for Android can.'}</p>`
+      + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '' : inApp ? `<a class="line" href="${CONTROLS}">Eye and voice</a>` : `<button class="line" data-app>Get the Android app</button>`);
   }
   $('dev').onclick = async () => { await load(); draw(); show($('devDlg')); };
   $('devOff').onclick = () => off(); $('devAdd').onclick = async () => { const n = await addFolder(); if (n) toast(`Olad can use the folder “${n}” now.`); };

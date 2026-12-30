@@ -71,7 +71,8 @@ public class Hands extends AccessibilityService {
   @Override protected void onServiceConnected() { me = this; registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); registerReceiver(open, new IntentFilter(Intent.ACTION_USER_PRESENT)); if (Site.TEST) { BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { String w = str(i.getStringExtra("words")); if (!w.equals("#sound")) { voice.spokenIn(w); return; } short[] a = new short[Ear.RATE * 2]; for (int k = 0; k < a.length; k++) a[k] = (short) (4000 * Math.sin(k * .17) * Math.sin(k * .0007)); voice.clip(a); } }; if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD"), Context.RECEIVER_EXPORTED); else registerReceiver(r, new IntentFilter("ng.olad.phone.HEARD")); } }
   final Voice voice = new Voice(this);
   private final Help help = new Help(this); private volatile boolean working;
-  @Override public void onAccessibilityEvent(AccessibilityEvent e) { help.event(e); }
+  private volatile String window = ""; // the last one that opened, to know Olad's own page from the rest of the browser
+  @Override public void onAccessibilityEvent(AccessibilityEvent e) { if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && String.valueOf(e.getClassName()).endsWith("Activity")) window = String.valueOf(e.getClassName()); help.event(e); }
   boolean busy() { return working || cover != null || card != null || voice.writing(); }
   void stay() { last = SystemClock.elapsedRealtime(); } // the user is there, so it does not turn off by itself
   /** The phone tells what the user types and sees only while the user wants help with it. */
@@ -133,7 +134,7 @@ public class Hands extends AccessibilityService {
     String chat = j.optString("chat"), op = j.optString("op"), goal = j.optString("goal"), words = str(j.optString("words"));
     long now = SystemClock.elapsedRealtime();
     if (op.equals("end")) { task = ""; task(false); finish(lines(j.optString("text")), mine); return say(""); }
-    if (!chat.equals(asker)) { asker = chat; behind = false; ui.post(() -> { drop(done); done = null; redraw(); }); AccessibilityNodeInfo r = root(); from = r == null ? "" : str(r.getPackageName()); }
+    if (!chat.equals(asker)) { asker = chat; behind = false; ui.post(() -> { drop(done); done = null; redraw(); }); AccessibilityNodeInfo r = root(); from = r == null ? "" : str(r.getPackageName()); if (Home.front(this, from, window)) from = getPackageName(); }
     if (!spoken.isEmpty()) task = chat; // the user asked for it on this phone just now
     if (Code.level(this) == Code.ALL && (chat.isEmpty() || !chat.equals(task) || now > until)) { if (!ask("Olad wants to use your phone", words.isEmpty() ? "For what you asked in your chat." : "You asked: “" + words + "”", "Allow", mine)) return say(live(mine) ? NO : OFF); task = chat; }
     until = SystemClock.elapsedRealtime() + TASK; if (spoken.isEmpty()) task(true); note = "Working. " + goal;
@@ -335,7 +336,7 @@ public class Hands extends AccessibilityService {
   private void task(boolean yes) { tasked = yes ? SystemClock.elapsedRealtime() + 75_000 : 0; ui.post(() -> { ui.removeCallbacks(idle); if (yes) ui.postDelayed(idle, 75_500); redraw(); }); }
   private void askHere() {
     AccessibilityNodeInfo r = app(); String p = r == null ? "" : str(r.getPackageName()); drop(done); done = null; help.hide(); stay();
-    voice.ask(p.isEmpty() ? "Olad reads the screen when you ask." : Rules.never(p, getPackageName()) ? p.equals(getPackageName()) ? "Olad can’t see its own app. Open another one to ask about it." : "Olad does not look at " + name(p) + "." : "Reads " + name(p) + " when you ask.");
+    voice.ask(p.isEmpty() ? "Olad reads the screen when you ask." : Rules.never(p, getPackageName()) ? p.equals(getPackageName()) ? "Open another app to ask about it." : "Olad does not look at " + name(p) + "." : "Reads " + name(p) + " when you ask.");
   }
   /** Is there a keyboard on the screen? */
   boolean keys() { for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) if (w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true; return false; }
@@ -369,9 +370,9 @@ public class Hands extends AccessibilityService {
   private boolean behind; // the task began under the cover, so the user wants to end where they were
   private void finish(String text, int mine) {
     ui.post(() -> {
-      if (!live(mine)) return; if (cover != null) uncover(true); else if (behind) goBack(); boolean chat = from.isEmpty() || getPackageManager().getLaunchIntentForPackage(from) == null; drop(done);
+      if (!live(mine)) return; if (cover != null) uncover(true); else if (behind) goBack(); boolean chat = from.isEmpty() || from.equals(getPackageName()) || getPackageManager().getLaunchIntentForPackage(from) == null; drop(done);
       Bar[] me = { null }; Runnable away = () -> { if (done != me[0]) return; done = null; leave(me[0]); redraw(); }; Bar b = me[0] = new Bar(this, away); b.set(Voice.IDLE, "Done", text, chat ? "Open Olad" : "Go back to " + name(from)); b.onTouch(() -> { ui.removeCallbacks(away); ui.postDelayed(away, 60_000); });
-      b.onOpen(() -> { away.run(); if (chat) try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Site.URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (android.content.ActivityNotFoundException ignored) {} else goBack(); });
+      b.onOpen(() -> { away.run(); if (chat) startActivity(getPackageManager().getLaunchIntentForPackage(getPackageName())); else goBack(); });
       WindowManager.LayoutParams l = window(getResources().getDisplayMetrics().widthPixels - dp(16), Gravity.TOP | Gravity.CENTER_HORIZONTAL); done = b; redraw(); getSystemService(WindowManager.class).addView(b, l); b.enter(); b.announceForAccessibility("Olad is done. " + cut(text, 240)); ui.postDelayed(away, Math.min(30_000, 8000 + text.length() * 50L));
     });
   }

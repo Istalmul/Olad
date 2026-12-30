@@ -1,3 +1,4 @@
+import { inApp, oldApp, android, CONTROLS } from './inapp.js'; // first, because it cleans the address
 import { parse, html, esc } from './md.js';
 import * as files from './files.js';
 import * as docs from './docs.js';
@@ -1289,16 +1290,17 @@ const pref = prefs(ctx);
 let installer = null;
 const asApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const getButtons = document.querySelectorAll('[data-get]');
-for (const b of getButtons) { if (!b.dataset.ic) b.innerHTML = ICON.save + 'Download the app'; b.hidden = asApp; b.onclick = getApp; }
+for (const b of getButtons) { if (!b.dataset.ic) b.innerHTML = ICON.save + 'Download the app'; b.hidden = inApp || asApp && !android; b.onclick = getApp; }
+$('setPhone').hidden = !inApp; $('setPhone').href = CONTROLS; $('setNew').hidden = !oldApp;
 // Browsers that can install straight away hand over this event. It works once.
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
 addEventListener('appinstalled', () => { installer = null; for (const b of getButtons) b.hidden = true; if ($('getDlg').open) $('getDlg').close(); toast('Olad is installed. Open it from your apps.'); });
 function getApp() {
-  nav(false);
+  nav(false); $('getApk').hidden = !android; $('getTitle').textContent = android ? 'Get the Olad app' : 'Download Olad';
+  if (android) { $('getText').innerHTML = 'Your chats, the eye that answers questions about your screen, and voice, in one app. For Android 11 and newer.'; $('getSteps').innerHTML = '<li>Tap <b>Download for Android</b> and open the file.</li><li>Android asks whether your browser may install apps. Allow it. It warns you because the app is not from Google Play.</li><li>Open Olad from your apps. You stay logged in if you use the same browser.</li>'; show($('getDlg')); return; }
   if (installer) { const e = installer; installer = null; e.prompt(); return; }
   const ua = navigator.userAgent, apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   const [text, steps] = apple ? ['Add Olad to your Home Screen from Safari.', ['Open this page in Safari.', 'Tap the Share button.', 'Tap <b>Add to Home Screen</b>, then <b>Add</b>.']]
-    : /Android/.test(ua) ? ['Install Olad from Chrome. If you already did, open it from your apps.', ['Open this page in Chrome.', 'Tap the three dots at the top right.', 'Tap <b>Install app</b> or <b>Add to Home screen</b>, then <b>Install</b>.']]
     : ['Install Olad from Chrome or Edge. If you already did, open it from your apps.', ['Open this page in Chrome or Edge.', 'Click the install button at the right end of the address bar.', 'Click <b>Install</b>.']];
   $('getText').textContent = text; $('getSteps').innerHTML = steps.map(s => `<li>${s}</li>`).join(''); show($('getDlg'));
 }
