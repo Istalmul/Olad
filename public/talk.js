@@ -3,7 +3,7 @@
 // code itself only when a message is too big for the server.
 import * as web from './web.js';
 import * as disk from './disk.js';
-import { shelf, fitting, named } from './know.js';
+import { shelf, fitting, named, choice, isTask } from './know.js';
 import { plan } from './plan.js';
 import { asksUser, lead, choiceOf, FIND } from './question.js';
 import { blind } from './pick.js';
@@ -446,13 +446,40 @@ export async function talk(job, msg, io) {
   // The skill of the last answer stays at hand when it ended with a question.
   let handed = 0;
   async function know() {
-    if (job.fast || job.draws || state.round || state.kit || !kept.skills.length) return;
-    const t = job.words || '', f = fitting(kept.skills, t), was = (job.used || []).map(kept.find).filter(Boolean), s = named(kept.skills, t) || (job.answers && was.at(-1)) || (f.sure && f.list[0]); let x = '';
-    if (s) x = await kept.open(s, able); if (s && !state.kit) return;
-    if (x.length > 24000 && !able) x = x.slice(0, 24000);
-    if (s && able) { messages.push({ role: 'assistant', content: null, tool_calls: [{ id: 'skill0001', type: 'function', function: { name: 'use_skill', arguments: JSON.stringify({ skill: s.id }) } }] }, { role: 'tool', tool_call_id: 'skill0001', content: x }); handed = messages.length; }
-    else if (s) tell(`[From the app: know-how for this task, from the skill "${s.name}". Follow what fits. You have no tools in this reply, so where it names a tool, write the result yourself.]\n\n${x}`);
-    else if (able) { const l = [...new Set([...f.list, ...was])].slice(0, 3); if (l.length) tell(`[From the app: ${l.length > 1 ? 'these skills' : 'this skill'} may fit: ${l.map(s => s.id).join(', ')}. If so, open ${l.length > 1 ? 'the best one' : 'it'} with use_skill before you start.]`); }
+    if (job.fast || job.draws || state.round || state.kit || state.chose || !kept.skills.length) return;
+    const t = job.words || '', f = fitting(kept.skills, t), was = (job.used || []).map(kept.find).filter(Boolean), one = named(kept.skills, t) || (job.answers && was.at(-1)) || (f.sure && f.list[0]);
+    let l = one ? [one] : null;
+    if (!l && was.length && !f.list.length && t.length < 120 && /\b(it|this|that|them|these|those|again|more)\b/i.test(t)) l = [was.at(-1)]; // it goes on with the same work
+    if (!l && !job.research && (f.list.length || isTask(t))) l = await best(t);
+    state.chose = true; let left = 24000, n = 0;
+    for (const s of l || []) {
+      const x = await kept.open(s, able, n ? left : 0); if (!x || !state.kit?.includes(s.id)) continue;
+      const know = able ? x : x.slice(0, left); left -= know.length; const id = `skill000${++n}`;
+      if (able) { messages.push({ role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: 'use_skill', arguments: JSON.stringify({ skill: s.id }) } }] }, { role: 'tool', tool_call_id: id, content: know }); handed = messages.length; }
+      else tell(`[From the app: know-how for this task, from the skill "${s.name}". Follow what fits. You have no tools in this reply, so where it names a tool, write the result yourself.]\n\n${know}`);
+    }
+    if (!l && able) { const m = [...new Set([...f.list, ...was])].slice(0, 3); if (m.length) tell(`[From the app: ${m.length > 1 ? 'these skills' : 'this skill'} may fit: ${m.map(s => s.id).join(', ')}. If so, open ${m.length > 1 ? 'the best one' : 'it'} with use_skill before you start.]`); }
+  }
+  // Asks a model which skills are best. When one is slow or busy, the next one is asked too, and the first answer counts. Null when none answers in time.
+  async function best(t) {
+    const q = choice(kept.skills, t, (job.texts || []).slice(2, -1).filter(Boolean).slice(-2)), end = new AbortController, sig = AbortSignal.any([signal, end.signal, AbortSignal.timeout(10e3)]);
+    io.note('Choosing the best skill');
+    const ask = async m => {
+      const j = await (await io.call(m.p, 'chat', { signal: sig, body: { model: m.model, messages: [{ role: 'user', content: q.ask }], stream: false, ...(m.quick ? { reasoning: { effort: 'low' } } : {}) } })).json();
+      if (m.p === 'openrouter' && j.usage?.cost) w.cost = state.cost += +j.usage.cost || 0;
+      const l = q.read(j.choices?.[0]?.message?.content || ''); if (!l) throw 'no choice'; return l;
+    };
+    const line = [{ p, model: body.model, quick: !!body.reasoning }, ...next].slice(0, 4);
+    try {
+      const l = await new Promise((ok, no) => {
+        let begun = 0, dead = 0, timer; const go = () => {
+          clearTimeout(timer); if (begun >= line.length) return; const i = begun++; timer = setTimeout(go, 4000);
+          ask(line[i]).then(ok, () => { if (++dead === line.length) no('none'); else if (i === begun - 1) go(); });
+        };
+        sig.addEventListener('abort', () => { clearTimeout(timer); no('late'); }, { once: true }); go();
+      });
+      return l.map(kept.find).filter(Boolean);
+    } catch { if (signal.aborted) throw signal.reason; return null; } finally { end.abort(); io.note(''); }
   }
   await know();
   const most = box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.phone ? 40 : state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
