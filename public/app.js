@@ -6,7 +6,7 @@ import * as art from './draw.js';
 import * as video from './video.js';
 import * as conv from './convert.js';
 import { wantsPicker, saveFolder } from './folder.js';
-import { AUTO, kindOf, onPhone, choose, best, spares, isSpare, blind } from './pick.js';
+import { AUTO, kindOf, onPhone, instant, byEye, choose, best, spares, isSpare, blind } from './pick.js';
 import { recall, PAST } from './recall.js';
 import { caller, cheapest, NAMES, SPENT, CLOUD_PAINTER, learn as learnNames } from './talk.js';
 import { connections } from './links.js';
@@ -521,7 +521,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   const small = async f => files.dataUrl(await files.toImage(await files.get(f), 'image/jpeg', 1024)), by = draws ? null : painter();
   // A clear request for a photo or art goes straight to the picture model, so a busy chat model cannot stop it.
   const mine = (last?.files || []).filter(f => f.kind === 'image').slice(0, 4), shown = (history.findLast(m => m.role === 'assistant')?.files || []).filter(f => f.kind === 'image' && !f.code).slice(-1);
-  const other = (last?.files || []).some(f => f.kind !== 'image'), asks = !by || fmt || code || research || other || mine.length && !by.edit ? '' : art.request(last?.content || '', { first: history.length < 2, picture: by.edit && (mine.length || shown.length) });
+  const other = (last?.files || []).some(f => f.kind !== 'image'), asks = !by || msg.run.fast || fmt || code || research || other || mine.length && !by.edit ? '' : art.request(last?.content || '', { first: history.length < 2, picture: by.edit && (mine.length || shown.length) });
   const wish = asks === 'new' && S.memory.on && chats.length > 1 && PAST.test(last.content) ? 'ask' : asks; // it is about another chat
   const direct = by && (wish === 'new' || wish === 'change' || sketch && !able && (by.edit || !mine.length) && kindOf(last.content, { picture: true }) === 'draw');
   const past = S.memory.on && last ? recall(chats.filter(x => !!x.lab === !!c.lab && !x.code === !code && (x.project || '') === (c.project || '')), c, history.filter(m => m.role === 'user').slice(-2).map(m => m.content).join('\n')) : '';
@@ -546,7 +546,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     const both = tools => [false, true].map(guarded => [system(research && tools, guarded, sketch && !tools, past, project ? proj.about(project) : ''), tools && byHand && dev.about(), tools && able && !msg.n && !draws && (S.links.length || offers.length) && links.about(S.links.filter(l => l.k !== 'phone' || !c.helper))].filter(Boolean).join('\n\n'));
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
-      sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: !!msg.run.fast, words: last?.content || '',
+      sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: msg.run.fast || false, look: !!msg.run.look, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), code, pageTools: [...(code ? [codes.TOOL] : [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])]), ...(byHand ? dev.tools() : [])],
       title: c.title, chat: c.id, skills: own.forJob(), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, ask: !msg.run.pack && !!last?.content, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -661,24 +661,25 @@ async function sketchNow(m, b) {
 const noteOf = (r, live, m) => Object.defineProperty(r, 'note', { get: () => live.get(m), set: t => live.set(m, t) });
 
 // The user connected a phone, and this message or the one that it answers is about something on it.
-const phoneJob = (c, words) => !c.helper && S.links.some(l => l.k === 'phone') && (onPhone(words) || words.length < 60 && !!c.msgs.findLast(m => m.role === 'assistant' && !m.run)?.web?.steps?.some(s => s.k === 'app' && s.q.startsWith('Phone: ')));
+const phoneJob = (c, words) => !c.helper && S.links.some(l => l.k === 'phone') && (onPhone(words) || !!instant(words) || words.length < 60 && !!c.msgs.findLast(m => m.role === 'assistant' && !m.run)?.web?.steps?.some(s => s.k === 'app' && s.q.startsWith('Phone: ')));
 // Which model answers, and which take over if it fails: { p, m, next }.
 function pickFor(m, chat) {
   // The models that the owner tested, best first for this message. Those that cost credit wait for the owner's OK.
   const tested = (kind, need) => best((setup.models || []).filter(x => !x.pay || pays() || setup.spare?.includes(x.p)), facts.picks, kind, need);
   const seen = filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind));
-  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(!LAB || /(:free|^openrouter\/free)$/.test(m.id) ? { next: [...(LAB ? [] : tested(kindOf(said(chat.msgs)).replace('draw', 'chat'), seen ? 'image' : '').filter(x => !sameModel(x, m)).slice(0, 3).map(x => ({ p: x.p, m: x.id }))), ...spares(setup.spare || [], filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind))), ...BACKUP, ...(m.id === FREE.id || !keyOf('openrouter') ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
-  const words = said(chat.msgs), last = { ...chat.msgs.findLast(m => m.role === 'user'), content: words }, page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
-  const kind = chat.code ? 'code' : kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content), phone: phoneJob(chat, words) }).replace('draw', keyOf('pollinations') || !pays() ? 'chat' : 'draw'), o = { paid: pays(), router: !!keyOf('openrouter'), others: pays() ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
+  const words = said(chat.msgs), phone = !chat.code && phoneJob(chat, words), eye = phone && byEye(words);
+  if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(phone ? { fast: 'own', ...(eye ? { look: true } : {}) } : {}), ...(!LAB || /(:free|^openrouter\/free)$/.test(m.id) ? { next: [...(LAB ? [] : tested(kindOf(said(chat.msgs)).replace('draw', 'chat'), seen ? 'image' : '').filter(x => !sameModel(x, m)).slice(0, 3).map(x => ({ p: x.p, m: x.id }))), ...spares(setup.spare || [], filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind))), ...BACKUP, ...(m.id === FREE.id || !keyOf('openrouter') ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
+  const last = { ...chat.msgs.findLast(m => m.role === 'user'), content: words }, page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
+  const kind = chat.code ? 'code' : kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content), phone }).replace('draw', keyOf('pollinations') || !pays() ? 'chat' : 'draw'), o = { paid: pays(), router: !!keyOf('openrouter'), others: pays() ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
   let l = kinds.includes('video') ? choose(facts.picks, kind === 'draw' ? 'chat' : kind, { ...o, need: 'video' }) : [];
   if (!l.length) l = choose(facts.picks, kind, { ...o, need: kinds.some(k => /^(image|video|frames)$/.test(k)) || kind === 'draw' && kinds.includes('image') ? 'image' : '' });
-  if (kind !== 'draw' && !kinds.includes('video')) { const t = tested(kind, seen ? 'image' : '').slice(0, 4); l = [...t, ...l.filter(x => !t.some(y => sameModel(x, y)))].slice(0, 6); }
+  if (kind !== 'draw' && !kinds.includes('video')) { const see = eye ? tested(kind, 'image') : [], t = (see.length ? see : tested(kind, seen ? 'image' : '')).slice(0, 4); if (eye && l.some(x => x.sees.includes('image'))) l = l.filter(x => x.sees.includes('image')); else if (see.length) l = []; l = [...t, ...l.filter(x => !t.some(y => sameModel(x, y)))].slice(0, 6); }
   const all = l.map(x => ({ p: x.p, m: x.id }));
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
   const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
   const build = (chat.code || kind === 'site') && !kinds.some(k => /^(image|video|frames)$/.test(k)) && (chat.code || !web.typed(last.content).length);
   if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...spares(setup.spare || [], kinds.some(k => /^(image|video|frames)$/.test(k))), ...(build ? [BUILDER] : []), ...BACKUP); if (keyOf('openrouter')) all.push({ p: 'openrouter', m: FREE.id }); }
-  return { ...all[0], next: all.slice(1), ...(kind === 'phone' ? { fast: true } : {}), sees: build && !l.length ? ['text'] : sees };
+  return { ...all[0], next: all.slice(1), ...(kind === 'phone' ? { fast: true, ...(eye && sees.includes('image') ? { look: true } : {}) } : {}), sees: build && !l.length ? ['text'] : sees };
 }
 const now = () => chat;
 // Sends the chat to every chosen model at the same time.

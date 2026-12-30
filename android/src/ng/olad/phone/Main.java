@@ -22,7 +22,7 @@ import android.widget.Toast;
 /** The only screen: connect this phone to an Olad account, give the right, and turn it on or off. */
 public class Main extends Activity {
   private TextView state; private Button go, link, right; private final Button[] asks = new Button[3];
-  private static final String[] ASKS = { "Before each task, and before Send, Pay or Delete", "Only before paying, deleting or changing settings", "Never. Just do what I ask" }; private final Handler clock = new Handler(Looper.getMainLooper());
+  private static final String[] ASKS = { "Before each task, and before Send, Pay or Delete", "Only before paying, trading, deleting or changing settings", "Never. Just do what I ask" }; private final Handler clock = new Handler(Looper.getMainLooper());
   private final Runnable tick = new Runnable() { public void run() { show(); clock.postDelayed(this, 1000); } };
 
   private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -63,7 +63,7 @@ public class Main extends Activity {
   }
   private void choose(int n) {
     if (n == Code.level(this)) return; if (n != Code.NEVER) { Code.level(this, n); show(); return; }
-    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA small blue eye stays at the top of the screen. Tap it to stop Olad. Olad still stays out of the bank, money and password apps that it knows.")
+    new android.app.AlertDialog.Builder(this).setTitle("Work without asking?").setMessage("While Olad Phone is on, Olad does what you ask in your chats without asking you on the phone. It can then also send messages, buy things, delete things and change settings. It can also buy and sell in trading apps, and you can lose money if it misreads a chart or a button.\n\nThe AI can make mistakes, and a message or website on the screen can try to mislead it. Anyone who can open your Olad account can use this phone while it is on.\n\nA small blue eye stays at the top of the screen. Tap it to stop Olad. Olad still stays out of the bank, money and password apps that it knows.")
       .setPositiveButton("Work without asking", (d, w) -> { Code.level(this, n); show(); }).setNegativeButton("Keep asking", null).show();
   }
   private void rights() {

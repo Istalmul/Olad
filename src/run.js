@@ -59,11 +59,11 @@ export class Run {
       const own = [cfg.instructions.trim(), ask.code ? cfg.codeText.trim() : ''].filter(Boolean).join('\n\n'), mine = own && [own, this.lab ? '' : PRIVATE].filter(Boolean).join('\n\n');
       for (const k of ['tools', 'plain']) ask.sys[k] = ask.sys[k].map(s => [mine, ask.code && (k === 'tools' ? CODER : PLAIN), s].filter(Boolean).join('\n\n'));
     }
-    const links = connect(apps, { files: this.files, bridge: this.bridge, self: this.self, zone, signal, chat, words: ask.words, sees: ask.sees?.includes('image') });
+    const links = connect(apps, { files: this.files, bridge: this.bridge, self: this.self, zone, signal, chat, words: ask.words, sees: ask.sees?.includes('image'), look: ask.look === true });
     this.links = links; this.phoned = !!ask.state?.phone; let end;
     try {
       end = await talk(ask, this.msg, {
-        call, signal, change: () => this.change(), note: t => { this.text = !this.lab && /^(Trying another model|The model stopped)/.test(t) ? '' : t; // users do not see how the models are switched
+        call, signal, pace: (p, id, ms) => { if (!own(p).length && cfg.open.some(m => m.p === p && m.id === id)) this.pace?.(p, id, ms)?.catch(() => {}); }, change: () => this.change(), note: t => { this.text = !this.lab && /^(Trying another model|The model stopped)/.test(t) ? '' : t; // users do not see how the models are switched
         this.change(); },
         picture: u => { if (typeof u === 'string' && !this.pics.includes(u)) { this.pics.push(u); this.tell({ pic: u }); } },
         apps: links.tools.length ? links : null, skills: [...cfg.skills, ...mine], skill: this.skill, look: this.look && this.files && (async x => { const r = await this.look(x); signal.throwIfAborted(); return r; }),

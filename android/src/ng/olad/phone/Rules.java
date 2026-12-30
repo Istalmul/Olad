@@ -14,6 +14,13 @@ final class Rules {
   private static final Pattern LOOK = Pattern.compile("^https://[^/?#]+/([\\w-]+/){0,2}(search|results|maps|watch)\\b", Pattern.CASE_INSENSITIVE);
   private static final Pattern FIND = Pattern.compile("search|find|url|address|query|zoek|cherch|buscar", Pattern.CASE_INSENSITIVE);
 
+  // Apps for trading, by their package or name, and the buttons there that open, change or close a trade.
+  private static final Pattern MARKET = Pattern.compile("trad(e|ing)|forex|\\bfx|fxt|metaquotes|exness|deriv|octa|hfm|hotforex|etoro|iq ?option|pocket ?option|quotex|olymp|expert ?option|broker|invest|stocks?\\b|bamboo|risevest|trove|chaka", Pattern.CASE_INSENSITIVE);
+  private static final Pattern DEAL = Pattern.compile("\\b(buy|sell|long|short|up|down|higher|lower|call|put|rise|fall|matches|differs|place|open position|close|order|execute|confirm|accept|modify|deposit|withdraw|one ?click)\\b", Pattern.CASE_INSENSITIVE), SELL = Pattern.compile("\\b(sell|go long|go short|close (all )?positions?)\\b", Pattern.CASE_INSENSITIVE);
+  static boolean market(String app) { return app != null && MARKET.matcher(app).find(); }
+  /** A tap that may trade. In a trading app, a button without a name could be one too. */
+  static boolean deal(String app, String label) { String s = plain(label); return SELL.matcher(s).find() || market(app) && (s.isEmpty() || DEAL.matcher(s).find()); }
+
   static boolean never(String pkg, String own) { return pkg == null || pkg.isEmpty() || pkg.equals(own) || NEVER.matcher(pkg).find(); }
   /** Settings and the panel at the top of the phone can turn off its protections, so every tap there is asked. */
   static boolean everyTap(String pkg) { return pkg != null && (pkg.contains("settings") || pkg.equals("com.android.systemui")); }

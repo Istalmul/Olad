@@ -56,6 +56,7 @@ export class Accounts extends DurableObject {
   who(token) { const u = this.me(token), admin = !!u && this.admin(u.id); return u ? { user: { ...u, admin }, setup: this.shared.setup(admin) } : { user: null }; }
   limit(k, x) { this.shared.limit(k, x); }
   broke(p, id) { this.shared.broke(p, id); }
+  pace(p, id, ms) { this.shared.pace(p, id, ms); }
   config(id) { return this.shared.forRun(this.admin(id)); }
   // For calls that the page makes itself. A limit an hour keeps one user from using up everything.
   relayed(token, chat) {
@@ -250,7 +251,7 @@ export class Accounts extends DurableObject {
       const accounts = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')), cfg = await accounts.config(this.ctx.id.name.split(' ')[1]);
       this.run.locked = req.headers.get('X-Lock') || '';
       this.run.shared = { cfg, picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
-      const whose = this.ctx.id.name.split(' ')[1]; this.run.told = x => accounts.tellUser(whose, x, this.site); this.run.skill = getSkills; this.run.limit = (k, x) => accounts.limit(k, x); this.run.broke = (p, id) => accounts.broke(p, id);
+      const whose = this.ctx.id.name.split(' ')[1]; this.run.told = x => accounts.tellUser(whose, x, this.site); this.run.skill = getSkills; this.run.limit = (k, x) => accounts.limit(k, x); this.run.broke = (p, id) => accounts.broke(p, id); this.run.pace = (p, id, ms) => accounts.pace(p, id, ms);
       this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
       if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
         const r = await this.run.files('see', { folder, probe: true }); if (r.error) return r;
