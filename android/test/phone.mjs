@@ -69,6 +69,13 @@ try {
   p = run('phone_do', { action: 'wait' }); await wait(500); { const [x, y] = await dot() || [0, 0]; sh(`input tap ${x} ${y}`); } r = await p; ok('Stop ends the step', /stopped|not connected/.test(r.text), r.text); await wait(1500); ok('Stop turns it off', !at(code).state().on && !await dot()); r = await run('phone_screen', {}); ok('nothing works after Stop', /not connected/.test(r.text), r.text);
   ok('turns on again', await turnOn()); sh('input keyevent 223'); await wait(4000); ok('locking the screen turns it off', !at(code).state().on); sh('input keyevent 224'); sh('input keyevent 82');
 
+  // "Only before paying, trading ...": a contact named Sell stands for the button of a trading app.
+  sh('content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:'); const raw = [...sh('content query --uri content://com.android.contacts/raw_contacts --projection _id').matchAll(/_id=(\d+)/g)].at(-1)?.[1];
+  sh(`content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:${raw} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Sell`); sh('for p in $(pm list packages contacts | cut -d: -f2); do am force-stop $p; done');
+  sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 500 300'); await wait(1000); ok('chooses fewer questions', await own('Only before paying, trading, deleting or changing settings')); await wait(800); sh('input swipe 540 500 540 1900 300'); await wait(800); ok('turns on with fewer questions', await turnOn());
+  words = 'Sell it'; p = run('phone_do', { goal: 'Sell', steps: [{ action: 'open_app', app: 'Contacts' }, { action: 'tap', find: 'Sell' }] }); for (let k = 0; k < 30 && !find(ALLOW); k++) await wait(500); pic('6-trade'); const askedTrade = !!find(ALLOW); if (askedTrade) await press(DENY); r = await p; ok('asks before Sell', askedTrade && /did not allow/.test(r.text), r.text);
+  { const [x, y] = await dot() || [0, 0]; sh(`input tap ${x} ${y}`); await wait(2000); ok('off again', !at(code).state().on); }
+
   // Without questions: several steps in one go.
   sh(`am start -W -n ${PKG}/.Main`); await wait(2000); sh('input swipe 540 1500 540 500 300'); await wait(1000); ok('chooses Never', await own('Never. Just do what I ask')); await wait(1200); pic('7-never'); ok('says what that means', await own('Work without asking')); await wait(1000); pic('8-chosen');
   sh('input swipe 540 500 540 1900 300'); await wait(800); ok('turns on without questions', await turnOn()); words = 'A task without questions'; let t = Date.now(), carded = false; const watch = setInterval(() => { carded ||= !!find(ALLOW); }, 1200);
@@ -79,10 +86,7 @@ try {
   r = await run('phone_do', { goal: 'x', steps: [{ action: 'home' }, { action: 'tap', find: 'Zebra crossing' }, { action: 'back' }] }); ok('says which step did not work', /Step 2 was not done, and nor were/.test(r.text) && /App: /.test(r.text), r.text);
   t = Date.now(); r = await run('phone_do', { goal: 'x', steps: [{ action: 'open_link', url: 'https://www.youtube.com/results?search_query=cleaning+service' }] }); console.log(`link: ${Date.now() - t} ms\n${r.text.slice(0, 1500)}`); pic('10-link'); ok('opens an address', /Opened www.youtube.com|Olad does not/.test(r.text), r.text);
 
-  // "Never" still asks before a trade. A contact with that name stands for the button.
-  sh('content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:'); const raw = sh('content query --uri content://com.android.contacts/raw_contacts --projection _id').match(/_id=(\d+)(?![^]*_id=)/)?.[1];
-  sh(`content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:${raw} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Sell`); sh('for p in $(pm list packages contacts | cut -d: -f2); do am force-stop $p; done'); await wait(1500);
-  p = run('phone_do', { goal: 'Sell', steps: [{ action: 'open_app', app: 'Contacts' }, { action: 'tap', find: 'Sell' }] }); for (let k = 0; k < 30 && !find(ALLOW); k++) await wait(500); pic('10-trade'); const askedTrade = !!find(ALLOW); if (askedTrade) await press(DENY); r = await p; ok('asks before Sell, also with Never', askedTrade && /did not allow/.test(r.text), r.text);
+  p = run('phone_do', { goal: 'Sell', steps: [{ action: 'open_app', app: 'Contacts' }, { action: 'tap', find: 'Sell' }] }); let cardSell = false; const w2 = setInterval(() => { cardSell ||= !!find(ALLOW); }, 900); r = await p; clearInterval(w2); ok('Never does not ask before Sell', !cardSell && /Step 2: Tapped/.test(r.text), r.text);
 
   // In another app while the user stays where they are, and what the phone shows at the end.
   const front = () => (sh('dumpsys activity activities | grep -iE "topResumedActivity|ResumedActivity:" | head -1').match(/ ([\w.]+)\//) || [])[1] || '';
