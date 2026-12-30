@@ -12,7 +12,7 @@ export const canAlone = calls => calls.every(c => NAMES.test(c.function.name));
 export async function alone(call, x) {
   const { msg, bring = {} } = x, name = call.function.name; let a; try { a = JSON.parse(call.function.arguments || '{}') || {}; } catch { return { text: 'The request was not valid JSON.' }; }
   if (name === 'make_file') {
-    const fmt = FORMATS[a.format] || 'pdf', text = typeof a.content === 'string' && a.content.trim(), designed = text && fmt !== 'word' && mark(text, fmt !== 'pdf'), own = designed || text, { from } = bring;
+    const fmt = FORMATS[a.format] || 'pdf', text = typeof a.content === 'string' && a.content.trim(), designed = text && mark(text, /^(slides|deck)$/.test(fmt)), own = designed || text, { from } = bring;
     if (!own && !from) return { text: 'There is no text in this chat yet. Call the tool again with the complete text in "content".' };
     msg.doc = own ? { fmt, title: String(a.title || 'Document').slice(0, 80), md: own, own: true } : { ...from, fmt: fmt === 'pdf' && /^(slides|deck)$/.test(from.fmt) ? 'deck' : fmt };
     return { text: ready(KINDS[msg.doc.fmt]) };

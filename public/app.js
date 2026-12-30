@@ -260,7 +260,8 @@ const WATCH = `<script>addEventListener('error',e=>{if(e.message)parent.postMess
 const watched = h => { let hit = false; const put = r => { h = h.replace(r, m => { hit = true; return m + WATCH; }); }; put(/<head(\s[^>]*)?>/i); if (!hit) put(/<html(\s[^>]*)?>/i); if (!hit) put(/<!doctype[^>]*>/i); return hit ? h : '<!doctype html>' + WATCH + h; };
 
 const FMT = { pdf: ['PDF', 'pdf'], word: ['Word document', 'docx'], slides: ['PowerPoint', 'pptx'], deck: ['PDF', 'pdf'] };
-const docOf = m => ({ kind: 'doc', fmt: m.doc.fmt, title: m.doc.title, md: m.doc.md ?? m.content, m });
+// Older versions kept some designs as plain text, with the code on the pages.
+const docOf = m => { const d = m.doc, own = d.md && !docs.isFree(d.md) && docs.mark(d.md, conv.isDeck(d.fmt)); if (own) d.md = own; return { kind: 'doc', fmt: d.fmt, title: d.title, md: d.md ?? m.content, m }; };
 // How a file is drawn: the look that was picked for it, and the pictures from the chat that its text names.
 const looksOf = d => ({ dress: d.dress, pic: async n => d.pics?.[n - 1] && files.get(d.pics[n - 1]) });
 
@@ -797,7 +798,7 @@ async function fileCard(c, msg, fmt, history, last, again) {
   }
   if (!fmt) return;
   if (msg.choice || !msg.content || conv.asksBack(msg.content) || conv.onlyRefuses(msg.content)) return void delete msg.doc; // a question, not a document
-  const own = fmt !== 'word' && docs.mark(msg.content, conv.isDeck(fmt)), md = own || conv.clean(msg.content), old = conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) && history.findLast(m => m.role === 'assistant').doc.dress;
+  const own = docs.mark(msg.content, conv.isDeck(fmt)), md = own || conv.clean(msg.content), old = conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) && history.findLast(m => m.role === 'assistant').doc.dress;
   msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true, ...(old && !own ? { dress: old } : {}) }; dressUp(msg.doc, c);
 }
 const copyOf = ({ m, ...from }, fmt, c) => ({ ...(m?.doc?.dress ? { dress: m.doc.dress } : {}), ...(m?.doc?.pics ? { pics: m.doc.pics } : {}), fmt: fmt === 'pdf' && conv.isDeck(m?.doc?.fmt) ? 'deck' : fmt, title: m?.doc?.title || docs.titleOf(from.text, c.title), md: from.text, copy: true });
@@ -827,7 +828,7 @@ function lastLooks(c) {
 }
 // The make_file tool. Gives the text that the model gets back.
 async function makeFile({ format, title, content } = {}, msg, c) {
-  const fmt = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }[format] || 'pdf', text = typeof content === 'string' && content.trim(), own = text && fmt !== 'word' && docs.mark(text, conv.isDeck(fmt)) || text;
+  const fmt = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }[format] || 'pdf', text = typeof content === 'string' && content.trim(), own = text && docs.mark(text, conv.isDeck(fmt)) || text;
   const from = own ? null : conv.source(c.msgs.filter(m => m !== msg && !replies(m).includes(msg)));
   if (!own && !from) return 'There is no text in this chat yet. Call the tool again with the complete text in "content".';
   msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true } : copyOf(from, fmt, c); dressUp(msg.doc, c);
