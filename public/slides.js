@@ -16,7 +16,7 @@ function cut(blocks) {
     if (b.t === 'hr' || b.t === 'break') { if (s.title || s.blocks.length) s = start(); said = false; continue; }
     // Without lines between the slides, each heading starts one. With them, a second big heading on a slide does too.
     if (head(b) && (s.title || s.blocks.length)) { if (rules > 1 && s.title && b.n > s.level && !s.blocks.length) { s.sub = b.runs; continue; } s = start(); said = false; }
-    if (head(b)) { s.title = b.runs.map(r => ({ ...r, b: false, text: r.text.replace(/^slide \d+\s*[:.–-]\s*/i, '') })); s.level = b.n; continue; }
+    if (head(b)) { s.title = b.runs.map(r => ({ ...r, b: false, i: false, text: r.text.replace(/^slide \d+\s*[:.–-]\s*/i, '') })); s.level = b.n; continue; }
     if (note(b)) { said = true; s.notes.push(plain(b.runs).replace(/^\s*\W{0,3}(speaker )?notes?\W{0,3}:\W{0,3}\s*/i, '')); continue; }
     if (said && b.t === 'p') { s.notes.push(plain(b.runs)); continue; }
     s.blocks.push(b);
@@ -58,7 +58,7 @@ class Slide {
     if (!this.dry) this.real.push({ t: 'table', b, x, y, w, cols, heights, num, size, n }); return top - y;
   }
 }
-const move = (l, x, y) => l.map(s => s.k === 'path' ? { ...s, d: s.d.replace(/([MLHVQCA])([^MLHVQCAZ]*)/g, (_, c, a) => { const v = a.trim().split(/[\s,]+/).map(Number); return c + (c === 'H' ? v[0] + x : c === 'V' ? v[0] + y : c === 'A' ? [...v.slice(0, 5), v[5] + x, v[6] + y].join(' ') : v.map((q, i) => q + (i % 2 ? y : x)).join(' ')); }) } : { ...s, x: s.x + x, y: s.y + y });
+export const move = (l, x, y) => l.map(s => s.k === 'path' ? { ...s, d: s.d.replace(/([MLHVQCA])([^MLHVQCAZ]*)/g, (_, c, a) => { const v = a.trim().split(/[\s,]+/).map(Number); return c + (c === 'H' ? v[0] + x : c === 'V' ? v[0] + y : c === 'A' ? [...v.slice(0, 5), v[5] + x, v[6] + y].join(' ') : v.map((q, i) => q + (i % 2 ? y : x)).join(' ')); }) } : { ...s, x: s.x + x, y: s.y + y });
 
 /* ---- Any blocks, one under the other ---- */
 const asList = (b, deep = 0) => b.items.flatMap((it, i) => { const [f, ...rest] = it.blocks; return [{ runs: [...(it.box ? [{ text: it.box }] : []), ...(f?.runs || [])], bullet: b.num ? `${b.start + i}.` : '•', deep }, ...rest.flatMap(x => x.t === 'list' ? asList(x, deep + 1) : x.runs ? [{ runs: x.runs }] : [])]; });
@@ -177,8 +177,8 @@ async function ready(p) { // PowerPoint and PDF get the picture already cut to i
   const img = new Image; img.src = p.url; await img.decode(); const id = p.url;
   p.crop = (w, h) => { const key = id.length + id.slice(-60) + Math.round(w) + 'x' + Math.round(h); if (crops.has(key)) return crops.get(key); const k = Math.max(w / p.w, h / p.h), sw = w / k, sh = h / k, c = document.createElement('canvas'), z = Math.min(2, Math.max(1, 1 / k)); c.width = w * z; c.height = h * z; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, (p.w - sw) / 2, (p.h - sh) / 2, sw, sh, 0, 0, c.width, c.height); const u = c.toDataURL('image/jpeg', .88); if (crops.size > 40) crops.clear(); crops.set(key, u); return u; };
 }
-async function build(md, title, { look: name, pic } = {}) {
-  const r = ds.read(md), look = name ? ds.lookOf(name, md, r.meta.accent) : r.look, [pics] = await Promise.all([gather(r.blocks, pic), ds.loadFonts(look)]);
+async function build(md, title, { look: name, pic, seed } = {}) {
+  const r = ds.read(md, seed), look = name ? ds.lookOf(name, md, r.meta.accent) : r.look, [pics] = await Promise.all([gather(r.blocks, pic), ds.loadFonts(look)]);
   await Promise.all(Object.values(pics).filter(Boolean).map(ready));
   let list = cut(r.blocks); if (!list.length) list = [{ title: [{ text: title }], blocks: [], notes: [] }];
   if (list[0].blocks.length && !list[0].blocks.every(b => b.t === 'p' && short(b.runs) < 160 || b.t === 'pic')) { // a text that starts at once gets a first slide
@@ -199,6 +199,14 @@ export async function makeDeck(md, title, opts) {
   return new Blob([await p.createPdf({ info: { title, creator: 'Olad' }, pageSize: { width: W, height: H }, pageMargins: 0, defaultStyle: { font: 'Inter', fontFeatures: { ccmp: false } }, content: slides.map((s, i) => ({ svg: ds.svg([...back(s, look), ...s.shapes], W, H), width: W, ...(i ? { pageBreak: 'before' } : {}) })) }).getBlob()], { type: 'application/pdf' });
 }
 
+// A chart that can be edited in PowerPoint.
+export function putChart(p, d, look, at, size = 15) {
+  const c = h => h.slice(1).toUpperCase(), pie = d.kind === 'donut', many = d.series.length > 1, n = d.series[0].v.length, unit = d.unit.replace(/"/g, ''), pre = unit.match(/^([₦$€£₵¥₹])\s*(\w*)$/), code = !unit ? '#,##0.##' : pre ? `"${pre[1]}"#,##0.##"${pre[2]}"` : `#,##0.##"${unit === '%' ? '' : ' '}${unit}"`, whole = d.series.every(z => z.v.every(Number.isInteger)), form = whole ? code.replace('.##', '') : code, words = { fontFace: (look.body && look.office ? look.body : 'Calibri'), color: c(look.ink) };
+  const colors = pie ? d.labels.map((_, i) => i < 4 ? look.series[i % look.series.length] : ds.mix(look.ink, look.paper || '#ffffff', i === 4 ? .5 : .7)) : look.series;
+  p.addChart(pie ? 'doughnut' : d.kind, d.series.map((z, i) => ({ name: z.name || d.title || 'Series ' + (i + 1), labels: d.labels, values: z.v })), { ...at, chartColors: (pie || many ? colors : colors.slice(0, 1)).map(c), showLegend: pie || many, legendPos: pie ? 'r' : 't', legendFontSize: size, legendFontFace: words.fontFace, legendColor: words.color, altText: d.title || 'Chart',
+    ...(pie ? { holeSize: 62, showPercent: true, showValue: false, dataLabelColor: 'FFFFFF', dataLabelFontSize: size - 1, dataLabelFontFace: words.fontFace, dataBorder: { pt: 1.5, color: c(look.paper || '#ffffff') } } : { barDir: d.kind === 'bar' && n > 9 ? 'bar' : 'col', barGapWidthPct: 45, lineSize: 2.5, lineDataSymbolSize: 7, showValue: n * d.series.length <= 12, dataLabelFormatCode: form, dataLabelFontSize: size - 1, dataLabelFontBold: true, dataLabelFontFace: words.fontFace, dataLabelColor: words.color, ...(d.kind === 'line' ? { dataLabelPosition: 't' } : { dataLabelPosition: 'outEnd' }), catAxisLabelFontFace: words.fontFace, catAxisLabelFontSize: size - 1, catAxisLabelColor: words.color, ...(d.kind === 'bar' && n > 9 ? { catAxisOrientation: 'maxMin' } : {}), valAxisHidden: n * d.series.length <= 12, valAxisLabelFontSize: Math.max(8, size - 4), valAxisLabelFontFace: words.fontFace, valAxisLabelColor: c(look.soft), valAxisLabelFormatCode: form, valGridLine: n * d.series.length <= 12 ? { style: 'none' } : { color: c(look.line), size: .5 }, catGridLine: { style: 'none' } }) });
+}
+
 export async function makeSlides(md, title, opts) {
   const [{ look, slides }, Pptx] = await Promise.all([build(md, title, opts), script('/vendor/pptxgen.bundle.js', 'PptxGenJS')]), x = new Pptx, c = h => h.slice(1).toUpperCase(), q = v => v / 72, FACE = { head: look.office[0], sub: look.office[0], body: look.office[1] };
   x.defineLayout({ name: 'WIDE', width: q(W), height: q(H) }); x.layout = 'WIDE'; x.title = title; x.company = x.author = 'Olad'; x.theme = { headFontFace: FACE.head, bodyFontFace: FACE.body };
@@ -214,12 +222,7 @@ export async function makeSlides(md, title, opts) {
         const runs = o.paras.flatMap((a, i) => { const l = a.runs.filter(r => r.text), n = l.length; return l.map((r, j) => ({ text: r.text.replace(ds.EMOJI, ''), options: { bold: !!(r.b || o.bold), italic: !!r.i, ...(r.code ? { fontFace: 'Consolas' } : {}), ...(r.s ? { strike: 'sngStrike' } : {}), ...(r.href ? { hyperlink: { url: r.href }, color: c(s.tone) } : {}), ...(!j && a.bullet ? { bullet: a.bullet === '•' ? { indent: o.size * 1.1, color: c(s.tone) } : { type: 'number', startAt: parseInt(a.bullet) || 1, indent: o.size * 1.3, color: c(s.tone) }, indentLevel: a.deep || 0 } : {}), ...(!j && i ? { paraSpaceBefore: o.size * o.gap } : {}), breakLine: j === n - 1 && i < o.paras.length - 1 } })); });
         if (runs.length) p.addText(runs, { ...at, w: at.w + .06, h: at.h + .04, margin: 0, fontFace: FACE[o.font], fontSize: +o.size.toFixed(1), color: c(o.color), align: o.align, valign: 'top', lineSpacingMultiple: +(o.lh / 1.21).toFixed(2), fit: 'shrink' });
       } else if (o.t === 'table') p.addTable([o.b.head, ...o.b.rows].map((r, k) => r.map((cell, i) => ({ text: cell.length ? cell.map(z => ({ text: z.text, options: { bold: !!z.b || !k, italic: !!z.i } })) : '', options: { align: o.num[i] ? 'right' : 'left', valign: 'middle', color: k ? c(s.ink) : 'FFFFFF', ...(k ? {} : { fill: { color: c(look.art === 'bars' || look.light ? look.ink : look.dark) } }), border: [{ type: 'none' }, { type: 'none' }, k ? { type: 'solid', pt: .75, color: c(look.line) } : { type: 'none' }, { type: 'none' }] } }))), { x: at.x, y: at.y, w: at.w, colW: o.cols.map(q), rowH: o.heights.map(q), fontFace: FACE.body, fontSize: +o.size.toFixed(1), margin: [.03, q(o.size * .6), .03, q(o.size * .6)] });
-      else if (o.t === 'chart') {
-        const { c: d } = o, pie = d.kind === 'donut', many = d.series.length > 1, n = d.series[0].v.length, unit = d.unit.replace(/"/g, ''), pre = unit.match(/^([₦$€£₵¥₹])\s*(\w*)$/), code = !unit ? '#,##0.##' : pre ? `"${pre[1]}"#,##0.##"${pre[2]}"` : `#,##0.##"${unit === '%' ? '' : ' '}${unit}"`, whole = d.series.every(z => z.v.every(Number.isInteger)), form = whole ? code.replace('.##', '') : code, words = { fontFace: FACE.body, color: c(s.ink) };
-        const colors = pie ? d.labels.map((_, i) => i < 4 ? look.series[i % look.series.length] : ds.mix(look.ink, '#ffffff', i === 4 ? .5 : .7)) : look.series;
-        p.addChart(pie ? 'doughnut' : d.kind, d.series.map((z, i) => ({ name: z.name || d.title || 'Series ' + (i + 1), labels: d.labels, values: z.v })), { ...at, chartColors: (pie || many ? colors : colors.slice(0, 1)).map(c), showLegend: pie || many, legendPos: pie ? 'r' : 't', legendFontSize: 15, legendFontFace: words.fontFace, legendColor: words.color, altText: d.title || 'Chart',
-          ...(pie ? { holeSize: 62, showPercent: true, showValue: false, dataLabelColor: 'FFFFFF', dataLabelFontSize: 14, dataLabelFontFace: words.fontFace, dataBorder: { pt: 1.5, color: 'FFFFFF' } } : { barDir: d.kind === 'bar' && n > 9 ? 'bar' : 'col', barGapWidthPct: 45, lineSize: 2.5, lineDataSymbolSize: 7, showValue: n * d.series.length <= 12, dataLabelFormatCode: form, dataLabelFontSize: 14, dataLabelFontBold: true, dataLabelFontFace: words.fontFace, dataLabelColor: words.color, ...(d.kind === 'line' ? { dataLabelPosition: 't' } : { dataLabelPosition: 'outEnd' }), catAxisLabelFontFace: words.fontFace, catAxisLabelFontSize: 14, catAxisLabelColor: words.color, ...(d.kind === 'bar' && n > 9 ? { catAxisOrientation: 'maxMin' } : {}), valAxisHidden: n * d.series.length <= 12, valAxisLabelFontSize: 11, valAxisLabelFontFace: words.fontFace, valAxisLabelColor: c(s.soft), valAxisLabelFormatCode: form, valGridLine: n * d.series.length <= 12 ? { style: 'none' } : { color: c(look.line), size: .5 }, catGridLine: { style: 'none' } }) });
-      }
+      else if (o.t === 'chart') putChart(p, o.c, { ...look, ink: s.ink, soft: s.soft, body: FACE.body }, at);
     }
     if (s.notes) p.addNotes(s.notes);
   }

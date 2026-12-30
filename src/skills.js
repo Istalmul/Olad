@@ -80,21 +80,17 @@ The words:
 - One idea for each paragraph, 2 to 5 sentences. Lists for things that are really lists.
 - Concrete words, numbers with units and dates, names instead of "stakeholders". Leave out phrases that carry nothing: "it is important to note", "in today's world".
 - Mark every fact that you do not know as [to fill in]. Never invent figures, quotes, names or sources.
-The design. The app draws it with make_file, so choose well and write clean Markdown:
-- Look: executive for business, finance and law; modern for technology and most reports; fresh for health, food, farming and schools; editorial for stories, essays and culture; bold for events and youth; sunset for beauty, travel and parties; plain for letters, contracts, forms and CVs. If the user names a brand colour, give it as accent.
-- Three pages or more: "cover: yes" with a subtitle that says what the document is for, an author and a date. A letter or a page or two needs no cover.
-- Show a thing in the form that fits it. Two to four key numbers: stats. Change over time: chart line. Comparing amounts: chart bar. Parts of a whole, up to 5: chart donut. The same facts about several things: a table. Dates: timeline. What to do in order: steps. One warning or tip that must not be missed: > [!WARNING] or > [!TIP]. One strong sentence that somebody really said: a > quote.
-- At most one or two of these on a page, with plain text between them. A page where everything is highlighted has no highlight. Say in the text what a chart or table shows.
-- Tables: short column names, units in the heading, 2 to 5 columns, a last row "Total" when the numbers add up. Compute totals with run_code when there are many.
-- A proposal: the problem, the offer, what is included and what is not, price table, timeline, next step with a date. A report: result first, then the evidence, then what to do. A formal letter: addresses, date, purpose in the first sentence, one page.
-Example of the top of a report:
----
-look: executive
-cover: yes
-subtitle: What the first year showed, and what we ask of the board
-date: March 2026
----
-# Second branch review
+The design. make_file takes a design of your own in HTML and CSS, with one <section> for each A4 page of 794 by 1123 px. Draw a new one for every document. Never fall back on one that you used before.
+- Start from the subject and the reader. Name three things that belong to it (a material, a place, a tool, a time of day) and take the colours, the shapes and the mood from them. A bakery, a law firm and a school play must not look alike.
+- Colours: one paper colour (it may be cream, pale grey or a tint, not always white), one dark ink, one strong colour and at most one more. Use the strong one rarely, so that it means something.
+- Two fonts at most: one with character for headings, one that reads well for text. Text 14 to 16 px with line height 1.5 to 1.65, and lines of 55 to 75 letters. Headings clearly larger, not a little.
+- A grid: decide on margins of 64 to 96 px and on columns, and let everything stand on them. A narrow side column for notes, dates or numbers looks better than one wide block.
+- A cover for three pages or more: one idea, made large. A huge word, a cropped shape, your own inline svg drawing, a band of colour. A letter or one page needs none.
+- Show a thing in the form that fits it: a few large numbers, a chart, a table with thin lines and right-aligned figures, a timeline, one quote. Compute totals with run_code when there are many.
+- Give the pages a rhythm: a full one, an airy one, a coloured one. Leave white space on purpose.
+- What looks cheap: the same rounded card everywhere, a purple gradient without a reason, everything centred, emoji as icons, shadows on everything, grey text that is too pale.
+A plain letter, story or contract, and every Word file, is better in Markdown: # for the title and ## for the parts.
+A proposal: the problem, the offer, what is included and what is not, price table, timeline, next step with a date. A report: result first, then the evidence, then what to do. A formal letter: addresses, date, purpose in the first sentence, one page.
 Afterwards say in one or two sentences what is in the file and what the user should fill in or check. Do not repeat its text.`),
 s('spreadsheets', 'Spreadsheets', 'Working with CSV or Excel files, budgets, tables of numbers and formulas', `
 Work with run_code in Python. Read the file, print the columns, types and first rows, and look before changing anything.
@@ -107,38 +103,20 @@ Work with run_code in Python. Read the file, print the columns, types and first 
 Check at the end: do the totals match the source, are there errors such as #REF!, does one row worked out by hand agree?`),
 s('slides', 'Presentations', 'Making a presentation, pitch deck, slides or a PowerPoint file', `
 Write the story first as a list of slide titles. Read alone, the titles must tell the whole story, one full sentence each: "Offices wait 55 minutes for breakfast", not "The problem".
-Then make it with make_file, format presentation. The app designs each slide from what is on it, so the way to a beautiful deck is one idea on each slide and a different form from slide to slide:
-- A list of 3 to 5 short points becomes large rows. Use it at most twice in a row.
-- "- **Name**: one sentence" three to six times becomes cards. "1. **Name**: one sentence" becomes numbered steps.
-- One to four numbers in a stats block fill the slide. One number alone is the strongest slide there is.
-- A chart with one or two sentences puts the words beside it. The title says what the chart shows.
-- A timeline block becomes a line with dates. Two ### headings with short lists become a comparison.
-- A > quote fills a dark slide. Only real quotes from real people.
-- A # title alone opens a new part. Use it in decks of more than 10 slides.
-- A picture on a slide with text fills one half of it. When pictures can be made here, make one or two that show the real subject, without words in them, and place them with ![what it shows](picture1).
-Rules of thumb: 8 to 12 slides for 10 minutes. Under 40 words on a slide. What you will say goes after "Notes:", in full sentences. Same words for the same thing all the way through. Never invent figures, customers or quotes: write [to fill in].
+Then design it yourself with make_file, format presentation: HTML and CSS, one <section> of 960 by 540 px for each slide. Make a new design for every deck.
+- First decide on an idea for this subject only, in one sentence: "a night market: black, neon signs, tilted price tags" or "a field notebook: cream paper, green ink, drawn leaves". Every colour, font and shape follows from it.
+- Put the colours into :root as variables. One background, one ink, one strong colour, one helper. Dark, light and coloured slides may take turns.
+- Titles 36 to 72 px in a font with character, text 18 to 24 px in a calm one. One word or number may be 150 px or more.
+- No two slides in a row with the same layout. Ideas: a picture or drawing over half of the slide; one giant number; a title on the left and a list on the right; three columns with thin lines instead of cards; a chart with one sentence; a timeline over the full width; a quote on plain colour; a table with one marked row; a diagram drawn in inline svg.
+- Repeat one small thing on all slides, such as a corner mark, a line or a page number, so that they belong together.
+- Keep 48 px or more free at the edges. Use grid and flex for the text, so that nothing overlaps, and absolute places for decoration only.
+- When pictures can be made here, make one or two that show the real subject, without words in them, and place them with <img src="picture1">.
+- What looks cheap: a title with bullets on every slide, a purple gradient without a reason, emoji as icons, the same rounded cards again and again.
+Rules of thumb: 8 to 12 slides for 10 minutes. Under 40 words on a slide. What you will say goes into <aside class="notes">, in full sentences. Same words for the same thing all the way through. Never invent figures, customers or quotes: write [to fill in].
 Orders that work. Pitch: the problem, who has it, the answer, how it works, proof, the market, how it earns, why this team wins, what is asked. School talk: a question, the short answer, three parts that explain it, an example, what to remember, sources. Business update: the result, the numbers, what caused it, what is wrong, the plan, what must be decided.
-Look: modern for technology and general use, executive for banks, boards and law, bold for start-ups and events, fresh for health, food and schools, sunset for beauty and travel, editorial for culture, plain when it must be sober.
-Example:
----
-look: bold
-author: Mama Tee Foods
----
-# Fresh bread, before the traffic
-We ask for ₦20 million to open four shops
----
-## Lagos buys breakfast at 5:30, and bakeries open at 7
-- Most customers pass before the doors open
-- Street bread is a day old when it is sold
-Notes: Tell the story of the queue at the bus stop.
----
-## Customers come back
-~~~stats
-68% | order again within a month
-~~~
-The user can change the look with one tap, and download it as PowerPoint or PDF. If make_file says that a slide had too much text, shorten that slide and make the file again.`),
+If make_file says that words overlap or that a slide had too much, correct it once and make the file again. In the preview the user can try other looks with one tap, and download PowerPoint or PDF.`),
 s('business-papers', 'Invoices, quotations and CVs', 'Making an invoice, receipt, quotation, CV, certificate, agenda, menu or price list', `
-These have a form that people expect. Keep to it, use the look plain or executive, "cover: no", and one page where possible. Leave [to fill in] for what the user did not say: never make up an account number, tax number, address or date.
+These have a form that people expect. Keep to it, on one page where possible. Design it with make_file as one <section> in HTML and CSS: calm, much white space, one colour, and a letterhead or a layout that fits this business or person. Leave [to fill in] for what the user did not say: never make up an account number, tax number, address or date.
 Invoice or quotation: # INVOICE with its number, then the date and the due date. From and to, each with name, address and contact. A table: Item | Quantity | Unit price | Amount, with the rows Subtotal, tax and Total last. Check the sums with run_code. Then how to pay and the last day. A quotation also says how long the price holds and what is not included. A receipt says what was paid, when, how, and that nothing is owed.
 CV: name as the # heading, one line with phone, email and city, then ## parts: a profile of two sentences, work (newest first: **job**, company, dates, then 2 to 4 results with numbers), education, skills. One page, two for long careers. Leave out photo, age, religion and marital status unless the user wants them. Facts only from the user.
 Cover letter: why this job, two proofs that fit it, what happens next. Under 250 words.

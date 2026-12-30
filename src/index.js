@@ -273,6 +273,7 @@ export class Accounts extends DurableObject {
     }
     let r;
     if (what === 'start') {
+      if (req.headers.get('X-Said') && (this.run.live || this.run.over)) return json({}); // the phone sends its words again when no answer came
       this.site = req.headers.get('X-Site');
       const [name, open] = (req.headers.get('X-Drive') || '').split(' ');
       const accounts = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')), cfg = await accounts.config(this.ctx.id.name.split(' ')[1]);
@@ -419,7 +420,7 @@ async function bridge(req, env, what) {
     if (what === 'hush') { await run.fetch('https://run/stop', { method: 'POST' }); return json({}); }
     const words = typeof x.words === 'string' ? x.words.trim().slice(0, 2000) : ''; if (!words) return fail('request');
     if (forPage(words)) { await bridgeAt(env, code).leave(x.id, { words, aloud: x.aloud === true }); return json({ page: x.id }); }
-    const r = await run.fetch('https://run/start', { method: 'POST', body: JSON.stringify(spoken(x, code, s.cfg)), headers: { 'X-Key': Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64'), 'X-Site': site } });
+    const r = await run.fetch('https://run/start', { method: 'POST', body: JSON.stringify(spoken(x, code, s.cfg)), headers: { 'X-Key': Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64'), 'X-Said': '1', 'X-Site': site } });
     await r.body?.cancel(); return r.ok ? json({ ok: true }) : fail('request');
   }
   return json(what === 'poll' ? await bridgeAt(env, code).polled({ about: x.about, wait: x.wait === true, off: x.off === true, v: x.v }) : await bridgeAt(env, code).finished(x));

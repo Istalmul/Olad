@@ -236,7 +236,7 @@ async function abilities(model = S.model) {
 const blocksOf = (() => { const seen = new WeakMap(); return m => { const c = seen.get(m); if (c?.src === m.content) return c.blocks; const blocks = parse(m.content); seen.set(m, { src: m.content, blocks }); return blocks; }; })();
 const isPage = b => b.t === 'code' && (/^(html?|xhtml|svg)$/.test(b.lang) || /^\s*<(!doctype html|html|svg)\b/i.test(b.text)) && (/<(!doctype|html|body|svg|script|style|canvas|main|section)\b/i.test(b.text) || b.text.split('\n').length > 11);
 const isJs = b => b.t === 'code' && /^(js|javascript|mjs)$/.test(b.lang);
-const pagesOf = m => m.role === 'assistant' ? blocksOf(m).filter(isPage) : [];
+const pagesOf = m => m.role === 'assistant' && !m.doc?.card ? blocksOf(m).filter(isPage) : [];
 // The name that the text around the code gives its file, or one that fits the language.
 const codeName = (all, b) => (b.text.split('\n')[0].match(/^\s*(?:\/\/|#|\/\*|<!--|--)\s*((?:[\w@.-]+\/)*[\w@.-]+\.[a-z]\w{0,9})\b/i)?.[1] || (all[all.indexOf(b) - 1]?.runs || []).map(r => r.text).join('').slice(-90).match(/([\w@.-]+\/)*[\w@.-]+\.[a-z]\w{0,4}\b(?=[`*:)\s]*$)/i)?.[0] || 'code.' + extOf(b.lang)).split('/').pop();
 const pageName = b => (b.text.match(/<title[^>]*>([^<]{1,80})/i)?.[1] || (/^\s*<svg/i.test(b.text) || b.lang === 'svg' ? 'Drawing' : 'Web page')).replace(/&amp;/g, '&').trim();
@@ -257,7 +257,7 @@ const watched = h => { let hit = false; const put = r => { h = h.replace(r, m =>
 const FMT = { pdf: ['PDF', 'pdf'], word: ['Word document', 'docx'], slides: ['PowerPoint', 'pptx'], deck: ['PDF', 'pdf'] };
 const docOf = m => ({ kind: 'doc', fmt: m.doc.fmt, title: m.doc.title, md: m.doc.md ?? m.content, m });
 // How a file is drawn: the look that was picked for it, and the pictures from the chat that its text names.
-const looksOf = d => ({ look: d.look, pic: async n => d.pics?.[n - 1] && files.get(d.pics[n - 1]) });
+const looksOf = d => ({ look: d.look, seed: d.seed, pic: async n => d.pics?.[n - 1] && files.get(d.pics[n - 1]) });
 
 /* ---- Drawing the chat ---- */
 const artHTML = (a, icon, title, sub, busy, thumb) => `<button class="art${busy ? ' busy' : ''}" ${a}><i ${thumb || ''}>${ICON[icon]}</i><span><b>${esc(title)}</b><small>${esc(sub)}</small></span>${busy ? '' : ICON.go}</button>`;
@@ -778,9 +778,9 @@ async function answer(c, msg, history, last, r, fresh) {
       msg.content = ''; nextRun(c, msg, { again: true }); done = await second(true);
     });
     if (msg.err && msg.doc?.card) delete msg.doc;
-    if (msg.doc?.md && /\]\(\s*<?picture/i.test(msg.doc.md)) msg.doc.pics ||= [...filesIn(history).filter(f => f.kind === 'image').slice(-4), ...(msg.files || []).filter(f => f.kind === 'image')].map(({ id, name, type, size, kind }) => ({ id, name, type, size, kind }));
+    if (msg.doc?.md && /(\]\(\s*<?|src=["']?|url\(["']?)picture/i.test(msg.doc.md)) msg.doc.pics ||= [...filesIn(history).filter(f => f.kind === 'image').slice(-4), ...(msg.files || []).filter(f => f.kind === 'image')].map(({ id, name, type, size, kind }) => ({ id, name, type, size, kind }));
   } catch (e) {
-    if (msg.doc?.card) delete msg.doc; // what was written so far shows as text
+    if (msg.doc?.card) { const own = docs.mark(msg.content, conv.isDeck(msg.doc.fmt)); own.split('</section>').length > 2 ? Object.assign(msg.doc, { md: own, title: docs.titleOf(own, c.title) }) : delete msg.doc; } // what was written so far shows as text, or as the slides that are finished
     if (r.ctl.signal.aborted) msg.err = msg.content ? '' : 'Stopped.';
     else { if (!e?.shown) console.error(e); msg.err = e?.shown || 'The reply stopped because of a problem on this page or your connection. Try again.'; }
   }
@@ -799,16 +799,17 @@ async function fileCard(c, msg, fmt, history, last, again) {
   }
   if (!fmt) return;
   if (msg.choice || !msg.content || conv.asksBack(msg.content) || conv.onlyRefuses(msg.content)) return void delete msg.doc; // a question, not a document
-  const md = conv.clean(msg.content), old = conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) && history.findLast(m => m.role === 'assistant').doc.look;
-  msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true, ...(old && !docs.front(md).meta.look ? { look: old } : {}) };
+  const own = fmt !== 'word' && docs.mark(msg.content, conv.isDeck(fmt)), md = own || conv.clean(msg.content), old = conv.redo(last?.content || '', history.findLast(m => m.role === 'assistant')?.doc) && history.findLast(m => m.role === 'assistant').doc.look;
+  msg.doc = { fmt, title: docs.titleOf(md, c.title), md, card: true, ...(old && !docs.front(md).meta.look ? { look: old } : own ? {} : { seed: seed() }) };
 }
-const copyOf = ({ m, ...from }, fmt, c) => ({ ...(m?.doc?.look ? { look: m.doc.look } : {}), ...(m?.doc?.pics ? { pics: m.doc.pics } : {}), fmt: fmt === 'pdf' && conv.isDeck(m?.doc?.fmt) ? 'deck' : fmt, title: m?.doc?.title || docs.titleOf(from.text, c.title), md: from.text, copy: true });
+const seed = () => 1 + Math.floor(Math.random() * 4e9); // a number that gives a text a look of its own
+const copyOf = ({ m, ...from }, fmt, c) => ({ ...(m?.doc?.look ? { look: m.doc.look } : {}), ...(m?.doc ? (m.doc.seed ? { seed: m.doc.seed } : {}) : { seed: seed() }), ...(m?.doc?.pics ? { pics: m.doc.pics } : {}), fmt: fmt === 'pdf' && conv.isDeck(m?.doc?.fmt) ? 'deck' : fmt, title: m?.doc?.title || docs.titleOf(from.text, c.title), md: from.text, copy: true });
 // The make_file tool. Gives the text that the model gets back.
 async function makeFile({ format, title, content, look } = {}, msg, c) {
-  const fmt = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }[format] || 'pdf', own = typeof content === 'string' && content.trim();
+  const fmt = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }[format] || 'pdf', text = typeof content === 'string' && content.trim(), own = text && fmt !== 'word' && docs.mark(text, conv.isDeck(fmt)) || text;
   const from = own ? null : conv.source(c.msgs.filter(m => m !== msg && !replies(m).includes(msg)));
   if (!own && !from) return 'There is no text in this chat yet. Call the tool again with the complete text in "content".';
-  msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true } : copyOf(from, fmt, c);
+  msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true, ...(docs.isFree(own) ? {} : { seed: seed() }) } : copyOf(from, fmt, c);
   if (Object.hasOwn(docs.LOOKS, look)) msg.doc.look = look;
   drawLive(); const more = own ? await docs.check(fmt, own, msg.doc.title, looksOf(msg.doc)).catch(e => (console.error(e), '')) : '';
   return `The ${FMT[fmt][0]} is ready, and the user can see it in the chat, open it and download it.${more ? ' ' + more : ''}`;
@@ -937,7 +938,7 @@ $('log').onclick = e => {
   const s = e.target.closest('[data-s]'); if (s) { if (s.dataset.s === '+') return $('plus').click(); if (s.dataset.s === '?') { deep = true; drawWeb(); return $('box').focus(); } $('box').value = s.dataset.s; fit(); return $('box').focus(); }
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const i = +b.closest('[data-i]').dataset.i, m = chat.msgs[i], n = +b.dataset.n, a = b.dataset.a;
-  if (a === 'copy') copy(m.doc?.md ?? m.content, b);
+  if (a === 'copy') copy(wordsIn(m.doc?.md ?? m.content), b);
   else if (a === 'code') copy(b.closest('.code').querySelector('code').textContent, b);
   else if (a === 'page') openPage(m, pagesOf(m)[n]);
   else if (a === 'run') openPage(m, blocksOf(m)[n]);
@@ -1004,7 +1005,7 @@ async function drawView() {
     const f = v.file, paper = md => { const d = el('div', 'paper'); d.innerHTML = html(parse(md)); stage.replaceChildren(d); };
     const pdf = async blob => { const box = el('div', 'sheets'); if (view !== v) return; stage.replaceChildren(box); const end = await docs.showPdf(blob, box); if (view === v) endView = end; else end(); };
     if (v.kind === 'doc') { // Word and PowerPoint files are shown as the PDF with the same design
-      const fits = docs.pdfCanWrite(v.md); if (!fits && v.fmt === 'word') return paper(docs.front(v.md).md);
+      const fits = docs.pdfCanWrite(v.md); if (!fits && v.fmt === 'word') return paper(docs.front(wordsIn(v.md)).md);
       if (!fits) toast(`This has letters the PDF font does not include. Download it as ${conv.isDeck(v.fmt) ? 'PowerPoint' : 'Word'} instead.`); const b = await pdfOf(v); if (view === v) await pdf(b);
     }
     else if (f.kind === 'image') { const i = el('img'); i.src = await files.url(f); i.alt = f.name; if (view === v) stage.replaceChildren(i); }
@@ -1015,17 +1016,18 @@ async function drawView() {
   } catch (e) { console.error(e); fail(e?.error || 'This could not be opened here. You can still try to download it.'); }
 }
 // The PDF of a document. It is kept until the look changes.
+const wordsIn = t => docs.isFree(t) ? docs.designText(t) : t;
 const pdfOf = v => v.blob ??= docs.make(conv.isDeck(v.fmt) ? 'deck' : 'pdf', v.md, v.title, looksOf(v.m.doc)).catch(e => { v.blob = null; throw e; });
 $('viewLook').onclick = () => {
-  const v = view, d = v.m.doc, now = docs.lookOf(v.md, d.look), c = chat;
-  menu($('viewLook'), Object.entries(docs.LOOKS).map(([key, l]) => [key === now ? 'ok' : 'look', l.name, () => { d.look = key; v.blob = null; if (chats.includes(c)) save(c); if (view === v) drawView(); }, l.about]));
+  const v = view, d = v.m.doc, own = docs.isFree(v.md), now = own || d.seed ? d.look : docs.lookOf(v.md, d.look), c = chat, set = (look, seed) => () => { delete d.look; delete d.seed; if (look) d.look = look; if (seed) d.seed = seed; v.blob = null; if (chats.includes(c)) save(c); if (view === v) drawView(); };
+  menu($('viewLook'), [...(own ? [[now || d.seed ? 'look' : 'ok', 'The AI’s own design', set(), 'as the AI drew it']] : []), ['again', 'Surprise me', set('', seed()), 'new colours, fonts and cover, different each time'], ...Object.entries(docs.LOOKS).map(([key, l]) => [key === now ? 'ok' : 'look', l.name, set(key), l.about])]);
 };
 $('view').addEventListener('close', () => { view = null; clearView(); });
 $('viewX').onclick = () => $('view').close();
 $('viewSeg').onclick = e => { const b = e.target.closest('button'); if (b) { view.tab = b.dataset.v; drawView(); } };
 $('viewAgain').onclick = () => { view.tab = 'run'; drawView(); };
 $('viewSize').onclick = () => { const on = $('viewSize').getAttribute('aria-pressed') !== 'true'; $('viewSize').setAttribute('aria-pressed', on); frame?.classList.toggle('phone', on); };
-$('viewCopy').onclick = async () => { const v = view, b = $('viewCopy'); try { copy(v.kind === 'page' || v.kind === 'code' ? v.code : v.kind === 'doc' ? v.md : await docs.textOf(await files.get(v.file), v.file.kind), b); } catch { toast('Could not copy this.'); } };
+$('viewCopy').onclick = async () => { const v = view, b = $('viewCopy'); try { copy(v.kind === 'page' || v.kind === 'code' ? v.code : v.kind === 'doc' ? wordsIn(v.md) : await docs.textOf(await files.get(v.file), v.file.kind), b); } catch { toast('Could not copy this.'); } };
 // The page under preview is not trusted: it is only sent its own code, and only its error text is read, as plain text.
 addEventListener('message', e => {
   if (!frame || e.source !== frame.contentWindow) return;
@@ -1043,7 +1045,7 @@ $('viewSave').onclick = () => {
   if (f?.kind === 'video') return orig[2]();
   const to = fmt => ['doc', `${f ? 'Convert to' : 'Download'} ${{ word: 'Word', slides: 'PowerPoint' }[fmt] || 'PDF'}`, go(async () => { if (!f) toast('Making your file…'); files.save(f ? await convertFiles([f], fmt) : /^(pdf|deck)$/.test(fmt) ? await pdfOf(v) : await docs.make(fmt, v.md, v.title, looksOf(v.m.doc)), `${name}.${FMT[fmt][1]}`); })];
   if (f) return menu($('viewSave'), [orig, ...['pdf', 'word'].filter(x => x !== f.kind).map(to)]);
-  menu($('viewSave'), [to(v.fmt), to({ pdf: 'word', word: 'pdf', slides: 'deck', deck: 'slides' }[v.fmt]), ['doc', 'Download Markdown', () => files.save(new Blob([v.md], { type: 'text/markdown' }), name + '.md')]]);
+  menu($('viewSave'), [to(v.fmt), to({ pdf: 'word', word: 'pdf', slides: 'deck', deck: 'slides' }[v.fmt]), ['doc', 'Download Markdown', () => files.save(new Blob([wordsIn(v.md)], { type: 'text/markdown' }), name + '.md')]]);
 };
 
 /* ---- Folders in the user's files: websites and what the AI made. src/drive.js keeps them. ---- */

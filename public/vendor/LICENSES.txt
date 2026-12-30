@@ -1,8 +1,9 @@
 Copies of open source work used by Olad. Each keeps its own license.
 
 pdfmake.min.js            pdfmake 0.3.16        MIT         https://github.com/bpampuch/pdfmake
-                          (one change: letters without a width, such as tone marks, are kept in drawings:
-                          "r.hidden||isEqual(r.width,0)" became "r.hidden")
+                          (two changes for tone marks in drawings: letters without a width are kept, so
+                          "r.hidden||isEqual(r.width,0)" became "r.hidden"; and marks stand where the font puts them:
+                          "I+a[t].yOffset" became "I-a[t].yOffset", and "continuous:C" also looks at the offsets)
 pptxgen.bundle.js         PptxGenJS 4.0.1       MIT         https://github.com/gitbrent/PptxGenJS
 docx.min.js               docx 9.21.0           MIT         https://github.com/dolanmiu/docx
 pdf.min.mjs               pdfjs-dist 6.5.438    Apache-2.0  https://github.com/mozilla/pdf.js
@@ -13,8 +14,17 @@ fonts/jetbrains-mono-*    JetBrains Mono        OFL-1.1     https://github.com/J
 fonts/NotoSans_*          Noto Sans             OFL-1.1     https://github.com/notofonts
 fonts/doc/Inter*          Inter                 OFL-1.1     https://github.com/rsms/inter
 fonts/doc/Serif*          Noto Serif, Noto Serif Display  OFL-1.1  https://github.com/notofonts
-fonts/doc/Jakarta.ttf     Plus Jakarta Sans     OFL-1.1     https://github.com/tokotype/PlusJakartaSans
-fonts/doc/Grotesk.ttf     Space Grotesk         OFL-1.1     https://github.com/floriankarsten/space-grotesk
+fonts/doc/Jakarta*        Plus Jakarta Sans     OFL-1.1     https://github.com/tokotype/PlusJakartaSans
+fonts/doc/Grotesk*        Space Grotesk         OFL-1.1     https://github.com/floriankarsten/space-grotesk
+fonts/doc/Playfair*       Playfair Display      OFL-1.1     https://github.com/clauseggers/Playfair
+fonts/doc/Montserrat*     Montserrat            OFL-1.1     https://github.com/JulietaUla/Montserrat
+fonts/doc/Oswald*         Oswald                OFL-1.1     https://github.com/googlefonts/OswaldFont
+fonts/doc/Lora*           Lora                  OFL-1.1     https://github.com/cyrealtype/Lora-Cyrillic
+fonts/doc/Anton.ttf       Anton                 OFL-1.1     https://github.com/googlefonts/AntonFont
+fonts/doc/Dancing.ttf     Dancing Script        OFL-1.1     https://github.com/googlefonts/DancingScript
+fonts/doc/Nunito*         Nunito                OFL-1.1     https://github.com/googlefonts/nunito
+fonts/doc/Josefin*        Josefin Sans          OFL-1.1     https://github.com/googlefonts/josefinsans
+fonts/doc/Cormorant*      Cormorant Garamond    OFL-1.1     https://github.com/CatharsisFonts/Cormorant
                           (the fonts in fonts/doc are cut down to Latin, Greek and Cyrillic letters)
 fonts/DejaVuSansMono.ttf  DejaVu Sans Mono      Bitstream Vera / public domain  https://dejavu-fonts.github.io
 py/openpyxl.whl           openpyxl              MIT         https://foss.heptapod.net/openpyxl/openpyxl

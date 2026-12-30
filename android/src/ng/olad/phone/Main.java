@@ -21,7 +21,7 @@ import android.widget.Toast;
 
 /** The only screen: connect this phone to an Olad account, give the right, and turn it on or off. */
 public class Main extends Activity {
-  private TextView state; private Button go, link, right; private final Button[] asks = new Button[3], helps = new Button[3]; private Button known, word; private final Button[] talks = new Button[3]; private int wanted; private boolean call;
+  private TextView state; private Button go, link, right; private final Button[] asks = new Button[3], helps = new Button[3]; private Button known, word; private TextView ears; private final Button[] talks = new Button[3]; private int wanted; private boolean call;
   private static final String[] TALKS = { "Off", "I talk, Olad answers in text", "We both talk" };
   private static final String[] HELPS = { "Off", "When I am writing", "Observe everything" };
   private static final String[] ASKS = { "Before each task, and before Send, Pay or Delete", "Only before paying, trading, deleting or changing settings", "Never. Just do what I ask" }; private final Handler clock = new Handler(Looper.getMainLooper());
@@ -64,6 +64,7 @@ public class Main extends Activity {
     box.addView(text("Tell Olad what to do while you are in any app, such as “open WhatsApp” or “what is the latest message?”. Tap the microphone beside the eye, or say “Hey Olad”.", 16, false));
     for (int i = 0; i < 3; i++) { int n = i; box.addView(talks[i] = button(TALKS[i], v -> talk(n))); }
     box.addView(word = button("Listen for “Hey Olad”", v -> word()));
+    box.addView(ears = text("", 16, false));
     box.addView(text("What it does", 19, true));
     box.addView(text("While it is on, Olad can see the screen, tap, type and open apps for what you ask in your chats. The screen is sent to Olad and to the AI service that writes the replies.\n\nYou choose above when it asks you first.\n\nIt never reads password fields, and it does not work in bank, money and password apps that it knows. Close other private apps first.\n\nA small blue eye shows at the top while it is on. It turns off when you tap the eye, when the screen locks, and after 20 minutes without work. With “Hey Olad” it stays on until you turn it off.", 16, false));
     box.addView(button("Disconnect: make a new code", v -> { if (Hands.me != null) Hands.me.off("Disconnected"); Code.forget(this); Toast.makeText(this, "The old code no longer works.", Toast.LENGTH_LONG).show(); show(); }));
@@ -92,7 +93,7 @@ public class Main extends Activity {
   private void voice(int n, boolean w) { Code.voice(this, n); Code.word(this, n != Code.OFF && w); Hands h = Hands.me; if (h != null && h.on()) { h.voice.stop(); h.voice.start(); h.redraw(); } show(); }
   private void word() {
     if (Code.word(this)) { voice(Code.voice(this), false); return; }
-    new android.app.AlertDialog.Builder(this).setTitle("Listen for “Hey Olad”?").setMessage("While Olad is on, the microphone stays on, also when the screen is dark, so that you can call it from any app. Android shows a green dot or a sign for this, and a notification stays with a button to turn it off. It uses more battery.\n\nWhen someone speaks near the phone, the sentence is turned into text to find “Hey Olad”. Newer phones do that by themselves. On other phones the recording of that sentence goes to Olad and its speech service. What does not start with “Hey Olad” is not kept.\n\nOlad does not turn off by itself then, also not when the screen locks. While the phone is locked, it only wakes the screen. You unlock it yourself, and Olad never asks for your PIN.\n\nAnyone near your unlocked phone can give it a task.")
+    new android.app.AlertDialog.Builder(this).setTitle("Listen for “Hey Olad”?").setMessage("While Olad is on, the microphone stays on, also when the screen is dark, so that you can call it from any app. Android shows a green dot or a sign for this, and a notification stays with a button to turn it off. It uses more battery.\n\nWhen someone speaks near the phone, the sentence is turned into text to find “Hey Olad”. Newer phones do that by themselves or with their own speech service, such as Google’s. On other phones the recording of that sentence goes to Olad and its speech service. What does not start with “Hey Olad” is not kept.\n\nOlad does not turn off by itself then, also not when the screen locks. While the phone is locked, it only wakes the screen. You unlock it yourself, and Olad never asks for your PIN.\n\nAnyone near your unlocked phone can give it a task.")
       .setPositiveButton("Listen", (d, w) -> { int n = Code.voice(this) == Code.OFF ? Code.ALOUD : Code.voice(this); if (Voice.allowed(this)) voice(n, true); else { wanted = n; call = true; mic(); } }).setNegativeButton("Cancel", null).show();
   }
   private void known() {
@@ -110,9 +111,10 @@ public class Main extends Activity {
     for (int i = 0; i < 3; i++) { boolean me = i == Code.help(this); if (!Boolean.valueOf(me).equals(helps[i].getTag())) { helps[i].setTag(me); helps[i].setSelected(me); paint(helps[i], me); helps[i].setText((me ? "✓  " : "") + HELPS[i]); } }
     for (int i = 0; i < 3; i++) { boolean me = i == Code.voice(this); if (!Boolean.valueOf(me).equals(talks[i].getTag())) { talks[i].setTag(me); talks[i].setSelected(me); paint(talks[i], me); talks[i].setText((me ? "✓  " : "") + TALKS[i]); } }
     { boolean me = Code.word(this); if (!Boolean.valueOf(me).equals(word.getTag())) { word.setTag(me); word.setSelected(me); paint(word, me); word.setText((me ? "✓  " : "") + "Listen for “Hey Olad”"); } }
+    put(ears, Code.voice(this) == Code.OFF ? "" : Voice.report(Hands.me)); ears.setVisibility(Code.voice(this) == Code.OFF ? View.GONE : View.VISIBLE);
     int many = Code.learned(this).size(); put(known, many == 0 ? "What Olad learned" : "What Olad learned (" + many + ")");
     put(go, on ? "Turn off" : "Turn on"); go.setEnabled(on || (ready && linked)); go.setAlpha(go.isEnabled() ? 1 : .45f); put(link, linked ? "Connect again" : "Connect"); put(right, ready ? "Right given. Open Accessibility" : "Open Accessibility");
   }
-  @Override protected void onResume() { super.onResume(); tick.run(); }
-  @Override protected void onPause() { super.onPause(); clock.removeCallbacks(tick); }
+  @Override protected void onResume() { super.onResume(); Voice.watched = true; Hands h = Hands.me; if (h != null && h.on() && Code.word(this) && Voice.allowed(this) && Ear.me == null) h.voice.start(); /* Android ended it, and only lets it start again while this screen is open */ tick.run(); }
+  @Override protected void onPause() { super.onPause(); Voice.watched = false; Voice.last = ""; clock.removeCallbacks(tick); }
 }
