@@ -225,7 +225,7 @@ public class Hands extends AccessibilityService {
     }
     if (a.equals("enter")) {
       if (n == null) n = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT); if (n == null || !n.isEditable()) return "!Choose the field first, by its number."; String text = n.isPassword() ? "" : str(n.getText());
-      if (level == Code.ALL && !Rules.search(meaning(n)) && !ask("Press Enter in " + name(pkg) + "?", text, "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF; if (gone(n, pkg)) return "!The screen changed. Look again.";
+      if ((level == Code.ALL || Code.trades(this) && Rules.market(pkg + " " + name(pkg))) && !Rules.search(meaning(n)) && !ask("Press Enter in " + name(pkg) + "?", text, "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF; if (gone(n, pkg)) return "!The screen changed. Look again.";
       return n.performAction(AccessibilityAction.ACTION_IME_ENTER.getId()) ? "Pressed Enter." : "!Enter does not work here. Tap the button for it.";
     }
     if (a.equals("drag") || a.equals("zoom")) return fingers(j, r, pkg, level, mine);
@@ -234,7 +234,7 @@ public class Hands extends AccessibilityService {
     AccessibilityNodeInfo t = n; while (t != null && !(hold ? t.isLongClickable() : t.isClickable())) t = t.getParent(); String what = t != null ? meaning(t) : n == null ? "" : meaning(n);
     // Fields and switches of an app are safe to choose. Everything that sends, pays, deletes or has no name waits for the user.
     boolean field = n != null && n.isEditable(); boolean big = Rules.everyTap(pkg) || !field && (level == Code.ALL ? Rules.ask(what) : Rules.big(what));
-    if (level < Code.NEVER && big && !(Rules.search(what) && !Rules.ask(what))) {
+    boolean deal = !field && deal(pkg, what); if (deal || level < Code.NEVER && big && !(Rules.search(what) && !Rules.ask(what))) {
       if (!ask((hold ? "Hold " : "Tap ") + (what.isEmpty() ? "a button without a name" : "“" + cut(label(t != null ? t : n, 3).isEmpty() ? what : label(t != null ? t : n, 3), 80) + "”") + " in " + name(pkg) + "?", j.optString("goal"), "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF;
       if (n != null && gone(n, pkg) || n == null && !samePackage(pkg)) return "!The screen changed. Look again.";
       if (!what.equals(t != null ? meaning(t) : n == null ? "" : meaning(n))) return "!The button changed while the user was asked. Look again.";
@@ -252,9 +252,10 @@ public class Hands extends AccessibilityService {
       Path left = new Path(), right = new Path(); left.moveTo(x - from, y); left.lineTo(x - to, y); right.moveTo(x + from, y); right.lineTo(x + to, y); return gesture(400, left, right) ? "Zoomed." : "!The zoom did not work.";
     }
     AccessibilityNodeInfo n = at(r, x, y); String what = n == null ? "" : meaning(n);
-    if (level < Code.NEVER && (Rules.everyTap(pkg) || (level == Code.ALL ? Rules.ask(what) : Rules.big(what)))) { if (!ask("Move " + (what.isEmpty() ? "something" : "“" + cut(what, 80) + "”") + " in " + name(pkg) + "?", j.optString("goal"), "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF; if (!samePackage(pkg)) return "!The screen changed. Look again."; }
+    if (!what.isEmpty() && deal(pkg, what) || level < Code.NEVER && (Rules.everyTap(pkg) || (level == Code.ALL ? Rules.ask(what) : Rules.big(what)))) { if (!ask("Move " + (what.isEmpty() ? "something" : "“" + cut(what, 80) + "”") + " in " + name(pkg) + "?", j.optString("goal"), "Allow", mine)) return "!" + NO; if (!live(mine)) return "!" + OFF; if (!samePackage(pkg)) return "!The screen changed. Look again."; }
     Path p = new Path(); p.moveTo(x, y); p.lineTo(x2, y2); return gesture(600, p) ? "Moved it." : "!The move did not work.";
   }
+  private boolean deal(String pkg, String what) { return Code.trades(this) && Rules.deal(pkg + " " + name(pkg), what); }
   private boolean samePackage(String pkg) { AccessibilityNodeInfo r = root(); return r != null && pkg.equals(str(r.getPackageName())); }
   private boolean gone(AccessibilityNodeInfo n, String pkg) { return !samePackage(pkg) || !n.refresh() || !n.isVisibleToUser(); }
   private AccessibilityNodeInfo at(AccessibilityNodeInfo n, int x, int y) {

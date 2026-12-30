@@ -79,6 +79,11 @@ try {
   r = await run('phone_do', { goal: 'x', steps: [{ action: 'home' }, { action: 'tap', find: 'Zebra crossing' }, { action: 'back' }] }); ok('says which step did not work', /Step 2 was not done, and nor were/.test(r.text) && /App: /.test(r.text), r.text);
   t = Date.now(); r = await run('phone_do', { goal: 'x', steps: [{ action: 'open_link', url: 'https://www.youtube.com/results?search_query=cleaning+service' }] }); console.log(`link: ${Date.now() - t} ms\n${r.text.slice(0, 1500)}`); pic('10-link'); ok('opens an address', /Opened www.youtube.com|Olad does not/.test(r.text), r.text);
 
+  // "Never" still asks before a trade. A contact with that name stands for the button.
+  sh('content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:'); const raw = sh('content query --uri content://com.android.contacts/raw_contacts --projection _id').match(/_id=(\d+)(?![^]*_id=)/)?.[1];
+  sh(`content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:${raw} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Sell`); sh('for p in $(pm list packages contacts | cut -d: -f2); do am force-stop $p; done'); await wait(1500);
+  p = run('phone_do', { goal: 'Sell', steps: [{ action: 'open_app', app: 'Contacts' }, { action: 'tap', find: 'Sell' }] }); for (let k = 0; k < 30 && !find(ALLOW); k++) await wait(500); pic('10-trade'); const askedTrade = !!find(ALLOW); if (askedTrade) await press(DENY); r = await p; ok('asks before Sell, also with Never', askedTrade && /did not allow/.test(r.text), r.text);
+
   // In another app while the user stays where they are, and what the phone shows at the end.
   const front = () => (sh('dumpsys activity activities | grep -iE "topResumedActivity|ResumedActivity:" | head -1').match(/ ([\w.]+)\//) || [])[1] || '';
   sh('input keyevent 3'); await wait(1000); await step('phone_do', { action: 'open_app', app: 'Contacts' }); const was = front(); words = 'Is the phone on the internet?'; p = run('phone_do', { behind: true, goal: 'Look at the network settings', steps: [{ action: 'open_app', app: 'Settings' }, { action: 'swipe', direction: 'down' }, { action: 'swipe', direction: 'up' }, { action: 'tap', find: 'Network' }] });

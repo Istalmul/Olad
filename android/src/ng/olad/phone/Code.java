@@ -17,6 +17,9 @@ final class Code {
   static final int ALL = 0, BIG = 1, NEVER = 2;
   static int level(Context c) { return at(c).getInt("level", ALL); }
   static void level(Context c, int n) { at(c).edit().putInt("level", n).apply(); }
+  /** Asks before Buy and Sell in trading apps, whatever the level is, until the user turns that off. */
+  static boolean trades(Context c) { return at(c).getBoolean("trades", true); }
+  static void trades(Context c, boolean on) { at(c).edit().putBoolean("trades", on).apply(); }
   static void keep(Context c) { of(c); at(c).edit().putBoolean("kept", true).apply(); }
   static boolean kept(Context c) { return at(c).getBoolean("kept", false); }
   static void forget(Context c) { at(c).edit().clear().commit(); }
