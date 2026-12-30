@@ -25,6 +25,7 @@ import { voice } from './voice.js';
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  select: P('<rect x="4.500" y="4" width="15" height="16" rx="3"/><path d="M8.500 10h7M8.500 14h4.500"/>'), share: P('<circle cx="17" cy="6" r="2.500"/><circle cx="7" cy="12" r="2.500"/><circle cx="17" cy="18" r="2.500"/><path d="M9.200 10.700l5.600-3.400M9.200 13.300l5.600 3.400"/>'),
   back: P('<path d="M20 12H4.500M11 5l-7 7 7 7"/>'), find: P('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'), sun: P('<circle cx="12" cy="12" r="4"/><path d="M12 3v1.500M12 19.500V21M3 12h1.500M19.500 12H21M5.600 5.600l1.100 1.100M17.300 17.300l1.100 1.100M18.400 5.600l-1.100 1.100M6.700 17.300l-1.100 1.100"/>'), moon: P('<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>'),
   gear: P('<circle cx="12" cy="12" r="3"/><path d="M12 3.500l2 2.300 3-.4.7 3 2.800 1.300-1.300 2.300 1.300 2.700-2.800 1.200-.7 3-3-.5-2 2.100-2-2.100-3 .5-.7-3-2.800-1.200 1.300-2.700-1.300-2.300 2.800-1.300.7-3 3 .4z"/>'), bell: P('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/>'), spark: P('<path d="M12 3.500c.8 5 3.500 7.700 8.500 8.500-5 .8-7.700 3.500-8.500 8.500-.8-5-3.500-7.700-8.500-8.500 5-.8 7.700-3.500 8.500-8.500z"/>'),
   shield: P('<path d="M12 3.500l7 2.500v5.500c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6zM9 12l2.200 2.200L15.200 10"/>'), book: P('<path d="M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13"/>'), face: P('<circle cx="12" cy="12" r="8.500"/><path d="M8.500 14c1.800 2.300 5.200 2.300 7 0M9 9.500h.01M15 9.500h.01"/>'), brush: P('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>'),
@@ -121,13 +122,14 @@ addEventListener('popstate', () => { if (skip) { skip--; return; } layers.pop()?
 function step1(d, undo) { layers.push({ of: d, open: true, close: undo }); history.pushState(null, ''); }
 const back = d => layers.at(-1)?.of === d ? history.back() : d.close();
 // items: icon, text, what it does, a line below, whether it is chosen now, and an accent colour instead of the icon
-function menu(anchor, items) {
-  const d = $('pop');
-  d.innerHTML = items.map(([icon, text, , sub, now, dot], i) => `<button data-i="${i}" ${now === undefined ? '' : `aria-pressed="${now}"`}>${dot ? `<b class="dot" data-accent="${dot}"></b>` : ICON[icon]}<span>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${now ? ICON.ok : ''}</button>`).join('');
+// head: a line above them. With it, the menu floats at the right end of the anchor, also on a phone.
+function menu(anchor, items, head) {
+  const d = $('pop'); d.classList.toggle('near', head !== undefined);
+  d.innerHTML = (head ? `<p>${esc(head)}</p>` : '') + items.map(([icon, text, , sub, now, dot], i) => `<button data-i="${i}" ${now === undefined ? '' : `aria-pressed="${now}"`}>${dot ? `<b class="dot" data-accent="${dot}"></b>` : ICON[icon]}<span>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${now ? ICON.ok : ''}</button>`).join('');
   d.onclick = e => { const b = e.target.closest('button'); if (b) { d.close(); items[b.dataset.i][2](); } };
   show(d);
   const a = anchor.getBoundingClientRect(), r = d.getBoundingClientRect();
-  d.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + 'px';
+  d.style.left = Math.max(8, Math.min(head === undefined ? a.left : a.right - r.width, innerWidth - r.width - 8)) + 'px';
   d.style.top = (a.bottom + r.height + 8 < innerHeight ? a.bottom + 6 : Math.max(8, a.top - r.height - 6)) + 'px';
 }
 const nav = on => document.body.classList.toggle('nav', on);
@@ -887,7 +889,7 @@ async function submit() {
   const list = tray; tray = [];
   if (!chat.title) chat.title = (t || list[0].name).replace(/\s+/g, ' ').slice(0, 60);
   if (chat.code) { codes.begin(chat, t); if (list.length) { submit.busy = true; const c = chat; try { await codes.attach(c, list, files); } finally { submit.busy = false; } if (c !== chat) return void (tray = list); } }
-  chat.msgs.push({ role: 'user', content: t, ...(list.length ? { files: list } : {}), ...(deep && !local ? { deep } : {}), ...(app ? app.mark : {}) });
+  chat.msgs.push({ role: 'user', content: t, time: Date.now(), ...(list.length ? { files: list } : {}), ...(deep && !local ? { deep } : {}), ...(app ? app.mark : {}) });
   deep = false;
   todo.push(...list.map(f => f.id).filter(id => !todo.includes(id)));
   $('box').value = ''; fit(); drawTray(); save(); draw();
@@ -898,7 +900,7 @@ async function submit() {
 // Adds a message that Olad wrote without a model.
 function tell(c, m) { c.msgs.push({ role: 'assistant', content: '', ...m }); if (chats.includes(c)) save(c); if (c === chat) draw(); else drawSide(); }
 // Adds a message for the user, or one from the app about something they allowed ("auto"), and gets the reply.
-function say(c, m) { if (runs.has(c)) return; c.msgs.push({ role: 'user', ...m }); if (m.files) todo.push(...m.files.map(f => f.id)); save(c); if (c === chat) draw(); ask(c); }
+function say(c, m) { if (runs.has(c)) return; c.msgs.push({ role: 'user', time: Date.now(), ...m }); if (m.files) todo.push(...m.files.map(f => f.id)); save(c); if (c === chat) draw(); ask(c); }
 // The run_code tool: runs in the sandbox of this page, with the files it needs, and keeps what it made in the user's files.
 async function compute({ language, code, files: want, save_to }, msg, r, loose, project, kit) {
   const note = t => { msg.drawing = t; r.note = t; drawLive(); };
@@ -975,13 +977,37 @@ $('log').onclick = e => {
   else if (a === 'retry') {
     const old = m.role === 'assistant' ? [chat.msgs.pop()] : []; if (old.length) sweep(old);
     const u = chat.msgs.at(-1), local = u && !chat.code && conv.plan(u.content, u.files, chat.msgs.slice(0, -1)); local ? convert(local) : ask();
-  } else if (a === 'edit') {
-    const cut = chat.msgs.slice(i); $('box').value = m.content; deep = !!m.deep; const old = tray; tray = m.files || []; chat.msgs.length = i;
-    if (chat.read > i) chat.read = i;
-    if (!i) { chat.title = ''; drop(chat); } else save();
-    sweep(cut); sweep([{ files: old }]); drawTray(); draw(); fit(); $('box').focus();
-  }
+  } else if (a === 'edit') editMsg(i);
 };
+function editMsg(i) {
+  const m = chat.msgs[i], cut = chat.msgs.slice(i); $('box').value = m.content; deep = !!m.deep; const old = tray; tray = m.files || []; chat.msgs.length = i;
+  if (chat.read > i) chat.read = i;
+  if (!i) { chat.title = ''; drop(chat); } else save();
+  sweep(cut); sweep([{ files: old }]); drawTray(); draw(); fit(); $('box').focus();
+}
+// Holding a finger on an own message opens a menu for it. A mouse has the buttons below the message, and selects text as usual.
+const timeOf = m => { // messages from before the time was kept have none, but the first one is as old as its chat
+  const t = m.time || (m === chat.msgs[0] ? parseInt(chat.id.slice(0, -4), 36) : 0); if (!(t > 1.6e12)) return '';
+  const d = new Date(t), day = n => { const x = new Date(); x.setDate(x.getDate() - n); return x.toDateString() === d.toDateString(); };
+  return `${day(0) ? 'Today' : day(1) ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+};
+async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('This browser did not allow copying.'); } }
+async function shareText(t) { if (!navigator.share) return copyText(t); try { await navigator.share({ text: t }); } catch (e) { if (e.name !== 'AbortError') copyText(t); } }
+function holdMenu(el) {
+  const i = +el.closest('[data-i]').dataset.i, c = chat, m = c.msgs[i]; if (!m?.content) return; navigator.vibrate?.(12);
+  menu(el, [['copy', 'Copy', () => copyText(m.content)], ['select', 'Select text', () => { $('selText').textContent = m.content; show($('selDlg')); }],
+    ...(runs.has(c) ? [] : [['edit', 'Edit message', () => { if (c === chat && !runs.has(c) && c.msgs[i] === m) editMsg(i); }]]), ['share', 'Share prompt', () => shareText(m.content)]], timeOf(m));
+}
+let hold = 0, held = false, from = null;
+const letGo = () => { clearTimeout(hold); hold = 0; };
+$('log').addEventListener('touchstart', e => {
+  letGo(); held = false; const el = e.target.closest('.me .txt'); if (!el || e.touches.length > 1) return;
+  from = e.touches[0]; hold = setTimeout(() => { held = true; holdMenu(el); }, 450);
+}, { passive: true });
+$('log').addEventListener('touchmove', e => { const t = e.touches[0]; if (hold && Math.hypot(t.clientX - from.clientX, t.clientY - from.clientY) > 10) letGo(); }, { passive: true });
+$('log').addEventListener('touchend', e => { letGo(); if (held) { held = false; e.preventDefault(); } }); // else the lifted finger taps beside the menu and closes it
+$('log').addEventListener('touchcancel', letGo); $('log').addEventListener('scroll', letGo, { passive: true });
+$('log').addEventListener('contextmenu', e => { if ((hold || held) && e.target.closest('.me .txt')) e.preventDefault(); }); // the phone's own menu
 
 /* ---- The viewer: runs web pages, shows documents, pictures and videos, and downloads them ---- */
 let view = null, frame = null, endView = null;

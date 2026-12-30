@@ -280,7 +280,7 @@ aside{position:fixed;inset:0 auto 0 0;width:min(320px,86vw);visibility:hidden;tr
 .page{width:100vw;height:100dvh;border-radius:0;margin:0;padding:0 20px max(20px,env(safe-area-inset-bottom))}
 .page>header{padding-top:max(12px,env(safe-area-inset-top))}
 .chips{margin-inline:-20px}
-#pop{inset:auto 0 0!important;width:100%;border-radius:24px 24px 0 0;border-width:1px 0 0;padding:12px 10px max(14px,env(safe-area-inset-bottom))}
+#pop:not(.near){inset:auto 0 0!important;width:100%;border-radius:24px 24px 0 0;border-width:1px 0 0;padding:12px 10px max(14px,env(safe-area-inset-bottom))}
 #pop::backdrop{background:var(--veil)}#pop button{min-height:54px}
 #log{padding-inline:16px;scrollbar-gutter:auto}#form{padding-inline:10px}
 #viewSave{width:44px;padding:0;justify-content:center}#viewSave span,#viewCopy{display:none}
@@ -379,3 +379,8 @@ a.line{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;bor
 #kNew{display:inline-flex;align-items:center;gap:8px;padding-left:12px}#kNew svg{width:20px;height:20px}#kAdd h3{margin:0 0 14px}#kAdd input[readonly]{color:var(--soft);background:transparent}#kAdd .hint{margin:-10px 0 18px}#kAdd [hidden]{display:none}
 .apis li{flex-wrap:wrap}.apis li>span{flex:1 1 180px}.apis .line{flex:none}@media(max-width:560px){.apis li:has([data-edit])>span{flex-basis:100%}.apis li [data-edit]~.bad{margin-left:auto}}
 .sift{margin:0 0 6px}.rows li[hidden]{display:none}.btns.found{margin:0 0 6px;justify-content:flex-start}
+/* The menu for an own message, when a finger is held on it: it floats at the message, also on a phone */
+#pop p{margin:0;padding:12px 14px 6px;color:var(--soft);font-size:15px}
+#pop.near{width:250px;border:1px solid var(--line);border-radius:28px;padding:8px}#pop.near::backdrop{background:none}#pop.near svg{color:var(--ink)}#pop.near button{min-height:52px}
+#selText{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-size:17px;line-height:1.65}
+@media(pointer:coarse){.me .txt{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}}
