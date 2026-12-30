@@ -123,7 +123,7 @@ const back = d => layers.at(-1)?.of === d ? history.back() : d.close();
 // head: a line above them. With it, the menu floats at the right end of the anchor, also on a phone.
 function menu(anchor, items, head) {
   const d = $('pop'); d.classList.toggle('near', head !== undefined);
-  d.innerHTML = (head ? `<p>${esc(head)}</p>` : '') + items.map(([icon, text, , sub, now, dot], i) => `<button data-i="${i}" ${now === undefined ? '' : `aria-pressed="${now}"`}>${dot ? `<b class="dot" data-accent="${dot}"></b>` : ICON[icon]}<span>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${now ? ICON.ok : ''}</button>`).join('');
+  d.innerHTML = (head ? `<p>${esc(head)}</p>` : '') + items.map(([icon, text, , sub, now, dot], i) => `<button data-i="${i}" ${now === undefined ? '' : `aria-pressed="${now}"`}>${dot ? `<b class="dot" data-accent="${dot}"></b>` : ICON[icon] || ''}<span>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${now ? ICON.ok : ''}</button>`).join('');
   d.onclick = e => { const b = e.target.closest('button'); if (b) { d.close(); items[b.dataset.i][2](); } };
   show(d);
   const a = anchor.getBoundingClientRect(), r = d.getBoundingClientRect();
@@ -367,7 +367,7 @@ function drawSide() {
     return `${head}<li class="${c === chat ? 'on' : c.unread && !runs.has(c) ? 'new' : ''}"><button class="open" data-id="${esc(c.id)}">${runs.has(c) ? '<i class="live" role="img" aria-label="Working"></i>' : ''}${esc(c.title || 'New chat')}</button><button class="del" data-id="${esc(c.id)}" aria-label="Delete chat ${esc(c.title)}">${ICON.x}</button></li>`;
   }).join('') || `<p>${q ? 'No chats match.' : 'Your chats will be listed here.'}</p>`;
   proj.side(); $('where').hidden = LAB || !proj.of(chat); if (!$('where').hidden) $('where').innerHTML = ICON.proj + `<span>${esc(proj.of(chat).name)}</span>`;
-  document.body.classList.toggle('pick', !LAB && !!setup.models?.length && $('where').hidden);
+  document.body.classList.toggle('pick', !LAB && (!!setup.models?.length || setup.admin)); $('model').title = 'Change model'; $('model').setAttribute('aria-label', `Model: ${shortName(model().name)}. Change model`);
   if (!LAB) return void ($('model').innerHTML = `<span>${esc(shortName(model().name))}</span>${ICON.down}`, $('setBtn').textContent = pref.initials());
   const team = chosen().length;
   $('model').innerHTML = `<span>${esc(shortName(S.model.name))}</span>${team > 1 ? `<b>+${team - 1}</b>` : ''}${ICON.down}`;
@@ -1180,7 +1180,7 @@ async function openModels(n = '', p = '', all4 = false) {
 const FITS = { free: m => m.note === 'Free' || m.id === FREE.id, image: m => m.sees.includes('image'), video: m => m.sees.includes('video'), draw: m => m.makes.includes('image') };
 // What a user sees: only models that work and that the owner turned on, without the names of the services.
 function drawMine() {
-  const q = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), now = model(), l = [AUTO, ...(setup.main.p === 'auto' ? [] : [setup.main]), ...setup.models].filter((m, i, all) => all.findIndex(x => shortName(x.name) === shortName(m.name)) === i || sameModel(m, now));
+  const q = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), now = model(), l = forUsers();
   for (const id of ['chosen', 'paintRow', 'modDone']) $(id).hidden = true;
   $('models').innerHTML = l.filter(m => q.every(w => m.name.toLowerCase().includes(w))).map(m => `<button data-p="${m.p}" data-id="${esc(m.id)}" aria-current="${sameModel(m, now)}">${esc(shortName(m.name))}${m.p === 'auto' ? '<small>Olad picks the best model for each task</small>' : m.sees?.includes('image') ? '<small>Understands pictures</small>' : ''}</button>`).join('') || '<p class="none">No models match. Try a shorter search.</p>';
 }
@@ -1208,13 +1208,24 @@ function drawModels() {
     return head + hit.slice(0, 120).map(m => `<button data-p="${p}" data-id="${esc(m.id)}" data-name="${esc(m.name)}" ${several ? `aria-pressed="${on(m)}"` : `aria-current="${forAll === 'add' ? there(m) : sameModel(m, main)}"`}>${esc(m.name)}${can(m) || m.id !== m.name ? `<small>${esc(can(m) || m.id)}</small>` : ''}</button>`).join('') + (hit.length > 120 ? '<p class="none">Search to see more.</p>' : '');
   }).join('') || auto || '<p class="none">No models match. Try a shorter search.</p>';
 }
-$('model').onclick = () => openModels(); $('find').oninput = drawModels;
+// The button in the chat input shows a short list. Everything else is one tap further, on the page with all models.
+const forUsers = () => [AUTO, ...(setup.main.p === 'auto' ? [] : [setup.main]), ...(setup.models || [])].filter((m, i, all) => all.findIndex(x => shortName(x.name) === shortName(m.name)) === i || sameModel(m, model()));
+$('model').onclick = () => {
+  if (LAB && S.team.length) return openModels();
+  const now = model(), all = LAB ? [now, ...forUsers()].filter((m, i, l) => l.findIndex(x => sameModel(x, m)) === i && (i === 0 || m.p === 'auto' || keyOf(svcOf(m)))).sort((a, b) => (b.p === 'auto') - (a.p === 'auto')) : forUsers();
+  let l = all.slice(0, 7); if (!l.some(m => sameModel(m, now)) && all.some(m => sameModel(m, now))) l = [...l.slice(0, 6), all.find(m => sameModel(m, now))];
+  const use = m => () => { if (LAB) setModels([m]); else pickOne(m); $('box').focus(); };
+  menu($('model'), [...l.map(m => ['', shortName(m.name), use(m), m.p === 'auto' ? 'Olad picks the best model for each task' : m.sees?.includes('image') ? 'Understands pictures' : '', sameModel(m, now)]),
+    ...(LAB || all.length > l.length ? [['find', LAB ? 'All models' : `All ${all.length} models`, () => openModels()]] : [])]);
+};
+function pickOne(m) { change('pick', { p: m.p, id: m.id, name: m.name }); drawSide(); check(); freshen(); }
+$('find').oninput = drawModels;
 $('need').onclick = e => { const b = e.target.closest('button'); if (b) { need = need === b.dataset.n ? '' : b.dataset.n; drawModels(); } };
 function setModels([first, ...rest]) { change('model', first); change('team', rest); for (const p of new Set([first, ...rest].map(svcOf))) lists[p]?.then(l => learnFacts(p, l), () => {}); drawSide(); check(); freshen(); }
 $('models').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const m = { p: b.dataset.p, id: b.dataset.id, name: b.dataset.name }, now = [S.model, ...S.team];
-  if (!LAB && !forAll) { const x = [AUTO, setup.main, ...setup.models].find(x => sameModel(x, m)); change('pick', { p: x.p, id: x.id, name: x.name }); $('modDlg').close(); drawSide(); check(); freshen(); return; }
+  if (!LAB && !forAll) { pickOne([AUTO, setup.main, ...(setup.models || [])].find(x => sameModel(x, m))); return $('modDlg').close(); }
   if (forAll === 'add') { const x = Array.isArray(ready[m.p]) && ready[m.p].find(x => x.id === m.id); if (x) adm.addOne(x).then(ok => ok && drawModels()); return; }
   if (forAll) { const x = Array.isArray(ready[m.p]) && ready[m.p].find(x => x.id === m.id) || {}; adm.set({ main: { ...m, ...(x.sees ? { sees: x.sees, makes: x.makes, tools: x.tools !== false, quick: !!x.quick } : {}) } }); return $('modDlg').close(); }
   if (!several) { setModels([m]); return $('modDlg').close(); }
