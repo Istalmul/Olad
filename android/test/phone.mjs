@@ -21,12 +21,13 @@ const pic = n => writeFileSync(`${dir}/${n}.png`, adb('exec-out', 'screencap', '
 // The middle of everything on the screen that has one colour.
 function find(hex, least = 1500, part = 1) { // part: how much of the screen counts, from the top
   const b = adb('exec-out', 'screencap'), w = b.readUInt32LE(0), h = b.readUInt32LE(4), from = b.length - w * h * 4, want = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)); let n = 0, x = 0, y = 0;
-  for (let i = 0; i < w * Math.floor(h * part); i++) { const p = from + i * 4; if (want.every((v, k) => Math.abs(b[p + k] - v) < 4)) { n++; x += i % w; y += Math.floor(i / w); } } return n > least ? [Math.round(x / n), Math.round(y / n)] : null;
+  for (let i = 0; i < w * Math.floor(h * part); i++) { const p = from + i * 4; if (want.every((v, k) => Math.abs(b[p + k] - v) < 2)) { n++; x += i % w; y += Math.floor(i / w); } } return n > least ? [Math.round(x / n), Math.round(y / n)] : null;
 }
 async function press(hex, ms = 15000) { for (const end = Date.now() + ms; Date.now() < end; await wait(400)) { const p = find(hex); if (p) { await wait(900); sh(`input tap ${p[0]} ${p[1]}`); return true; } } return false; }
+// Each has a slight tint, so that plain grey words and lines on the screen do not count.
 const ALLOW = 'ecedea', DENY = '2c2c2f', DOT = '8c8e90', LEAVE = '343437', CHIP = '232325';
 // The eye blinks, so it is looked for a few times.
-async function dot() { for (let i = 0; i < 12; i++) { const p = find(DOT, 250, .09); if (p) return p; await wait(150); } return null; }
+async function dot() { for (let i = 0; i < 12; i++) { const p = find(DOT, 250, .14); if (p) return p; await wait(150); } return null; }
 const eye = async (hold = false) => { const [x, y] = await dot() || [0, 0]; sh(hold ? `input swipe ${x} ${y} ${x} ${y} 1100` : `input tap ${x} ${y}`); };
 const wide = +sh('wm size').match(/(\d+)x\d+/)[1], halt = async () => { const [x, y] = await dot() || [0, 0]; sh(`input tap ${wide - x} ${y}`); }; // the stop button is as far from the right as the eye is from the left
 let chat = 'one', words = 'Look at my phone'; const link = () => connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j), look: async () => at(c).state() }), chat, words, sees: true });
@@ -142,7 +143,7 @@ const inBar = async () => (await dot())?.[0] < wide / 4, inPill = async () => (a
   await down(); ok('shows what it learned', await seek('What Olad learned \\(\\d+\\)')); await wait(1000); pic('20-learned'); ok('deletes it', await own('Delete all'));
 
   // Voice. The words come in as if someone had spoken them, because a simulated phone has nobody who talks.
-  await wait(800); await down(); ok('chooses that both talk', await seek('We both talk')); await wait(800); ok('asks before it listens for its name', await own('Listen for “Hey Olad”')); await wait(1200); pic('21-word'); ok('listens for its name', await own('Listen')); await wait(1200); pic('22-voice'); ok('turns on with voice', await back()); await wait(1500);
+  told.length = 0; await wait(800); await down(); ok('chooses that both talk', await seek('We both talk')); await wait(800); ok('asks before it listens for its name', await own('Listen for “Hey Olad”')); await wait(1200); pic('21-word'); ok('listens for its name', await own('Listen')); await wait(1200); pic('22-voice'); ok('turns on with voice', await back()); await wait(1500);
   ok('the microphone runs with its notification', /foregroundServiceType=0x0*80|types=0x0*80|isForeground=true/.test(sh(`dumpsys activity services ${PKG}/.Ear`)), sh(`dumpsys activity services ${PKG}/.Ear | head -40; logcat -d | grep -i olad | tail -10`));
   sh('input keyevent 3'); await wait(1200); pic('23-mic'); hear('We are only talking here'); await wait(1500); ok('other words stay on the phone', !told.length, JSON.stringify(told));
   const until = async (f, s = 15) => { for (let i = 0; i < s * 4; i++) { if (await f()) return true; await wait(250); } return false; }; t = Date.now(); hear('Hey Olad, open Settings'); await until(() => told.length); ok('hears its name', told[0]?.words === 'open Settings' && told[0].aloud === true && /^[a-z0-9]{24}$/.test(told[0].id), JSON.stringify(told)); ok('does what was said', await until(() => /settings/.test(front()))); console.log(`spoken task: ${Date.now() - t} ms`); await wait(1200); pic('24-answer'); await wait(6000);
