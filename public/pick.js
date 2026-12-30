@@ -33,6 +33,10 @@ export const onPhone = text => !BUILDS.test(text) && (PHONE.test(text) && DO.tes
 // Work where the words on the screen are not enough: photos, designs, charts. Then only models that see pictures can help.
 export const byEye = text => /\b(photos?|pictures?|images?|videos?|selfie|edit|crop|design|flyer|poster|draw|charts?|graphs?|candles?|trading|trades?|forex|canva|capcut|picsart|lightroom|snapseed|photoroom|remini|inshot|tradingview|trading view|metatrader|mt[45]|exness|deriv|looks? like|colou?rs?)\b/i.test(text);
 
+// Words that point at something on the screen, so what to search for has to be read there first.
+const POINTS = /\b(this|that|these|those) (word|phrase|sentence|name|song|thing|person|man|woman|place|product|text)s?$|\bthe (word|phrase|sentence|text)$|(^|\b(of|is|are|about|does|do|for) )(it|this|that|these|those)( means?)?$/i;
+export const points = text => POINTS.test(String(text || '').replace(/[\s.!?]+$/, ''));
+
 const PLAIN = /^(Phone|X|Photos|Files|Messages|Camera|Settings|Calendar|Clock|Google|Threads|Contacts|Gallery|Maps|Claude|Chrome)$/; // words that also mean something else
 
 /* What the phone can start with before any model has answered. Gives { steps, goal, behind } for phone_do, and "say" when
@@ -45,7 +49,7 @@ export function instant(text) {
   const app = s => KNOWN.get(s.toLowerCase().replace(/^(the|my) /, '').replace(/ app$/, '').trim()), behind = /\b(tell me|let me know|come back|whether|has .{1,40} replied|summar\w+|what (it|they|he|she) (says?|said))\b/i.test(t);
   const A = `(?:the |my )?(?:${NAMED})(?: app)?`, more = /,? (?:and then|and|then) (?=(?:open|click|tap|press|play|tell|send|let|show|give|pick|choose|select|subscribe|like|share|save|download|read|come|reply|write|copy|scroll|watch|buy|add|summari[sz]e|compare|find out)\b)/i;
   const look = (name, q) => {
-    let [query, ...rest] = q.split(more); query = query.replace(/^(for|up)\s+/i, '').replace(/^["“'‘](.*)["”'’]$/, '$1').trim(); const to = APPS[name]; if (!query) return null;
+    let [query, ...rest] = q.split(more); query = query.replace(/^(for|up)\s+/i, '').replace(/^["“'‘](.*)["”'’]$/, '$1').trim(); const to = APPS[name]; if (!query || points(query)) return null;
     if (!to) return { steps: [{ action: 'open_app', app: name }], goal: `Open ${name}`, behind };
     return { steps: [{ action: 'open_link', url: to + encodeURIComponent(query) }], goal: `Search ${name} for ${query}`.slice(0, 150), behind, ...(rest.length || behind ? {} : { say: `${name} is open with the results for “${query}”.` }) };
   };
@@ -83,7 +87,7 @@ export const plain = id => id.toLowerCase().replace(/^.*\//, '').replace(/:.*$/,
 // others: the ones made for code first when code is asked, then the bigger ones, as far as the names tell.
 export function best(models, picks, kind, need = '') {
   const l = picks?.order?.[kind] || picks?.order?.[kind === 'phone' ? 'chat' : kind] || [], big = id => Math.max(0, ...[...id.matchAll(/(\d+(?:\.\d+)?)b\b/gi)].map(m => +m[1]));
-  const slow = m => kind !== 'phone' ? 0 : m.tools === false ? 4e4 : m.ms > 5000 || !m.ms && (big(m.id) > 200 || /\b(ultra|pro|max|large|reasoning|thinking|preview)\b/i.test(m.id)) ? 2e4 : m.ms > 0 && m.ms < 2000 || !m.ms && /\b(flash|lightning|mini|nano|small|turbo|instant|fast|lite)\b/i.test(m.id) ? -100 : 0; // without a measured time, the name tells
+  const slow = m => kind !== 'phone' ? 0 : m.tools === false ? 4e4 : m.ms > 5000 || !m.ms && (big(m.id) > 200 || /\b(ultra|pro|max|large|reasoning|thinking|preview)\b/i.test(m.id) && !/\b(nano|lightning|flash)\b/i.test(m.id)) ? 2e4 : m.ms > 0 && m.ms < 2000 || !m.ms && /\b(flash|lightning|mini|nano|small|turbo|instant|fast|lite)\b/i.test(m.id) ? -100 : 0; // without a measured time, the name tells
   const at = m => { const i = l.indexOf(plain(m.id)); return i >= 0 ? i : 1e4 - Math.min(big(m.id), 2000) - (/^(code|site)$/.test(kind) && /cod(e|er|ing)\b/i.test(m.id) ? 3000 : 0); };
   const weak = m => kind === 'phone' && need && big(m.id) > 0 && big(m.id) < 20 ? 15e3 : 0; // small models misread charts and miss buttons in a picture
   return models.filter(m => !need || m.sees.includes(need)).map(m => [at(m) + slow(m) + weak(m), m]).sort((a, b) => a[0] - b[0]).map(x => x[1]);

@@ -25,6 +25,12 @@ final class Code {
   static java.util.List<String> learned(Context c) { java.util.List<String> l = new java.util.ArrayList<>(); try { org.json.JSONArray a = new org.json.JSONArray(at(c).getString("learned", "[]")); for (int i = 0; i < a.length(); i++) l.add(a.getString(i)); } catch (org.json.JSONException ignored) {} return l; }
   static void learned(Context c, java.util.List<String> l) { at(c).edit().putString("learned", new org.json.JSONArray(l).toString()).apply(); }
   static void learn(Context c, String s) { s = Rules.quiet(s); if (s.length() > 200) s = s.substring(0, 200); java.util.List<String> l = learned(c); l.remove(s); l.add(s); while (l.size() > KEEP) l.remove(0); learned(c, l); }
+  /** Voice: none, the user talks and Olad answers in text, or both talk. "word": the microphone also waits for "Hey Olad". */
+  static final int TEXT = 1, ALOUD = 2;
+  static int voice(Context c) { return at(c).getInt("voice", OFF); }
+  static void voice(Context c, int n) { at(c).edit().putInt("voice", n).apply(); }
+  static boolean word(Context c) { return voice(c) != OFF && at(c).getBoolean("word", false); }
+  static void word(Context c, boolean yes) { at(c).edit().putBoolean("word", yes).apply(); }
   static void keep(Context c) { of(c); at(c).edit().putBoolean("kept", true).apply(); }
   static boolean kept(Context c) { return at(c).getBoolean("kept", false); }
   static void forget(Context c) { at(c).edit().clear().commit(); }

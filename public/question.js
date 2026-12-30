@@ -68,6 +68,14 @@ export function questions({ esc, ok, redraw, send }) {
       else if (q.many) { d.picks[d.at] = l.includes(n) ? l.filter(x => x !== n) : [...l, n].sort((a, b) => a - b); redraw(m, n); }
       else { d.picks[d.at] = [n]; d.own[d.at] = ''; next(m); }
     },
+    // The question that waits for an answer, and an answer that the user spoke.
+    open: m => m?.choice && !m.choice.said ? parts(m.choice)[of(m).at] : null,
+    said(m, t) {
+      const d = of(m), q = parts(m.choice)[d.at], low = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), w = ` ${low(t)} `, n = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'].findIndex(k => w.includes(` ${k} `));
+      if (/^ (skip|you (decide|choose|pick)|any( one)?|next|i don ?t (know|mind|care)|whatever) $/.test(w)) { d.picks[d.at] = []; d.own[d.at] = ''; return next(m); }
+      let l = q.l.flatMap((o, i) => w.includes(` ${low(o.t)} `) || low(t).length > 2 && ` ${low(o.t)} `.includes(w) ? [i] : []); if (!l.length && n >= 0 && q.l[n]) l = [n];
+      d.picks[d.at] = q.many ? l : l.length === 1 ? l : []; d.own[d.at] = d.picks[d.at].length ? '' : t.slice(0, 500); next(m);
+    },
     type(m, el) { const d = of(m), q = parts(m.choice)[d.at]; d.own[d.at] = el.value; if (!q.many && el.value.trim() && d.picks[d.at].length) { d.picks[d.at] = []; el.closest('.ask').querySelectorAll('[aria-pressed=true]').forEach(b => b.setAttribute('aria-pressed', 'false')); } el.closest('.ask').querySelector('[data-a=qnext]').disabled = !answer(q, d, d.at); },
   };
 }

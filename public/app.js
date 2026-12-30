@@ -18,10 +18,12 @@ import { device } from './device.js';
 import { notify } from './notify.js';
 import { keepMade } from './made.js';
 import { ownSkills } from './skills.js';
+import { voice } from './voice.js';
 
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  mic: P('<rect x="9" y="3.500" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>'),
   send: P('<path d="M12 19V5M6 11l6-6 6 6"/>'), stop: P('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>'),
   x: P('<path d="M6 6l12 12M18 6L6 18"/>'), plus: P('<path d="M12 5v14M5 12h14"/>'), menu: P('<path d="M4 8h16M4 16h11"/>'),
   chat: P('<path d="M12 20H5l1.6-3A8 8 0 1 1 12 20zM12 9v6M9 12h6"/>'), lib: P('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
@@ -533,13 +535,13 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       return { p, model: id, image: { model: id, prompt: last?.content || 'Improve this picture', refs } };
     }
     if (!base) { base = await build(history, a); tellModel(base, fmt ? conv.WRITE(fmt, conv.isDeck(fmt) ? 'presentation' : FMT[fmt][0], pics.length) : !able && !draws && conv.mentions(last?.content || '') ? conv.KNOW : ''); }
-    const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
+    const next = await Promise.all((msg.run.next || []).map(async x => ({ p: x.p, model: x.m, ...(x.dark ? { dark: true } : {}), quick: S.quick && !research && !!(await abilities({ p: x.p, id: x.m })).quick })));
     if (by && able) looks ??= !by.edit ? [] : (await Promise.all(pics.map(async f => ({ name: f.name, url: await small(f).catch(() => '') })))).filter(x => x.url);
     const offers = !msg.n && !draws && !msg.run.pack && /\b(connect\w*|link|log ?in|sign ?in|github|git|repo\w*|push|calendar|blender|gmail|e-?mails?|drive|notion|todoist|linear|airtable|gamma|netlify|cloudflare|supabase|neon|sentry|stripe|calendly|hugging ?face|android|my phone|whats ?app|phone apps?)\b/i.test(said(history)) ? links.offers() : [];
     const both = tools => [false, true].map(guarded => [system(research && tools, guarded, sketch && !tools, past, project ? proj.about(project) : ''), tools && byHand && dev.about(), tools && able && !msg.n && !draws && (S.links.length || offers.length) && links.about(S.links.filter(l => l.k !== 'phone' || !c.helper))].filter(Boolean).join('\n\n'));
     return {
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
-      sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: msg.run.fast || false, look: !!msg.run.look, words: last?.content || '',
+      sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: msg.run.fast || false, wait: !!msg.run.wait, look: !!msg.run.look, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), pageTools: [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), art.codeTool(loose.map(f => f.name)), ...(byHand ? dev.tools() : [])],
       title: c.title, chat: c.id, skills: msg.n || draws ? [] : await own.forJob([...history.filter(m => m.role === 'user').slice(-3).map(m => m.content), last?.content || ''].join('\n').slice(-6000), !!msg.run.pack), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, ask: !msg.run.pack && !!last?.content, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -664,15 +666,21 @@ function pickFor(m, chat) {
   const tested = (kind, need) => best((setup.models || []).filter(x => !x.pay || pays() || setup.spare?.includes(x.p)), facts.picks, kind, need);
   const seen = filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind));
   const words = said(chat.msgs), phone = phoneJob(chat, words), eye = phone && byEye(words);
+  // A model that the owner picked from a service they added themselves can hang there. Then others of that service that passed the test go on.
+  if (LAB && isOwn(svcOf(m))) { const l = tested(phone ? 'phone' : kindOf(words).replace('draw', 'chat'), '').filter(x => x.p === m.p && x.id !== m.id), can = x => x.sees.includes('image'), sharp = eye || seen, sight = eye && !(can({ sees: (setup.models || []).find(x => sameModel(x, m))?.sees || [SEES.test(m.id) ? 'image' : ''] })) ? l.filter(can).slice(0, 3) : [];
+    // Work in photo apps needs eyes. A picked model that has none helps only when those that see do not answer.
+    if (sight.length) { const line = [...sight.map(x => ({ p: x.p, m: x.id })), { p: m.p, m: m.id, dark: true }, ...l.filter(x => !can(x)).slice(0, 2).map(x => ({ p: x.p, m: x.id, dark: true }))]; return { ...line[0], next: line.slice(1), fast: true, look: true, sees: ['text', 'image'] }; }
+    return { p: m.p, m: m.id, wait: true, ...(phone ? { fast: 'own', ...(eye ? { look: true } : {}) } : {}), next: [...l.filter(x => !sharp || can(x)).slice(0, 3), ...(sharp ? l.filter(x => !can(x)).slice(0, 2) : [])].filter(x => phone || !seen || can(x)).map(x => ({ p: x.p, m: x.id, ...(sharp && !can(x) ? { dark: true } : {}) })) }; }
   if (svcOf(m) !== 'auto') return { p: svcOf(m), m: m.id, ...(phone ? { fast: 'own', ...(eye ? { look: true } : {}) } : {}), ...(!LAB || /(:free|^openrouter\/free)$/.test(m.id) ? { next: [...(LAB ? [] : tested(kindOf(said(chat.msgs)).replace('draw', 'chat'), seen ? 'image' : '').filter(x => !sameModel(x, m)).slice(0, 3).map(x => ({ p: x.p, m: x.id }))), ...spares(setup.spare || [], filesIn(chat.msgs).some(f => /^(image|video|frames)$/.test(f.kind))), ...BACKUP, ...(m.id === FREE.id || !keyOf('openrouter') ? [] : [{ p: 'openrouter', m: FREE.id }])] } : {}) };
   const last = { ...chat.msgs.findLast(m => m.role === 'user'), content: words }, page = chat.msgs.findLast(m => m.role === 'assistant'), kinds = filesIn(chat.msgs).map(f => f.kind);
   const kind = kindOf(last.content, { deep: last.deep, page: !!page && pagesOf(page).length > 0, picture: art.wanted(last.content), phone }).replace('draw', keyOf('pollinations') || !pays() ? 'chat' : 'draw'), o = { paid: pays(), router: !!keyOf('openrouter'), others: pays() ? Object.fromEntries(Object.entries(facts.lists || {}).filter(([p]) => p !== 'pollinations' && p !== 'cloudflare' && keyOf(p))) : {} };
   let l = kinds.includes('video') ? choose(facts.picks, kind === 'draw' ? 'chat' : kind, { ...o, need: 'video' }) : [];
   if (!l.length) l = choose(facts.picks, kind, { ...o, need: kinds.some(k => /^(image|video|frames)$/.test(k)) || kind === 'draw' && kinds.includes('image') ? 'image' : '' });
-  if (kind !== 'draw' && !kinds.includes('video')) { const see = eye ? tested(kind, 'image') : [], t = (see.length ? see : tested(kind, seen ? 'image' : '')).slice(0, 4); if (eye && l.some(x => x.sees.includes('image'))) l = l.filter(x => x.sees.includes('image')); else if (see.length) l = []; l = [...t, ...l.filter(x => !t.some(y => sameModel(x, y)))].slice(0, 6); }
-  const all = l.map(x => ({ p: x.p, m: x.id }));
+  // Models that see no pictures wait behind those that do: the words of the screen still help.
+  if (kind !== 'draw' && !kinds.includes('video')) { const see = eye ? tested(kind, 'image') : [], t = see.length ? [...see.slice(0, 4), ...tested(kind, '').filter(x => !x.sees.includes('image')).slice(0, 3).map(x => ({ ...x, dark: true }))] : tested(kind, seen ? 'image' : '').slice(0, 4); if (eye && l.some(x => x.sees.includes('image'))) l = l.filter(x => x.sees.includes('image')); else if (see.length) l = []; l = [...t, ...l.filter(x => !t.some(y => sameModel(x, y)))].slice(0, 8); }
+  const all = l.map(x => ({ p: x.p, m: x.id, ...(x.dark ? { dark: true } : {}) }));
   // Every model in the line has to manage the same message, so it is made for what all of them can see.
-  const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.sees.includes(k)) : k !== 'video');
+  const sees = ['text', 'image', 'video'].filter(k => l.length ? l.every(x => x.dark || x.sees.includes(k)) : k !== 'video');
   const build = kind === 'site' && !kinds.some(k => /^(image|video|frames)$/.test(k)) && !web.typed(last.content).length;
   if (kind !== 'draw' || !all.length) { if (!sees.includes('video')) all.push(...spares(setup.spare || [], kinds.some(k => /^(image|video|frames)$/.test(k))), ...(build ? [BUILDER] : []), ...BACKUP); if (keyOf('openrouter')) all.push({ p: 'openrouter', m: FREE.id }); }
   return { ...all[0], next: all.slice(1), ...(kind === 'phone' ? { fast: true, ...(eye && sees.includes('image') ? { look: true } : {}) } : {}), sees: build && !l.length ? ['text'] : sees };
@@ -711,7 +719,7 @@ async function finish(c, msgs, fresh) {
   if (c === chat) draw(); else drawSide();
   const msg = c.msgs.at(-1);
   if (!chats.includes(c)) return;
-  links.keep(c, msg.place);
+  links.keep(c, msg.place); talk.done(c, msg);
   if (c !== chat && here && !ctl.signal.aborted) toast(`${msg.err ? 'The reply stopped' : 'The reply is ready'} in “${c.title.slice(0, 40)}”.`);
   if (msg.err) return;
   // Code that makes a web page opens full screen by itself.
@@ -1196,6 +1204,8 @@ const ctx = {
   get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; addOwn(); for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx);
+const open1 = () => { const m = chat.msgs.at(-1); return m?.role === 'assistant' && !runs.has(chat) ? m : null; };
+const talk = voice(Object.assign(Object.create(ctx), { submit, fit, question: () => quiz.open(open1()), reply: t => quiz.said(open1(), t) }));
 ctx.links = links; ctx.adm = adm;
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
@@ -1363,7 +1373,7 @@ async function start({ user: u, setup: x }) {
   chat = blank(); draw(); freshen(); first.finally(() => {
     // "Free models (automatic)" was the first choice before Olad could pick by itself. This changes it once.
     if (!times.paid) { change('paid', false); if (S.model.id === FREE.id) { change('model', AUTO); drawSide(); } freshen(); }
-    resume(); adm.first(); adm.made(); links.back(); links.phone(); bell.check(); fromBell(new URLSearchParams(location.search).get('chat'));
+    resume(); adm.first(); adm.made(); links.back(); links.phone(); talk.back(); bell.check(); fromBell(new URLSearchParams(location.search).get('chat'));
   }).catch(() => {});
   // Files left behind by an unfinished message.
   first.then(async () => { const used = inUse(), left = (await files.localIds()).filter(id => !used.has(id) && !todo.includes(id)); if (left.length) files.drop(left); });

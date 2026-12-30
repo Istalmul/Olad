@@ -61,7 +61,7 @@ final class Help {
     String screen = b.length() > 4000 ? b.substring(b.length() - 4000) : b.toString(), key = p + "\n" + draft + "\n" + (draft.length() < LEAST ? screen : ""); if (key.equals(asked) || draft.length() > 0 && draft.length() < LEAST || draft.isEmpty() && screen.length() < 20) return;
     asked = key; last = SystemClock.elapsedRealtime(); waiting = true; int mine = ++turn; String code = Code.of(h), had = draft; JSONObject q = new JSONObject();
     try { q.put("app", h.name(p)).put("draft", draft).put("screen", screen).put("learned", new JSONArray(Code.learned(h))); if (mode == Code.EVERYTHING) q.put("watch", typing ? "writing" : "screen"); } catch (JSONException e) { waiting = false; return; }
-    out.execute(() -> { JSONObject a = null; try { a = ask(code, q); } catch (IOException | JSONException ignored) {} JSONObject got = a; ui.post(() -> { if (mine != turn) return; waiting = false; if (got != null && h.on() && !h.busy()) show(got, had, p); }); });
+    out.execute(() -> { JSONObject a = null; try { a = ask(code, "write", q, 15_000); } catch (IOException | JSONException ignored) {} JSONObject got = a; ui.post(() -> { if (mine != turn) return; waiting = false; if (got != null && h.on() && !h.busy()) show(got, had, p); }); });
   }
   // The words on the screen. False when it has a password field.
   private boolean words(AccessibilityNodeInfo n, StringBuilder b, int deep) {
@@ -69,10 +69,10 @@ final class Help {
     if (!n.isEditable()) { String t = Hands.str(n.getText()); if (t.isEmpty() && n.getChildCount() == 0) t = Hands.str(n.getContentDescription()); if (!t.isEmpty()) b.append(t.length() > 600 ? t.substring(0, 600) : t).append('\n'); }
     for (int i = 0; i < n.getChildCount(); i++) if (!words(n.getChild(i), b, deep + 1)) return false; return true;
   }
-  private static JSONObject ask(String code, JSONObject q) throws IOException, JSONException {
-    HttpURLConnection c = (HttpURLConnection) new URL(Site.URL + "/api/bridge/write").openConnection();
+  static JSONObject ask(String code, String what, JSONObject q, int wait) throws IOException, JSONException {
+    HttpURLConnection c = (HttpURLConnection) new URL(Site.URL + "/api/bridge/" + what).openConnection();
     try {
-      c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(15_000); c.setInstanceFollowRedirects(false); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Olad-Code", code);
+      c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(wait); c.setInstanceFollowRedirects(false); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Olad-Code", code);
       byte[] b = q.toString().getBytes(StandardCharsets.UTF_8); c.setFixedLengthStreamingMode(b.length); try (OutputStream o = c.getOutputStream()) { o.write(b); } if (c.getResponseCode() != 200) throw new IOException();
       ByteArrayOutputStream all = new ByteArrayOutputStream(); try (InputStream i = c.getInputStream()) { byte[] part = new byte[8192]; for (int n; (n = i.read(part)) > 0;) { all.write(part, 0, n); if (all.size() > 50_000) throw new IOException(); } } return new JSONObject(all.toString("UTF-8"));
     } finally { c.disconnect(); }
@@ -81,10 +81,10 @@ final class Help {
   private void show(JSONObject a, String had, String p) {
     if (!a.optString("fact").isEmpty()) Code.learn(h, a.optString("fact")); if (!had.equals(draft)) return; // the user wrote on meanwhile
     String better = a.optString("better"), reply = a.optString("reply"), tip = a.optString("tip"), text = !better.isEmpty() ? better : !reply.isEmpty() ? reply : tip; if (text.isEmpty() || text.equals(had)) return; hide();
-    LinearLayout b = new LinearLayout(h); b.setOrientation(LinearLayout.VERTICAL); b.setPadding(h.dp(16), h.dp(12), h.dp(12), h.dp(12)); b.setBackground(Hands.round(0xFF181B2B, h.dp(22))); b.setElevation(h.dp(10));
-    LinearLayout top = new LinearLayout(h); top.setGravity(Gravity.CENTER_VERTICAL); TextView t = new TextView(h); t.setText(!better.isEmpty() ? "Better wording" : !reply.isEmpty() ? "You could reply" : "Olad noticed"); t.setTextColor(0xFF9AA5FF); t.setTextSize(14); top.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+    LinearLayout b = new LinearLayout(h); b.setOrientation(LinearLayout.VERTICAL); b.setPadding(h.dp(16), h.dp(12), h.dp(12), h.dp(12)); b.setBackground(Bar.skin(h, 24)); b.setElevation(h.dp(10));
+    LinearLayout top = new LinearLayout(h); top.setGravity(Gravity.CENTER_VERTICAL); TextView t = new TextView(h); t.setText(!better.isEmpty() ? "Better wording" : !reply.isEmpty() ? "You could reply" : "Olad noticed"); t.setTextColor(Bar.BLUE); t.setTextSize(14); t.setTypeface(Bar.face(h, true)); top.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
     top.addView(small("⧉  Copy", 0xFF4A5CFF, v -> { h.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Olad", text)); Toast.makeText(h, "Copied", Toast.LENGTH_SHORT).show(); hide(); })); View x = small("✕", 0xFF343A5A, v -> hide()); x.setContentDescription("Close"); top.addView(x); b.addView(top);
-    TextView m = new TextView(h); m.setText(text); m.setTextColor(Color.WHITE); m.setTextSize(17); m.setMaxLines(6); m.setPadding(0, h.dp(6), h.dp(4), 0); b.addView(m);
+    TextView m = new TextView(h); m.setText(text); m.setTextColor(Bar.TEXT); m.setTextSize(18); m.setTypeface(Bar.face(h, false)); m.setLineSpacing(0, 1.18f); m.setMaxLines(6); m.setPadding(0, h.dp(6), h.dp(4), 0); b.addView(m);
     WindowManager.LayoutParams l = h.window(h.getResources().getDisplayMetrics().widthPixels - h.dp(24), Gravity.TOP | Gravity.CENTER_HORIZONTAL); l.y = h.dp(64); card = b; h.getSystemService(WindowManager.class).addView(b, l); ui.postDelayed(() -> { if (card == b) hide(); }, 25_000);
   }
   private Button small(String s, int color, View.OnClickListener l) { Button k = new Button(h); k.setText(s); k.setAllCaps(false); k.setTextSize(15); k.setTextColor(Color.WHITE); k.setBackground(Hands.round(color, h.dp(14))); k.setDefaultFocusHighlightEnabled(false); k.setMinWidth(0); k.setMinimumWidth(h.dp(48)); k.setMinHeight(0); k.setMinimumHeight(h.dp(44)); k.setPadding(h.dp(14), 0, h.dp(14), 0); k.setOnClickListener(l); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); p.leftMargin = h.dp(8); k.setLayoutParams(p); return k; }
