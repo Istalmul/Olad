@@ -217,6 +217,21 @@ async function paint(p, { model, prompt, refs = [], shape, quiet }, io) {
   if (!quiet) all.forEach(u => io.picture(u)); return Object.assign(all.map(() => prompt.slice(0, 600)), { model, all });
 }
 
+// A coding session can write and read hundreds of thousands of letters. What lies far back is shortened, so that it still
+// fits into the model: files can be read again, and old output is no longer needed.
+// Cloudflare's free amount is counted by what is read, again in every round, so there it happens much sooner. Skills stay whole.
+// Files that are there to be run, and not only shown on a page.
+const RUNS = /(^|\/)(tests?|spec)\/|[._-](test|spec)\.\w+$|(^|\/)test_[^/]+$|\.(py|rb|php|go|c|cc|cpp|lua|sql|sh|ts)$/i;
+const FULL = 24e4, LEAN = 6e4;
+function shorten(l, from, FULL) {
+  const know = new Set(l.flatMap(m => m.tool_calls || []).filter(c => c.function.name === 'use_skill').map(c => c.id));
+  const long = () => l.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : 0) + (m.tool_calls || []).reduce((n, c) => n + c.function.arguments.length, 0), 0); if (long() < FULL) return;
+  for (let i = from; i < l.length - 8 && long() > FULL * 0.6; i++) {
+    const m = l[i]; if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 700 && !know.has(m.tool_call_id)) m.content = m.content.slice(0, 500) + '\n… (shortened. Do it again if you need the rest.)';
+    if (m.tool_calls) m.tool_calls = m.tool_calls.map(c => { if (c.function.arguments.length < 900) return c; let x; try { x = JSON.parse(c.function.arguments); } catch { return c; } for (const k of ['content', 'command']) if (typeof x[k] === 'string' && x[k].length > 400) x[k] = '(shortened: read the file to see it)'; if (Array.isArray(x.edits)) x.edits = [{ find: '(shortened)', replace: '(shortened)' }]; return { ...c, function: { ...c.function, arguments: JSON.stringify(x) } }; });
+  }
+}
+
 const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
 const NEEDS_WEB = /\b(search|google|look ?up|browse|online|internet|latest|news|today|tonight|yesterday|current(ly)?|right now|this (week|month|year)|price of|who won|score)\b/i;
 export const SPENT = 'The limit for this reply is reached. Answer now with what you have.';
@@ -246,6 +261,7 @@ export function oldScreens(messages) {
      drive, folders, got        may use the user's files and folders (disk.js), those in this chat, and which of them were downloaded
      ask                        the user is there, so questions become buttons (question.js)
      work, project, helper      a bigger task, a chat in a project, and one that another chat started (plan.js)
+     code                       a coding session: { folder }, the workspace. It may take many rounds
      quiet                      the user is not told about services and models
      guarded                    the last message holds a stranger's words, such as the answer of a connected app
      painter                    makes pictures when the model asks for them: { p, model, edit, refs: [{ name, url }], asked }
@@ -265,12 +281,12 @@ export async function talk(job, msg, io) {
   // The model at work, and those that can take over.
   let { p } = job, next = state.next || job.next || [];
   const use = m => { p = m.p; body.model = m.model; if (m.quick) body.reasoning = { effort: 'low' }; else delete body.reasoning; }; use(state.use || job);
-  let able = job.able;
+  let able = job.able, sent = 0, there = '';
   if (job.draws) body.modalities = ['image', 'text'];
   const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
   const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
   const box = job.drive && io.files ? disk.use({ job, msg, state, io, gate, web: job.on, step: (s, note) => step(s, note) }) : null;
-  const apps = able && io.apps, kept = shelf({ skills: allowed(io.skills || [], job), openSkill: io.openSkill, msg, state, change: io.change, note: io.note, save: box && ((path, content) => box.run('write_file', { path, content })) }), plans = able ? plan({ msg, kept, words: [...(job.texts || []).slice(-3), job.words].join('\n').slice(-6000), work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, linked: job.linked, asked: job.asked, how: job.how, texts: job.texts, skill: (/github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) || box && /\bskills?\b/i.test([...(job.texts || []).slice(-4), job.words].join('\n'))) && io.skill, change: io.change }) : null;
+  const apps = able && io.apps, kept = shelf({ code: !!job.code, skills: allowed(io.skills || [], job), openSkill: io.openSkill, msg, state, change: io.change, note: io.note, save: box && ((path, content) => box.run('write_file', { path, content })) }), plans = able ? plan({ msg, kept, words: [...(job.texts || []).slice(-3), job.words].join('\n').slice(-6000), work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, linked: job.linked, asked: job.asked, how: job.how, texts: job.texts, skill: (/github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) || box && /\bskills?\b/i.test([...(job.texts || []).slice(-4), job.words].join('\n'))) && io.skill, change: io.change }) : null;
   if (apps) apps.c.got = f => box?.came(f);
   const step = (s, note) => { w.steps.push(s); io.note(note); return s; };
   async function find(q) {
@@ -345,7 +361,7 @@ export async function talk(job, msg, io) {
     if (job.fast) return race(from);
     const base = body.messages; let fails = 0, cuts = 0;
     for (;;) {
-      const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
+      sent++; const free = p === 'openrouter' && /(^openrouter\/free|:free)$/.test(body.model), think = msg.think, said = msg.content.slice(from);
       body.messages = said ? [...base, { role: 'assistant', content: said }, { role: 'user', content: CONTINUE }] : base;
       try {
         const got = await listen(p, body, msg, io, state, next.length ? state.phone ? 15e3 : job.wait ? 75e3 : 30e3 : free ? 60e3 : 240e3, free ? 60e3 : 240e3);
@@ -490,8 +506,9 @@ export async function talk(job, msg, io) {
     } catch { if (signal.aborted) throw signal.reason; return null; } finally { end.abort(); io.note(''); }
   }
   await know();
-  const most = box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.phone ? 40 : state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
+  const most = job.code ? disk.CODING : box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.phone && !job.code ? 40 : state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
   if (job.on && !able) await ahead();
+  if (job.code && box) { const r = await io.files('list', { folder: job.code.folder, max: 300 }), l = r.list || []; there = l.length ? `The workspace now has ${r.files} files${r.files > l.length ? ', the first are' : ''}:\n${l.map(f => f.path.slice(job.code.folder.length + 1) + ' ' + f.size).join('\n')}` : 'The workspace is still empty.'; }
   // What is clear from the user's words is done on the phone at once, before a model has read them. Often that is all.
   const first = job.fast && apps?.instant && !state.round && !state.phone && apps.instant(job.words);
   if (first) {
@@ -504,11 +521,14 @@ export async function talk(job, msg, io) {
   // A long list of other tools makes small models slow and confuses them, so a phone task gets those only when its words ask for them.
   const slim = job.fast && !/\b(files?|folders?|pdf|docx?|documents?|slides?|code|website|github|notion|calendar|blender|remind\w*|schedul\w*|every)\b/i.test(job.words || '');
   for (; ; state.round++) {
+    // One run on the server may only make so many requests, so a long job goes on in a new one. The page starts it.
+    if (job.code && sent > 28 && !over()) return { calls: [], messages: messages.slice(job.base), after: [], state };
+    if (job.code) shorten(messages, job.base, p === 'cloudflare' ? LEAN : FULL);
     if (able && slim) { body.tools = [...apps?.tools.filter(t => t.function.name.startsWith('phone_')) || [], ...(job.on && NEEDS_WEB.test(job.words || '') ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, false)] : [])]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; }
     else if (able) { body.tools = [...(job.on ? web.tools(job.canSearch) : []), ...(job.painter ? [paintTool(job.painter.refs, !!box)] : []), ...(box ? box.tools : []), ...(apps ? apps.tools : []), ...plans.tools, ...pageTools]; if (!body.tools.length) delete body.tools; else if (over()) body.tool_choice = 'none'; } else delete body.tools;
-    const system = sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0];
+    const system = [sys[able ? 'tools' : 'plain'][state.guarded ? 1 : 0], there].filter(Boolean).join('\n\n');
     body.messages = system ? [{ role: 'system', content: system }, ...messages] : messages;
-    io.note(!w.steps.length ? '' : /^(file|look)$/.test(w.steps.at(-1).k) ? 'Working on the files' : w.steps.at(-1).k === 'app' ? 'Thinking' : 'Thinking about what was found');
+    io.note(!w.steps.length ? '' : /^(file|look|cmd)$/.test(w.steps.at(-1).k) ? job.code ? 'Working on it' : 'Working on the files' : w.steps.at(-1).k === 'app' ? 'Thinking' : 'Thinking about what was found');
     let got; const from = msg.content.length;
     try { got = await ask(from); }
     catch (e) {
@@ -530,10 +550,16 @@ export async function talk(job, msg, io) {
       throw e;
     } finally { if (state.cost) w.cost = state.cost; }
     if (!got.calls.length || !able || over()) {
-      const said = msg.content.slice(from), seen = able && !over() && !got.cut && box ? await box.review(job.words) : null;
+      const said = msg.content.slice(from), more = able && !over() && !got.cut && box;
+      // Small models like to say that tests pass without having run them.
+      if (more && job.code && state.untried && !state.told) {
+        state.told = true; state.final = said.trim(); msg.content = msg.content.slice(0, from);
+        messages.push({ role: 'assistant', content: said || 'The files are written.' }, { role: 'user', content: `[This is the app’s own check, not the user. You wrote or changed ${state.untried} after the last command, and did not run it.]\n\nRun the tests or the program now with run_command, and repair what fails. If it is in a language that cannot run here, do not try. Then write your final message for the user, with what really happened, without mentioning this check.` }); continue;
+      }
+      const seen = more ? await box.review(job.words) : null;
       if (seen) {
         state.final = said.trim(); msg.content = msg.content.slice(0, from); messages.push({ role: 'assistant', content: said || 'The files are written.' });
-        messages.push({ role: 'user', content: [{ type: 'text', text: `[This is the app’s own check, not the user. It opened the website in "${seen.folder}" in a browser on a phone.]\n\n${seen.text}\n\nCompare it with what the user asked for. Repair errors, missing files and what looks weak with edit_file or write_file. If nothing needs repair, leave the files alone. Then write your final message for the user, without mentioning this check.` }, ...(seen.shot ? [{ type: 'image_url', image_url: { url: seen.shot } }] : [])] });
+        messages.push({ role: 'user', content: [{ type: 'text', text: `[This is the app’s own check, not the user. It opened the website in "${seen.folder}" in a browser on a ${seen.wide ? 'computer' : 'phone'}.]\n\n${seen.text}\n\nCompare it with what the user asked for. Repair errors, missing files and what looks weak with edit_file or write_file. If nothing needs repair, leave the files alone. Then write your final message for the user, without mentioning this check.` }, ...(seen.shot ? [{ type: 'image_url', image_url: { url: seen.shot } }] : [])] });
         if (!seen.shot) messages.at(-1).content = messages.at(-1).content[0].text;
         continue;
       }
@@ -546,6 +572,7 @@ export async function talk(job, msg, io) {
     messages.push({ role: 'assistant', content: said || null, tool_calls: got.calls, ...(got.details.length ? { reasoning_details: got.details } : {}), ...(got.thought ? { thought: got.thought } : {}) });
     // The same request three times in a row leads nowhere. On the phone it can be right, such as scrolling on.
     const now = JSON.stringify(got.calls.map(c => c.function)); state.same = now === state.last ? (state.same || 0) + 1 : 0; state.last = now; if (state.same > 1 && !state.phone) state.stop = true;
+    if (job.code) for (const c of got.calls) { if (c.function.name === 'run_command') delete state.untried; else if (/^(write|edit)_file$/.test(c.function.name)) { const f = /"path"\s*:\s*"([^"]+)"/.exec(c.function.arguments)?.[1] || ''; if (RUNS.test(f)) state.untried = f; } }
     const forPage = got.calls.filter(c => pageTools.some(t => t.function.name === c.function.name)), mine = got.calls.filter(c => !forPage.includes(c));
     const results = await Promise.all(mine.map(async c => {
       let x; try { x = JSON.parse(c.function.arguments || '{}'); } catch { return 'The request was not valid JSON.'; }

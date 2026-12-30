@@ -61,7 +61,7 @@ const offers = f => [...f.text.matchAll(/^(?:def|class) ([a-z]\w*)(\([^)]*\))?.*
 const CODE = /\.(py|js|mjs|json|csv|txt|xml|svg|html?|css|ttf|md)$/i;
 // Opens skills for one reply and remembers which ones. Their files then go with the code that the model runs, so it never
 // has to copy them. state goes from one part of a reply to the next one. save: writes a file for the user, or nothing.
-export function shelf({ skills: all, openSkill, msg, state, change, note = () => {}, save }) {
+export function shelf({ skills: all, openSkill, msg, state, change, note = () => {}, save, code }) {
   const mine = new Set(all.filter(s => s.f || s.id.startsWith('my-')).map(s => flat(s.name))), skills = all.filter(s => s.f || s.id.startsWith('my-') || !mine.has(flat(s.name))); // the user's own one counts
   const texts = new Map, get = async s => { if (!texts.has(s.id)) try { texts.set(s.id, s.text !== undefined ? s : await openSkill(s)); } catch (e) { console.error(e); } return texts.get(s.id); };
   const find = n => skills.find(s => s.id === n || s.name === n) || skills.find(s => flat(s.name) === flat(n || ''));
@@ -70,6 +70,7 @@ export function shelf({ skills: all, openSkill, msg, state, change, note = () =>
     if (room && x.text.length > room) return ''; // a second skill that would make the request too long
     if (!(msg.used ||= []).includes(s.name)) msg.used.push(s.name); state.kit = [...new Set([...(state.kit || []), s.id])].slice(-4); change();
     const l = (x.files || []).filter(f => f.path), py = l.filter(f => /\.py$/.test(f.path)); if (!l.length || !tools) return x.text;
+    if (code) return `${x.text}\n\n[Files of this skill: ${l.map(f => f.path).join(', ')}. use_skill opens one with "file", and puts it into the workspace with "save_as". Then import it or run it with run_command, and never copy a script by hand.]`;
     return `${x.text}\n\n[Files of this skill: ${l.map(f => f.path).join(', ')}. use_skill opens one with "file"${save ? ', and puts it into the user’s files with "save_as", so that you only change what is needed with edit_file' : ''}. In this reply they are also in the working folder when you run Python with run_code or draw_picture.${py.length ? ` So never copy a script into your code, but import it:\n${py.map(f => `from ${f.path.split('/').pop().slice(0, -3)} import *   # ${offers(f) || 'a script'}`).join('\n')}` : ''}]`;
   }
   return {

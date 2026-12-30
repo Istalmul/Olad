@@ -36,7 +36,7 @@ export const codeTool = names => ({ type: 'function', function: {
     save_to: { type: 'string', description: 'Folder in the user’s files for what the code saves. Default results.' },
   } } } });
 
-async function file(name, signal) {
+export async function file(name, signal) {
   if (OURS.includes(name)) { const r = await fetch('/vendor/py/' + name, { signal }); if (!r.ok) throw 0; return r.arrayBuffer(); }
   if (FONTS.includes(name)) return (await fetch('/fonts/' + name, { signal })).arrayBuffer();
   const sum = CORE[name] || (await lock(signal)).get(name);

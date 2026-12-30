@@ -10,7 +10,7 @@ import { OWN } from './apis.js';
 
 // The page sends this word in place of a key when the owner's key should be used.
 export const SHARE = 'olad-shared';
-const START = { instructions: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], hidden: [], google: { id: '', secret: '' }, lockbox: '', github: null, vapid: null, limits: {}, spare: [], apis: [], works: {} };
+const START = { instructions: '', coder: null, codeText: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], hidden: [], google: { id: '', secret: '' }, lockbox: '', github: null, vapid: null, limits: {}, spare: [], apis: [], works: {} };
 const FREE = /^[^:]+:free$|^openrouter\/free$/, CHEAP = /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/;
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 
@@ -57,10 +57,10 @@ export class Shared {
   pace(p, id, ms) { const w = this.get('works'), m = Object.hasOwn(w, p) && w[p].list.find(m => m.id === id); if (!m || !(ms > 0 && ms < 1e6)) return; const now = Math.round(m.ms ? (m.ms + ms) / 2 : ms); if (m.ms && Math.abs(now - m.ms) < m.ms * .2) return; this.put('works', { ...w, [p]: { ...w[p], list: w[p].list.map(x => x === m ? { ...x, ms: now } : x) } }); }
   // What every page may know. Users see the names of the models that they may choose, and no keys.
   setup(admin) {
-    const keys = this.get('keys'), main = this.get('main'), paid = this.get('paid'), paint = this.get('paint');
-    const spare = this.spare(), models = this.open(), w = this.get('works'), has = Object.keys(keys).filter(p => keys[p].length && (admin || models.some(m => m.p === p) || spare.includes(p) || p === 'openrouter' || p === main.p || (p === 'pollinations' ? paint : paid)));
+    const keys = this.get('keys'), main = this.get('main'), coder = this.get('coder'), paid = this.get('paid'), paint = this.get('paint');
+    const spare = this.spare(), models = this.open(), w = this.get('works'), has = Object.keys(keys).filter(p => keys[p].length && (admin || models.some(m => m.p === p) || spare.includes(p) || p === 'openrouter' || p === main.p || p === coder?.p || (p === 'pollinations' ? paint : paid)));
     const apis = this.get('apis').filter(a => has.includes(a.id)).map(a => admin ? { id: a.id, name: a.name } : { id: a.id });
-    return { admin, has, apis, models, spare, main, paid, search: this.get('search') && has.includes('openrouter'), google: this.apps(), github: this.get('github')?.slug || '', ...(admin ? { fresh: !this.has('instructions'), works: Object.fromEntries(Object.keys(w).filter(p => w[p].full && w[p].list.length).map(p => [p, w[p].list.filter(m => !m.down).map(m => m.id)])) } : {}) };
+    return { admin, has, apis, models, spare, main, coder, paid, search: this.get('search') && has.includes('openrouter'), google: this.apps(), github: this.get('github')?.slug || '', ...(admin ? { fresh: !this.has('instructions'), works: Object.fromEntries(Object.keys(w).filter(p => w[p].full && w[p].list.length).map(p => [p, w[p].list.filter(m => !m.down).map(m => m.id)])) } : {}) };
   }
   // The last time a service refused the owner's key or had no more to give: { "openrouter chat": { status, day, why, t } }.
   limit(k, x) { const { [k]: old, ...rest } = this.get('limits'); if (x || old) this.put('limits', x ? { ...rest, [k]: x } : rest); }
@@ -68,19 +68,22 @@ export class Shared {
   apps() { const g = this.get('google'); return !!g.id && g.apps !== false; }
   forWriting() { return { models: this.open(), keys: this.get('keys'), apis: this.get('apis'), paid: this.get('paid') }; }
   // What the server needs to write a reply.
-  forRun(admin) { return { admin, open: this.open().map(({ p, id }) => ({ p, id })), spare: this.spare(), limits: Object.keys(this.get('limits')), instructions: this.get('instructions'), keys: this.get('keys'), apis: this.get('apis'), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when }) => ({ id, name, when, files: 0 })) }; }
+  forRun(admin) { return { admin, open: this.open().map(({ p, id }) => ({ p, id })), spare: this.spare(), limits: Object.keys(this.get('limits')), instructions: this.get('instructions'), codeText: this.get('codeText'), keys: this.get('keys'), apis: this.get('apis'), main: this.get('main'), coder: this.get('coder'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when }) => ({ id, name, when, files: 0 })) }; }
   async vapid() { let k = this.get('vapid'); if (!k) { k = await newKeys(); const was = this.get('vapid'); if (was) return was; this.put('vapid', k); } return k; }
   // The same for the admin page, where keys show only their last letters.
   show() {
     const g = this.get('google');
-    return { apis: this.get('apis'), works: this.get('works'), bases: SERVICES, spare: this.spare(), limits: this.get('limits'), instructions: this.get('instructions'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), hidden: this.get('hidden').length, github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret, apps: this.apps() } };
+    return { apis: this.get('apis'), works: this.get('works'), bases: SERVICES, spare: this.spare(), limits: this.get('limits'), instructions: this.get('instructions'), codeText: this.get('codeText'), coder: this.get('coder'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), hidden: this.get('hidden').length, github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret, apps: this.apps() } };
   }
   set(x) {
     if (str(x.instructions, 40000) && !(x.first && this.has('instructions'))) this.put('instructions', x.instructions);
+    if (str(x.codeText, 20000)) this.put('codeText', x.codeText);
     for (const k of ['paid', 'search', 'paint']) if (typeof x[k] === 'boolean') this.put(k, x[k]);
     if (Object.hasOwn(SPARE, x.spare?.p || '')) this.put('spare', [...this.get('spare').filter(p => p !== x.spare.p), ...(x.spare.on === true ? [x.spare.p] : [])]);
     if (Number.isInteger(x.daily) && x.daily > 0 && x.daily <= 10000) this.put('daily', x.daily);
-    if (x.main && str(x.main.p, 20) && str(x.main.id, 200) && str(x.main.name, 200)) { const { p, id, name, sees, makes, tools, quick } = x.main; this.put('main', { p, id, name, ...(sees ? { sees, makes, tools, quick } : {}) }); }
+    // coder: another model for the coding agent, or null for the same one.
+    if (x.coder === null) this.put('coder', null);
+    for (const k of ['main', 'coder']) if (x[k] && str(x[k].p, 20) && str(x[k].id, 200) && str(x[k].name, 200)) { const { p, id, name, sees, makes, tools, quick } = x[k]; this.put(k, { p, id, name, ...(sees ? { sees, makes, tools, quick } : {}) }); }
     if (x.open && typeof x.open === 'object') this.putOpen(x.open);
     if (x.works && typeof x.works === 'object') { const r = this.putWorks(x.works); if (r.error) return r; }
     if (x.github === null) this.put('github', null);
@@ -109,6 +112,7 @@ export class Shared {
     if (!l.length && OWN.test(p)) { // without a key, a service that the owner added is gone
       this.put('apis', this.get('apis').filter(a => a.id !== p)); this.limit(p + ' chat');
       if (this.get('main').p === p) this.put('main', START.main);
+      if (this.get('coder')?.p === p) this.put('coder', null);
     }
     return {};
   }
@@ -127,7 +131,7 @@ export function may(cfg, picks, p, what, body) {
   if (what !== 'chat') return !!cfg.paint && p === 'pollinations';
   const id = body?.model; if (typeof id !== 'string' || body.models) return false;
   if (body.plugins) return p === 'openrouter' && !!cfg.search && CHEAP.test(id) && body.max_tokens <= 64;
-  if ((cfg.main.p === p && cfg.main.id === id) || (p === 'openrouter' && FREE.test(id))) return true;
+  if ([cfg.main, cfg.coder].some(m => m?.p === p && m.id === id) || (p === 'openrouter' && FREE.test(id))) return true;
   if (cfg.open?.some(m => m.p === p && m.id === id)) return true; // the owner lets users choose it
   if (cfg.spare?.includes(p) && isSpare(p, id)) return true;
   const paid = Object.values(picks?.paid || {}).flat();

@@ -35,3 +35,17 @@ py/docx.whl               python-docx           MIT         https://github.com/p
 py/pptx.whl               python-pptx           MIT         https://github.com/scanny/python-pptx
 py/pypdf.whl              pypdf 7.4.2           BSD-3       https://github.com/py-pdf/pypdf
 py/xlsxwriter.whl         XlsxWriter            BSD-2       https://github.com/jmcnamara/XlsxWriter
+shell/bash.js             just-bash 3.6.5       Apache-2.0  https://github.com/vercel-labs/just-bash
+                          with fflate (MIT), diff (BSD-3), turndown (MIT), sprintf-js (BSD-3)
+shell/node.js             sucrase 3.35.1        MIT         https://github.com/alangpierce/sucrase
+                          with browserify's versions of Node's modules (MIT)
+shell/wasi.js             browser_wasi_shim 0.4.2  MIT or Apache-2.0  https://github.com/bjorn3/browser_wasi_shim
+shell/lua.js, lua.wasm    wasmoon 1.16.0, Lua 5.4  MIT      https://github.com/ceifa/wasmoon
+shell/sql.js, sql.wasm    sql.js 1.17.0, SQLite    MIT, public domain  https://github.com/sql-js/sql.js
+shell/php.js              php-wasm 0.2.0        Apache-2.0  https://github.com/seanmorris/php-wasm
+shell/ruby.js             @ruby/wasm-wasi 2.11.1   MIT      https://github.com/ruby/ruby.wasm
+shell/go.wasm.gz          Yaegi 0.16.3          Apache-2.0  https://github.com/traefik/yaegi
+                          built with GOOS=wasip1 GOARCH=wasm. One change: in cmd/yaegi/run.go, os.Args is set to rflag.Args().
+
+Loaded from cdn.jsdelivr.net when they are first used, not kept here:
+Pyodide (MPL-2.0), PHP (PHP License), Ruby (Ruby License or BSD-2), @yowasp/clang (ISC) with LLVM (Apache-2.0 with LLVM exceptions)

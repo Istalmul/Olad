@@ -8,8 +8,8 @@
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#fcfcfc">
 <meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0d0d0d">
 <!-- The page may only talk to its own server, which passes calls on to the AI services, and to OpenRouter for keys that a user added.
-     jsdelivr.net gives the Python that draws pictures; draw.js checks every file from it. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; manifest-src 'self'; connect-src 'self' https://openrouter.ai https://cdn.jsdelivr.net/pyodide/ blob: data:; base-uri 'none'; form-action https://github.com/settings/apps/new">
+     jsdelivr.net gives the Python that draws pictures, and the big languages of the coding agent; draw.js and shell.js check every file from it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; manifest-src 'self'; connect-src 'self' https://openrouter.ai https://cdn.jsdelivr.net/pyodide/ https://cdn.jsdelivr.net/npm/@yowasp/ https://cdn.jsdelivr.net/npm/@ruby/ https://cdn.jsdelivr.net/npm/php-wasm@0.2.0/ blob: data:; base-uri 'none'; form-action https://github.com/settings/apps/new">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%230d0d0d'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-180.png">
@@ -31,6 +31,7 @@
 <link rel="modulepreload" href="/links.js">
 <link rel="modulepreload" href="/projects.js">
 <link rel="modulepreload" href="/admin.js">
+<link rel="modulepreload" href="/code.js">
 <link rel="modulepreload" href="/device.js">
 <link rel="modulepreload" href="/prefs.js">
 <script type="module" src="/app.js"></script>
@@ -82,6 +83,7 @@
       <button id="libBtn"></button>
       <button id="diskBtn"></button>
       <button id="tasksBtn"></button>
+      <button id="codeBtn"></button>
       <button id="custBtn"></button>
     </div>
     <nav id="projNav" aria-label="Projects"><button id="newProj" class="row"></button><div id="projs"></div></nav>
@@ -101,6 +103,7 @@
     <button id="where" hidden></button>
     <button id="new2" class="icon" aria-label="New chat"></button>
   </header>
+  <nav id="codeTabs" class="seg" aria-label="Show" hidden></nav>
   <div id="log"></div>
   <form id="form">
     <div id="warn" role="status" hidden></div>
@@ -123,6 +126,7 @@
     </div>
   </form>
   <input id="pick" type="file" multiple hidden>
+  <section id="work" aria-label="Workspace" hidden></section>
 </main>
 
 <dialog id="view" aria-labelledby="viewTitle">

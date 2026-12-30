@@ -9,6 +9,7 @@ import { goodKey, known, send } from './services.js';
 import { seal, unseal } from './seal.js';
 import { OWN } from './apis.js';
 import { open } from './tasks.js';
+import { CODER, PLAIN } from './coder.js';
 import { okHead, fromFiles } from './getskill.js';
 import { alone, canAlone } from './alone.js';
 
@@ -34,7 +35,7 @@ export class Run {
     if (!has(job) || !keys || !Object.values(keys).every(l => Array.isArray(l) && l.length < 20 && l.every(goodKey)) || typeof job.model !== 'string' || ![...(job.next || []), ...(job.state?.next || []), job.state?.use || job].every(has) || JSON.stringify(job.sys || '').length > 2e5) return null;
     if (this.live) return this.watch(key); // the same request came twice at the same moment
     this.live = true; this.key = key; this.ctl = new AbortController; this.text = ''; this.hit = false; this.pics = []; this.was = { c: '', t: '', m: '' };
-    const { cfg } = this.shared; learn(cfg.apis); this.lab = !!(cfg.admin && job.lab); this.secret = this.lab ? [] : cfg.instructions.split('\n').map(l => l.trim()).filter(l => l.length > 24);
+    const { cfg } = this.shared; learn(cfg.apis); this.lab = !!(cfg.admin && job.lab); this.secret = this.lab ? [] : (cfg.instructions + (job.code ? '\n' + cfg.codeText : '')).split('\n').map(l => l.trim()).filter(l => l.length > 24);
     this.msg = { ...job.msg, content: job.msg?.content || '' };
     if (this.locked) this.storage.put('lock', this.locked, { allowUnconfirmed: true }); // a scheduled task: its key opens with the user's login
     // The alarm keeps this object awake while the reply is written, and tells afterwards if it was cut off.
@@ -57,8 +58,8 @@ export class Run {
     }, p => (keys[p] || []).flatMap(k => k === SHARE ? cfg.keys[p] || [] : [k]));
     ask.quiet = !this.lab;
     if (ask.sys) {
-      const mine = cfg.instructions.trim() && [cfg.instructions.trim(), this.lab ? '' : PRIVATE].filter(Boolean).join('\n\n');
-      if (mine) for (const k of ['tools', 'plain']) ask.sys[k] = ask.sys[k].map(s => [mine, s].filter(Boolean).join('\n\n'));
+      const own = [cfg.instructions.trim(), ask.code ? cfg.codeText.trim() : ''].filter(Boolean).join('\n\n'), mine = own && [own, this.lab ? '' : PRIVATE].filter(Boolean).join('\n\n');
+      for (const k of ['tools', 'plain']) ask.sys[k] = ask.sys[k].map(s => [mine, ask.code && (k === 'tools' ? CODER : PLAIN), s].filter(Boolean).join('\n\n'));
     }
     const links = connect(apps, { files: this.files, bridge: this.bridge, self: this.self, zone, signal, chat, words: ask.words, sees: ask.sees?.includes('image'), look: ask.look === true, voice: job.voice && chat });
     this.voiced = job.voice === true; this.links = links; this.phoned = !!ask.state?.phone; let end, here = false;

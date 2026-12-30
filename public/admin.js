@@ -136,6 +136,7 @@ export function adminPage(x) {
       return `<h3>Models that users can choose</h3><p>${all.length ? 'Only models that answered a test are here. Turn on as many as you want. Automatic picks the best of them for each task.' : 'None yet, so users see no model names. Add an API key, and Olad puts the models that work here.'}</p>${testing ? `<p class="hint" role="status" data-now>${progress()}</p>` : ''}
         ${all.map(([p, w]) => { const n = w.list.filter(m => m.on && !m.down).length; return `<div class="svc"><h3>${esc(SERVICES[p].name)}<br><small>${n} of ${w.list.length} on</small></h3><button class="line" data-all="${p}">${n ? 'Turn all off' : 'Turn all on'}</button></div><ul class="rows">${w.list.map(m => `<li><span><b>${esc(m.name)}</b><small>${m.down ? 'Stopped working. Users do not see it.' : [m.pay ? 'may cost credit' : '', m.sees.includes('image') ? 'understands pictures' : ''].filter(Boolean).join(' · ')}</small></span><label class="switch"><input type="checkbox" role="switch" data-open="${p}" data-m="${esc(m.id)}" aria-label="${esc(m.name)}" ${m.on && !m.down ? 'checked' : ''} ${m.down ? 'disabled' : ''}></label></li>`).join('')}</ul>`; }).join('')}
         <button class="line" id="mMore">Add another model</button><h3>First model</h3><p>Users get this one until they choose another.</p><ul class="rows"><li><span><b>${esc(A.main.name)}</b><small>${A.main.p === 'auto' ? 'Olad picks the best model for each task, and another when one fails' : esc(SERVICES[A.main.p]?.name || A.main.p)}</small></span><button class="line" id="mPick">Change</button></li></ul>
+        <ul class="rows"><li><span><b>Coding agent: ${esc(A.coder?.name || 'the same model')}</b><small>A stronger model writes better code and long projects. ${A.coder ? esc(SERVICES[A.coder.p]?.name || 'Olad picks the best model') : 'Free models often stop in the middle of big jobs'}</small></span>${A.coder ? '<button class="line" id="cSame">Use the same</button>' : ''}<button class="line" id="cPick">Change</button></li></ul>
         ${sw('paid', A.paid, 'Let Automatic use paid models', 'Better answers, above all for websites and code. It spends the credit of the keys for all users.')}
         ${sw('search', A.search, 'Web search for users', 'Uses your OpenRouter credit, about $0.01 for each search. Opening websites is always free.')}
         ${sw('paint', A.paint, 'Pictures from Pollinations for users', 'Uses your Pollinations balance. When this is off, users get Cloudflare’s free picture model.')}
@@ -143,6 +144,7 @@ export function adminPage(x) {
     },
     train() {
       return `<p>Olad follows this in every chat, with every user. Only you can see it. Changes work from the next message on.</p><label for="aText">Overall instructions</label><textarea id="aText" rows="14" maxlength="40000" placeholder="For example: who Olad is, how it speaks, what it knows about your business, and what it should always or never do.">${esc(A.instructions)}</textarea><p class="hint"><span id="aSaved" role="status"></span></p>
+        <label for="aCode">For the coding agent only</label><textarea id="aCode" rows="8" maxlength="20000" placeholder="For example: the design style you like, the languages to prefer, and how to name things.">${esc(A.codeText || '')}</textarea><p class="hint">Olad already has a coding guide of its own. This comes on top of it, and only in coding sessions.</p>
         <p class="hint">This trains how Olad behaves. It does not change the AI model itself. Users can add their own instructions on top, for their own chats.</p><button class="line" data-go="skills">Skills: know-how for special tasks</button>`;
     },
     skills() {
@@ -164,10 +166,10 @@ export function adminPage(x) {
         <p class="err" id="gErr" role="alert" hidden></p><button class="solid" id="gOk">Save</button></form>${g.id ? '<p class="hint" style="margin-top:14px">If you empty the client ID, people who signed up with Google cannot log in until you add it again.</p>' : ''}`;
   }
   function draw() { if (timer) return; const y = $('adm').scrollTop; $('admBody').innerHTML = VIEW[tab](); $('adm').scrollTop = y; if (tab === 'keys') link(); if (tab === 'skills') x.skills.sift(); }
-  function flush() { if (!timer) return; clearTimeout(timer); timer = 0; const v = $('aText')?.value; if (v !== undefined && v !== A.instructions) return api('admin/set', { instructions: v }).then(r => { A = r; if ($('aSaved')) $('aSaved').textContent = 'Saved for all users.'; }, e => toast(e?.error || 'The instructions could not be saved. Try again.')); }
+  function flush() { if (!timer) return; clearTimeout(timer); timer = 0; const v = $('aText')?.value, c = $('aCode')?.value; if (v !== undefined && (v !== A.instructions || c !== A.codeText)) return api('admin/set', { instructions: v, codeText: c }).then(r => { A = r; if ($('aSaved')) $('aSaved').textContent = 'Saved for all users.'; }, e => toast(e?.error || 'The instructions could not be saved. Try again.')); }
   $('adm').addEventListener('close', flush);
   $('admBody').addEventListener('input', e => {
-    if (e.target.id === 'aText') { $('aSaved').textContent = ''; clearTimeout(timer); timer = setTimeout(flush, 900); }
+    if (e.target.id === 'aText' || e.target.id === 'aCode') { $('aSaved').textContent = ''; clearTimeout(timer); timer = setTimeout(flush, 900); }
     if (e.target.id === 'kUrl') e.target.dataset.v = e.target.value;
     if (e.target.id === 'kText' && !$('kName').value && !$('kUrl').dataset.v) { const p = KEYED.find(p => SERVICES[p].like?.test(e.target.value.trim())); if (p) { $('kSvc').value = p; link(); } }
   });
@@ -183,7 +185,7 @@ export function adminPage(x) {
     else if (d.test) test(d.test);
     else if (d.try) { if (!x.lab) { try { sessionStorage.setItem('olad.try', d.try); } catch {} location.href = '/admin'; return; } $('adm').close(); x.openModels('', d.try); }
     else if (d.go) to(d.go);
-    else if (b.id === 'mPick') x.openModels('', '', true); else if (b.id === 'mMore') x.openModels('', '', 'add');
+    else if (b.id === 'mPick') x.openModels('', '', true); else if (b.id === 'mMore') x.openModels('', '', 'add'); else if (b.id === 'cPick') x.openModels('', '', 'coder'); else if (b.id === 'cSame') set({ coder: null });
     else if (d.all) run('set', { open: { p: d.all, on: !A.works[d.all].list.some(m => m.on && !m.down) } });
     else if (d.drop) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Remove'; }, 3000); } else if (await run('unkey', { p: d.drop, i: +d.i })) toast('Removed.'); }
     else if (b.id === 'kMove') {

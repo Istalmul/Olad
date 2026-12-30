@@ -101,6 +101,7 @@ main>header .icon{background:var(--raise);border:1px solid var(--line);border-ra
 @keyframes blink{0%,95%,to{transform:none}97.5%{transform:scaleY(.08)}}
 @media(max-width:560px){.hello .starts{grid-template-columns:1fr 1fr}.hello .starts button{grid-column:auto!important;min-height:60px;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:10px 16px}.hello .starts button:last-child:nth-child(odd){grid-column:1/-1!important}.hello:has(.big){gap:18px}.hello:has(.big) h2{font-size:clamp(28px,7.6vw,40px)}}
 .deck{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:2px 4px 12px}.deck button{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:14px;min-height:84px;padding:14px;border-radius:22px;background:var(--fill);font-weight:500;line-height:1.2}#devBody .eyeCard{margin-bottom:14px}#lForm .eyeCard{margin-bottom:18px;padding-bottom:26px}#lForm:has(.eyeCard) .solid{width:100%;min-height:54px;border-radius:28px}#lForm p{overflow-wrap:anywhere}.hello>.eyeCard:not(.big){max-width:600px;margin:0 auto}aside .eyeCard{width:calc(100% - 8px);margin:2px 4px 8px}
+#custBtn,.coding #codeBtn{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;min-height:54px}
 @media(hover:hover){.deck button:hover{background:var(--me)}}
 .starts button{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--raise);font-weight:500}
 .starts svg{color:var(--brand)}
@@ -350,6 +351,35 @@ body:not(.lab):not(.pick) #model,body:not(.lab) #teamBtn,.lab #projNav,.lab #tas
 #chats .new .open{font-weight:650}#chats .new .open::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--brand);margin-right:8px;vertical-align:2px}
 #tasksBody>.solid{margin:4px 0 12px}#tasksBody .rows .line{flex:none}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.field label{display:block;font-weight:600;margin:0 0 6px}#tForm .switch{margin:0 0 18px}#tForm .btns{margin-bottom:12px}#tForm #tGone{margin-left:-14px}
 
+/* The coding agent: a chat, and beside it the workspace. On a phone, tabs switch between them. */
+#codeTabs{margin:0 14px 8px;flex:none}#codeTabs button{flex:1}
+#work{container-type:inline-size;min-height:0;overflow:hidden;border-top:1px solid var(--line);background:var(--bg)}
+.hello .btns{justify-content:center}
+.coding #libBtn,.coding #diskBtn,.coding #tasksBtn,.coding #projNav{display:none}
+.working.panel #log,.working.panel #form{display:none}.working #work{flex:1}
+#work .bar{display:flex;align-items:center;gap:2px;padding:4px 6px 4px 14px;border-bottom:1px solid var(--line);min-height:53px;flex:none}
+#work .bar>small,#work .bar>b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#work .bar>b{font:500 14px Jet,monospace;direction:rtl;text-align:left}
+#work .back svg{transform:rotate(180deg)}#work .bar .line{border:0;color:var(--soft)}#work .bar .line.bad{color:var(--bad)}
+.ide,.show,.term{height:100%;display:flex;flex-direction:column;}
+.ide .side,.ide .edit{display:flex;flex-direction:column;flex:1;min-height:0}.ide .edit{display:none}.ide.one .side{display:none}.ide.one .edit{display:flex}
+.ide .list{overflow:auto;padding:8px;flex:1}.ide .none,.term .none{padding:16px;margin:0}
+.ide .list button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:0 10px;font-size:15px}.ide .list svg{width:18px;height:18px;color:var(--soft)}
+.ide .list span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ide .list [aria-expanded=true] svg{transform:rotate(90deg)}.ide .list [aria-current]{background:var(--me)}
+.ide .d1{padding-left:28px!important}.ide .d2{padding-left:46px!important}.ide .d3{padding-left:64px!important}.ide .d4{padding-left:82px!important}.ide .d5,.ide .d6{padding-left:100px!important}
+.ide .body{flex:1;min-height:0;overflow:auto;display:flex}.ide .body img{max-width:100%;margin:auto;padding:16px}
+.ide textarea{border:0;border-radius:0;background:none;font:14px/1.65 Jet,ui-monospace,monospace;padding:14px 16px;resize:none;flex:1;height:100%;outline:0;tab-size:2}
+.show .oops{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-top:1px solid var(--line);font-size:14px}.show .oops span{flex:1;overflow-wrap:anywhere;max-height:66px;overflow:auto}.show .oops button{color:var(--brand);font-weight:600;flex:none}
+.term .out{flex:1;min-height:0;overflow:auto;padding:14px 16px;font:13.5px/1.6 Jet,ui-monospace,monospace;outline-offset:-2px}.term .out>div{margin-bottom:14px}.term .out b{font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}.term i{font-style:normal;color:var(--brand)}
+.term pre{margin:2px 0 0;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--soft)}.term .none{font:15px/1.5 Hanken,sans-serif;padding:0}
+.term form{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 6px max(6px,env(safe-area-inset-bottom)) 16px}.term form label{color:var(--brand);font-family:Jet,monospace}.term input{border:0!important;background:none!important;font:15px Jet,monospace!important;padding:0!important;outline:0}
+@container(min-width:620px){.ide{flex-direction:row}.ide>.side,.ide.one>.side{display:flex;flex:0 0 230px;border-right:1px solid var(--line)}.ide>.edit{display:flex}.ide .back{display:none}}
+@media(min-width:1100px){
+.working main{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(380px,1fr) minmax(0,1.35fr)}
+.working main>header,.working #log,.working #form{grid-column:1}.working #log{grid-row:2}.working #form{grid-row:3}.working.panel #log,.working.panel #form{display:block}
+.working #codeTabs{grid-area:1/2;margin:10px 14px;align-self:center;justify-self:start}.working #codeTabs button{padding:0 18px}
+.working #work{grid-area:2/2/4/3;border-left:1px solid var(--line)}
+}
+@container(max-width:619px){.show [data-w=phone]{display:none}}
 /* Full access to this device (device.js). Amber, so that nobody misses that it is on. */
 #dev{display:flex;align-items:center;gap:8px;color:var(--soft);font-size:15px;font-weight:500;padding:0 12px}#dev svg{width:19px;height:19px}#dev span,#web span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dev.on{color:var(--warn);font-weight:600}

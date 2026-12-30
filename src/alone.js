@@ -4,7 +4,7 @@ import { mark } from '../public/mark.js';
 import { keepMade, ready } from '../public/made.js';
 const NAMES = /^(draw_picture|run_code|make_file)$/, FORMATS = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }, KINDS = { pdf: 'PDF file', word: 'Word file', slides: 'PowerPoint file', deck: 'PDF presentation' };
 const MOST = 6e6; // bytes that go into one job
-export const canAlone = calls => calls.every(c => NAMES.test(c.function.name));
+export const canAlone = calls => calls.length > 0 && calls.every(c => NAMES.test(c.function.name));
 
 /* x: { msg, kit: files of the skills in use, bring: { from, loose, pics, folder }, sees, picture, note, state,
         files(op, x), bytes(path) from the user's folders, old(file) from the chat, browse(job) runs it in Cloudflare's browser }
