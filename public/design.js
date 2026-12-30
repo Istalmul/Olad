@@ -1,6 +1,5 @@
-// The looks of documents and presentations, and what both are made of: colours, fonts, number cards, charts and covers.
-// The AI (or a file made straight from the chat) gives Markdown. read() turns it into blocks, and docs.js and slides.js
-// lay them out. So a file looks designed with any model, and its look can be changed later without the model.
+// What documents and presentations are made of: fonts, colours, blocks of a text, charts and drawing. It holds no ready
+// designs: those come from the AI, either as a whole file in HTML (free.js) or as a design for a text (dress.js).
 import { parse, plain, esc } from './md.js';
 
 /* ---- Fonts. The files are in /fonts/doc. "office" is the font that Word and PowerPoint use, because everybody has it. ---- */
@@ -33,48 +32,15 @@ export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) 
 const strong = (c, on = '#ffffff', need = 4.6) => { const to = lum(on) > .4 ? '#000000' : '#ffffff'; for (let k = 0; k < 1; k += .06) { const x = mix(c, to, k); if (contrast(x, on) >= need) return x; } return to; };
 const hue = h => { const [r, g, b] = rgb(h), m = Math.max(r, g, b), d = m - Math.min(r, g, b); return !d ? 0 : 60 * (m === r ? ((g - b) / d + 6) % 6 : m === g ? (b - r) / d + 2 : (r - g) / d + 4); };
 
-// series: the chart colours in their order, checked for colour-blind readers.
-export const LOOKS = {
-  modern: { name: 'Modern', about: 'indigo and clean, for most things', head: 'Jakarta', body: 'Inter', office: ['Calibri', 'Calibri'], ink: '#111633', dark: '#111a4a', series: ['#3b54e6', '#0e9f9a', '#e0862b', '#c2408f'], art: 'tiles' },
-  executive: { name: 'Executive', about: 'navy and gold with a serif, for business, finance and law', head: 'SerifDisplay', body: 'Inter', office: ['Georgia', 'Calibri'], ink: '#142033', dark: '#0f2342', series: ['#1f5fa8', '#b8862b', '#0f9471', '#a03fb5'], art: 'rings', glow: '#d9b15f' },
-  editorial: { name: 'Editorial', about: 'a magazine in white and wine red, for stories, essays and culture', head: 'SerifDisplay', body: 'Serif', office: ['Georgia', 'Georgia'], ink: '#1d1a1b', dark: '#5e1526', series: ['#a8324a', '#008c9a', '#c98a1b', '#5b5fc7'], art: 'type', light: true },
-  fresh: { name: 'Fresh', about: 'green and friendly, for health, food, farming, nature and schools', head: 'Jakarta', body: 'Inter', office: ['Calibri', 'Calibri'], ink: '#12291f', dark: '#0c3f2b', series: ['#1b8a5a', '#d9932b', '#3c6fd1', '#b4487f'], art: 'hills' },
-  bold: { name: 'Bold', about: 'large and loud in orange and black, for pitches, events and youth', head: 'Grotesk', body: 'Inter', office: ['Arial', 'Arial'], ink: '#141210', dark: '#e8471c', series: ['#e8471c', '#2b5bd7', '#0f9d7a', '#a03fb5'], art: 'bars' },
-  sunset: { name: 'Sunset', about: 'plum and amber, for beauty, fashion, travel and celebrations', head: 'SerifDisplay', body: 'Inter', office: ['Georgia', 'Calibri'], ink: '#2a1230', dark: '#3d1040', series: ['#b83280', '#e08a1e', '#2c7fb8', '#5b9a3c'], art: 'sun' },
-  plain: { name: 'Plain', about: 'black on white without decoration, for letters, contracts and forms', head: 'Inter', body: 'Inter', office: ['Calibri', 'Calibri'], ink: '#16181d', dark: '#23262e', series: ['#3458a4', '#c0782a', '#0f9471', '#a03fb5'], art: 'type', light: true, sober: true },
-};
-const FITS = [
-  ['plain', /\b(dear (sir|madam|mr|mrs|ms|hiring)|yours (faithfully|sincerely)|affidavit|agreement between|terms and conditions|hereby|curriculum vitae|work experience|r[ée]sum[ée])\b/i],
-  ['executive', /\b(invoice|quarterly|revenue|shareholders?|board of directors|investment|audit|balance sheet|company profile|business plan|proposal|legal|policy)\b/i],
-  ['fresh', /\b(health|nutrition|recipe|farm(ing|ers?)?|agricultur\w+|climate|environment\w*|plants?|hospital|patients?|lesson|pupils?)\b/i],
-  ['sunset', /\b(wedding|birthday|fashion|beauty|salon|perfume|makeup|travel|holiday|honeymoon)\b/i],
-  ['bold', /\b(start-?up|festival|concert|music|football|sports?|gaming|hackathon|launch)\b/i],
-  ['editorial', /\b(once upon a time|chapter (one|1)|poems?|novel|essay|short story|memoir|history of)\b/i],
-];
-// The look with this name or, without one, the one that fits the text.
-export function lookOf(name, md = '', accent, seed) {
-  if (name?.own) return finish({ key: 'own', ...LOOKS.modern, ...name.own });
-  if (!Object.hasOwn(LOOKS, String(name).toLowerCase()) && seed) return invent(md, accent, seed);
-  const key = Object.hasOwn(LOOKS, String(name).toLowerCase()) ? String(name).toLowerCase() : (FITS.find(([, r]) => r.test(md.slice(0, 3000))) || ['modern'])[0], l = { key, ...LOOKS[key] };
-  if (/^#[0-9a-f]{6}$/i.test(accent || '')) { accent = strong(accent.toLowerCase(), '#ffffff', 3); l.series = [accent, ...l.series.filter(c => { const d = Math.abs(hue(c) - hue(accent)); return Math.min(d, 360 - d) > 35; })].slice(0, 4); l.dark = l.art === 'bars' ? accent : mix(accent, '#0a0a14', .62); l.glow &&= null; }
-  return finish(l);
-}
-function finish(l) {
+// The colours and fonts for a Word file and a chart. Without a design from the AI: black on white.
+const NONE = { head: 'Inter', body: 'Inter', office: ['Calibri', 'Calibri'], ink: '#16181d', dark: '#23262e', series: ['#3458a4', '#c0782a', '#0f9471', '#a03fb5'], light: true, sober: true };
+export function lookOf(own, accent) {
+  const l = { ...(own || NONE) }, a = /^#[0-9a-f]{6}$/i.test(accent || '') && !own && strong(accent.toLowerCase(), '#ffffff', 3); if (a) l.series = [a, ...l.series.slice(1)];
+
   // The thin lines of the display letters need size, so smaller headings use the plain serif.
   l.sub = l.head === 'SerifDisplay' ? 'Serif' : l.head; l.accent = l.series[0]; l.link = strong(l.accent); l.second = l.series[1]; l.tint = mix(l.accent, '#ffffff', .92); l.line = mix(l.ink, '#ffffff', .84); l.soft = strong(mix(l.ink, '#ffffff', .4));
-  l.on = strong('#ffffff', l.dark, 4); l.onSoft = strong(mix(l.on, l.dark, .28), l.dark, 4.5); l.glow ||= mix(l.accent, '#ffffff', .35);
+  l.on = strong('#ffffff', l.dark, 4); l.onSoft = strong(mix(l.on, l.dark, .28), l.dark, 4.5);
   return l;
-}
-
-// A look of its own for each file: the number makes the colours, the fonts and the art, and the text decides how serious they are.
-const HUES = ['#3b54e6', '#1b8a5a', '#b83280', '#0f7f8c', '#c2410c', '#6d3fc0', '#a8324a', '#1f5fa8', '#8a6a12', '#0b7a75', '#d1366b', '#4d7c0f', '#9a4a1f', '#334e8c', '#7a2e8e', '#b45309'];
-const PAIRS = [['Jakarta', 'Inter'], ['Playfair', 'Lora'], ['Montserrat', 'Montserrat'], ['Oswald', 'Inter'], ['SerifDisplay', 'Inter'], ['Grotesk', 'GroteskText'], ['Josefin', 'Nunito'], ['Lora', 'Inter'], ['Nunito', 'Nunito'], ['Cormorant', 'Lora'], ['Anton', 'Inter'], ['Playfair', 'JakartaText']];
-const CALM = { plain: 1, executive: 1, editorial: 1 }, SERIOUS = [1, 2, 4, 7, 9, 11];
-export function invent(md, accent, seed) {
-  let q = seed >>> 0 || 1; const next = k => (q = (Math.imul(q, 1664525) + 1013904223) >>> 0, Math.floor(q / 2 ** 32 * k)), fit = FITS.find(([, r]) => r.test(md.slice(0, 3000)))?.[0], calm = CALM[fit];
-  const [head, text] = PAIRS[calm ? SERIOUS[next(SERIOUS.length)] : next(PAIRS.length)], body = fontFor(text, md), c = /^#[0-9a-f]{6}$/i.test(accent || '') ? strong(accent.toLowerCase(), '#ffffff', 3) : HUES[next(HUES.length)], far = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d) > 40; };
-  const start = next(4), rest = ['#0e9f9a', '#e0862b', '#c2408f', '#3c6fd1'], more = rest.map((_, i) => rest[(i + start) % 4]).filter(x => far(x, c)), arts = calm ? ['rings', 'type', 'frame', 'waves'] : ['tiles', 'rings', 'hills', 'bars', 'sun', 'waves', 'frame', 'dots'], a = fit === 'plain' ? 'type' : arts[next(arts.length)];
-  return finish({ key: 'own', name: 'Own design', head, body, office: [OFFICE[head], OFFICE[body]], ink: mix(c, '#101014', .86), dark: a === 'bars' ? strong(c, '#ffffff', 4.6) : mix(c, '#0a0a14', .5 + next(4) * .08), series: [c, ...more].slice(0, 4), art: a, ...(a === 'type' ? { light: true } : {}), ...(fit === 'plain' ? { sober: true } : {}) });
 }
 
 /* ---- Reading ---- */
@@ -130,11 +96,11 @@ function special(b) {
   return b;
 }
 // "```chart bar": the words after the first one are kept, because md.js drops them. HTML comments other than page breaks go.
-export function read(src, seed) {
+export function read(src) {
   const { meta, md } = front(src), info = [];
   const text = md.replace(/^(\s*(?:```+|~~~+)[ \t]*)([\w-]+)[ \t]+([^\n`]+)$/gm, (_, a, l, x) => { info.push(x); return `${a}${l}~${info.length - 1}`; }).replace(/<!--(?!\s*page ?break)[^]*?-->/gi, '');
   const blocks = parse(text).map(b => { if (b.t === 'code') { const m = b.lang.match(/^(.*)~(\d+)$/); if (m) b = { ...b, lang: m[1], info: info[m[2]] }; } return special(b); });
-  return { meta, blocks, look: lookOf(meta.look, md, meta.accent, seed) };
+  return { meta, blocks };
 }
 export const wordsOf = blocks => blocks.map(b => b.runs ? plain(b.runs) : b.blocks ? wordsOf(b.blocks) : b.items ? b.items.map(i => i.blocks ? wordsOf(i.blocks) : Object.values(i).join(' ')).join(' ') : b.rows ? [b.head, ...b.rows].flat().map(plain).join(' ') : b.text || '').join(' ');
 export { textRuns };
@@ -229,24 +195,3 @@ export function chartShapes(c, look, w, h, size = 9.5) {
   return out;
 }
 
-/* ---- Art for covers. Fills w by h; the same title gives the same picture. ---- */
-export function art(look, w, h, seed = '') {
-  let q = 7; for (const ch of seed) q = (q * 31 + ch.codePointAt(0)) >>> 0; const rnd = () => (q = (q * 1664525 + 1013904223) >>> 0) / 2 ** 32;
-  const bg = look.light ? '#ffffff' : look.dark, out = [{ k: 'rect', x: 0, y: 0, w, h: h + 1, fill: bg }], tall = h > w, A = look.accent, B = look.second, L = look.glow;
-  if (look.art === 'tiles') {
-    const s = tall ? w / 6 : h / 5, cols = tall ? 6 : 3, rowsN = tall ? 5 : 5, x0 = tall ? 0 : w - s * cols, set = [A, mix(A, look.dark, .45), L, B, mix(A, look.dark, .7)]; let last;
-    for (let r = 0; r < rowsN; r++) for (let c = 0; c < cols; c++) {
-      if (rnd() < (tall ? r * .16 : (cols - 1 - c) * .22)) continue; let f; do f = set[Math.floor(rnd() * set.length)]; while (f === last); last = f; const x = x0 + c * s, y = r * s, k = Math.floor(rnd() * 5);
-      if (k === 0) out.push({ k: 'rect', x, y, w: s, h: s, fill: f }); else if (k === 1) out.push({ k: 'circle', x: x + s / 2, y: y + s / 2, r: s / 2, fill: f });
-      else { const [a, b, d] = [[x, y, 1], [x + s, y, 0], [x + s, y + s, 1], [x, y + s, 0]][k === 4 ? 0 : k - 1 + (rnd() > .5 ? 1 : 0)], sx = a === x ? 1 : -1, sy = b === y ? 1 : -1; out.push({ k: 'path', d: `M${n(a)} ${n(b)}H${n(a + s * sx)}A${n(s)} ${n(s)} 0 0 ${d} ${n(a)} ${n(b + s * sy)}Z`, fill: f }); }
-    }
-  } else if (look.art === 'rings') { const cx = tall ? w * .92 : w * .9, cy = tall ? h * .16 : h * .28, r0 = Math.min(w, h) * .1; for (let i = 0; i < 9; i++) out.push({ k: 'circle', x: cx, y: cy, r: r0 * (1 + i * .75), stroke: L, sw: i % 3 ? .7 : 1.6, op: +(1 - i * .09).toFixed(2) }); out.push({ k: 'circle', x: cx, y: cy, r: r0 * .55, fill: L }); }
-  else if (look.art === 'hills') { const y = tall ? 0 : 0, W = tall ? w : w * .42, x = tall ? 0 : w - W, H = tall ? h * .46 : h; out.push({ k: 'rect', x, y, w: W, h: H, fill: mix(A, '#ffffff', .78) }, { k: 'circle', x: x + W * (.3 + rnd() * .4), y: y + H * .36, r: Math.min(W, H) * .17, fill: B });
-    [[.52, mix(A, '#ffffff', .4)], [.66, A], [.82, mix(A, look.dark, .6)]].forEach(([t, f], i) => { const a = y + H * t, d = H * .09 * (i % 2 ? 1 : -1); out.push({ k: 'path', d: `M${n(x)} ${n(a)}C${n(x + W * .3)} ${n(a - d * 2)} ${n(x + W * .6)} ${n(a + d * 2)} ${n(x + W)} ${n(a - d)}V${n(y + H)}H${n(x)}Z`, fill: f }); }); }
-  else if (look.art === 'bars') { const N = tall ? 9 : 8, W = tall ? w : w * .4, x = w - W, bw = W / N; for (let i = 0; i < N; i++) { const t = (tall ? h * .4 : h) * (.18 + .8 * Math.abs(Math.sin(i * .9 + rnd() * 1.2))); out.push({ k: 'rect', x: x + i * bw, y: 0, w: bw * .62, h: t, fill: i % 3 === 1 ? '#ffffff' : '#141210' }); } }
-  else if (look.art === 'waves') { const y = tall ? 0 : 0, base = tall ? h * .44 : h, x0 = tall ? 0 : w * .56, W = w - x0; for (let i = 0; i < 6; i++) { const t = tall ? base * (.3 + i * .12) : h * (.12 + i * .15), d = (tall ? h : h * 1.4) * (.05 + rnd() * .05); out.push({ k: 'path', d: `M${n(x0)} ${n(t + d)}C${n(x0 + W * .25)} ${n(t - d)} ${n(x0 + W * .55)} ${n(t + d * 2)} ${n(w)} ${n(t - d)}`, stroke: [L, A, B][i % 3], sw: [14, 5, 9][i % 3], round: true }); } }
-  else if (look.art === 'frame') { const g = Math.min(w, h) * .045; out.push({ k: 'rect', x: g, y: g, w: w - 2 * g, h: h - 2 * g, stroke: L, sw: 1.2 }); const s = Math.min(w, h) * .16, cx = tall ? w / 2 : w * .8, cy = tall ? h * .27 : h / 2; for (let i = 0; i < 4; i++) out.push({ k: 'path', d: `M${n(cx)} ${n(cy - s * (1.3 - i * .3))}L${n(cx + s * (1.3 - i * .3))} ${n(cy)}L${n(cx)} ${n(cy + s * (1.3 - i * .3))}L${n(cx - s * (1.3 - i * .3))} ${n(cy)}Z`, ...(i === 3 ? { fill: B } : { stroke: L, sw: i ? .8 : 1.6 }) }); }
-  else if (look.art === 'dots') { const cols = tall ? 11 : 9, s = tall ? w / 11 : h / 11, x0 = tall ? 0 : w - s * cols; for (let r = 0; r < (tall ? 10 : 11); r++) for (let c = 0; c < cols; c++) { const k = tall ? 1 - r / 11 : (c + 1) / cols; out.push({ k: 'circle', x: x0 + s * (c + .5), y: s * (r + .5), r: s * .44 * k * (.35 + rnd() * .65), fill: rnd() > .8 ? B : rnd() > .5 ? A : L }); } }
-  else if (look.art === 'sun') { const R = tall ? w * .36 : h * .36, cx = tall ? w * .56 : w * .78, cy = tall ? h * .3 : h * .56; out.push({ k: 'circle', x: cx, y: cy, r: R, fill: B }); for (let i = 0; i < 6; i++) { const y = cy + R * (.05 + i * .17); out.push({ k: 'rect', x: cx - R - 2, y, w: R * 2 + 4, h: R * (.03 + i * .018), fill: look.dark }); } out.push({ k: 'circle', x: cx - R * .72, y: cy - R * .78, r: R * .2, fill: A }); }
-  return out;
-}

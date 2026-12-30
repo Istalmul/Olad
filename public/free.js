@@ -1,6 +1,6 @@
 // Files that the AI designs by itself. It writes HTML with its own CSS, one <section> for each slide or page. The browser
 // lays that out in a hidden frame (layout.html) without scripts or internet. This reads back where everything stands, as shapes and
-// lines of text, and makes a PDF and a PowerPoint file of it with real text. No look or layout of design.js is used.
+// lines of text, and makes a PDF and a PowerPoint file of it with real text.
 import * as ds from './design.js';
 import { toImage, dataUrl } from './files.js';
 import { kindOf } from './mark.js';
@@ -110,7 +110,7 @@ function paginate({ list, win, H, doc }) {
       for (const k of [...e.children]) {
         const s = css(k), r = k.getBoundingClientRect(); if (!r.height || /absolute|fixed/.test(s.position) || /^(BR|STYLE)$/.test(k.tagName)) continue;
         const t = r.top - y0(), b = t + r.height, at = Math.floor((t + 1) / H), end = (at + 1) * H - low; let cross = b > end + 1;
-        if (!cross && /^H[1-6]$/.test(k.tagName) && k.nextElementSibling) { const q = k.nextElementSibling.getBoundingClientRect(); cross = q.top - y0() + Math.min(q.height, 70) > end; }
+        if (!cross && /^H[1-6]$/.test(k.tagName) && k.nextElementSibling) { const q = k.nextElementSibling.getBoundingClientRect(); cross = q.top - y0() + (/^(CHART|FIGURE|IMG|SVG)$/i.test(k.nextElementSibling.tagName) ? Math.min(q.height, H / 2) : Math.min(q.height, 70)) > end; }
         if (!cross) continue;
         const kids = [...k.children].filter(x => !/^(inline|none|contents)/.test(css(x).display)), flows = kids.length && !/^(svg|chart|img|tr|p|figure)$/i.test(k.tagName) && ![...k.childNodes].some(x => x.nodeType === 3 && x.data.trim());
         if (flows && t < end - 60 && (r.height > H * .3 || /^(TABLE|TBODY|UL|OL)$/.test(k.tagName)) && deep < 12) { if (k.tagName === 'TABLE') for (const x of k.querySelectorAll('tr,td,th')) x.style.background = css(x).background; walk(k, deep + 1); }
@@ -143,6 +143,7 @@ async function read(f, p, k) {
     const b = box(e); if (b.w < .3 || b.h < .3) return; const r = corners(c, b.w, b.h), [fill, a] = colour(c.backgroundColor), sides = ['Top', 'Right', 'Bottom', 'Left'].map(s => ({ w: /none|hidden/.test(c[`border${s}Style`]) ? 0 : px(c[`border${s}Width`]), c: colour(c[`border${s}Color`]), s: c[`border${s}Style`] })), lines = sides.map(s => s.w && s.c[1] ? s : { ...s, w: 0 }), some = lines.filter(s => s.w), same = some.length === 4 && some.every(s => s.w === some[0].w && s.c[0] === some[0].c[0]), op = v => { const t = v * o; return t < .995 ? { op: +t.toFixed(3) } : {}; };
     const sh = c.boxShadow !== 'none' && split(c.boxShadow).filter(s => !/inset/.test(s))[0]; let shade;
     if (sh) { const [sc, sa] = colour(sh.match(/^(rgba?\([^)]*\)|\w+\([^)]*\)|#\w+)/)?.[0] || '#000'), [dx, dy, bl, sp] = (sh.replace(/^(\w+\([^)]*\)|#\w+)/, '').match(/-?[\d.]+px/g) || []).map(px); if (sa > .01) { shade = { dx, dy, bl, c: sc, a: sa * o }; const N = bl > 1 ? Math.min(18, Math.max(6, Math.round(bl * .8))) : 1; for (let i = 0; i < N; i++) { const g = (sp || 0) + (N > 1 ? bl * (.8 - 1.5 * i / N) : 0), w = b.w + 2 * g, h = b.h + 2 * g; if (w > 0 && h > 0) put({ ...shape(b.x + dx - g, b.y + dy - g, w, h, r.map(v => v ? Math.max(0, v + g) : N > 1 ? Math.max(0, g) : 0), { fill: sc, op: +(sa * o * (N > 1 ? 1.1 / N * Math.sin(Math.PI * (i + .7) / (N + .6)) * 1.4 : 1)).toFixed(4) }), soft: true }); } } }
+    if (shade && a < .1 && c.backgroundImage === 'none') { const paper = behind(e); if (paper) put(shape(b.x, b.y, b.w, b.h, r, { fill: paper })); } // CSS draws no shadow inside a card without a colour
     // One thick side on a card with round corners follows the corners.
     const edge = some.length === 1 && r.some(Boolean) && a > .98 && c.backgroundImage === 'none' && lines.findIndex(s => s.w);
     if (typeof edge === 'number' && edge >= 0) { const l = lines[edge], d = l.w; put({ ...shape(b.x, b.y, b.w, b.h, r, { fill: l.c[0], ...op(l.c[1]) }), shade }); const q = [[0, d, 0, -d], [0, 0, -d, 0], [0, 0, 0, -d], [d, 0, -d, 0]][edge], cut = [[0, 1], [1, 2], [2, 3], [3, 0]][edge]; put(shape(b.x + q[0], b.y + q[1], b.w + q[2], b.h + q[3], r.map((v, i) => cut.includes(i) ? Math.max(0, v - d) : v), { fill, ...op(a) })); return; }
@@ -156,7 +157,7 @@ async function read(f, p, k) {
     const e = t.parentElement, c = css(e); if (c.visibility === 'hidden') return; const size = px(c.fontSize), face = e.__face || c.fontFamily.match(/Olad(\w+)/)?.[1] || 'Inter', b = +c.fontWeight >= 600, i = c.fontStyle !== 'normal', ls = px(c.letterSpacing); let [fill, a] = colour(c.webkitTextFillColor || c.color);
     if (size < 1) return; if (a < .05) { let g = e; while (g !== p && css(g).backgroundImage === 'none') g = g.parentElement; const m = css(g).backgroundImage.match(/rgba?\([^)]*\)|#\w{3,8}/); if (!m) return; [fill, a] = colour(m[0]); } // letters filled with a gradient
     let turned = false; for (let q = e; q && !turned; q = q.parentElement) turned = !!q.__mx;
-    if (a > .5 && !turned) { const q = rectOf(t), bg = below(q.left - base.left + q.width / 2, q.top - base.top + q.height / 2); if (bg && ds.contrast(fill, bg) < 1.3) fill = lum(bg) > 6 ? '#16181d' : '#ffffff'; } // words that nobody could see
+    if (a > .5 && !turned) { const q = rectOf(t), bg = below(q.left - base.left + q.width / 2, q.top - base.top + q.height / 2); if (bg && ds.contrast(fill, bg) < (px(c.fontSize) < 40 ? 3 : 1.3)) fill = lum(bg) > 6 ? '#16181d' : '#ffffff'; } // words that nobody could see
     let blk = e; while (blk !== p && /^inline$|^contents$/.test(css(blk).display)) blk = blk.parentElement; const up = c.textTransform, change = s => up === 'uppercase' ? s.toLocaleUpperCase() : up === 'lowercase' ? s.toLocaleLowerCase() : up === 'capitalize' ? s.replace(/(^|\s)(\p{L})/gu, (_, x, y) => x + y.toLocaleUpperCase()) : s;
     const r = t.ownerDocument.createRange(), keep = /pre/.test(c.whiteSpace), under = (() => { for (let q = e; q; q = q.parentElement) { const d = css(q).textDecorationLine; if (/underline|line-through/.test(d)) return d; if (q === blk) break; } return ''; })(), link = e.closest('a[href]')?.getAttribute('href'), href = /^(https?:|mailto:|tel:)/i.test(link || '') ? link : undefined, just = css(blk).textAlign === 'justify'; let line = null; const lines = [];
     const push = (s, q, em) => {
@@ -195,7 +196,7 @@ async function read(f, p, k) {
     const src = new XMLSerializer().serializeToString(copy).replace(/url\(#/g, 'url(#' + tag).replace(/href="#/g, 'href="#' + tag); put({ k: 'raw', at: b, fonts: [...fonts], make: pre => { const t = pre ? src.replace(/font-family="/g, `font-family="${pre}`) : src; return o < .995 ? `<g opacity="${o}">${t}</g>` : t; } });
   }
   function graph(e, c, o, put) {
-    const g = ds.chart(e.__text, e.getAttribute('type') || e.className || 'bar'); if (!g) return; const b = box(e), [ink] = colour(c.color), paper = behind(e) || (lum(ink) > 6 ? '#22242c' : '#ffffff'), own = (e.getAttribute('colors') || '').match(/#[0-9a-f]{6}\b/gi) || [], size = Math.max(9, Math.min(16, px(c.fontSize) || 13)); let accent = own[0];
+    const g = ds.chart(e.__text, e.getAttribute('type') || e.className || 'bar'); if (!g) return; let [ink] = colour(c.color); const b = box(e), paper = behind(e) || (lum(ink) > 6 ? '#22242c' : '#ffffff'), own = (e.getAttribute('colors') || '').match(/#[0-9a-f]{6}\b/gi) || [1, 2, 3, 4].map(i => c.getPropertyValue('--c' + i).trim()).filter(Boolean).map(v => colour(v)[0]), size = Math.max(9, Math.min(16, px(c.fontSize) || 13)); let accent = own[0]; if (ds.contrast(ink, paper) < 3.5) ink = lum(paper) > 6 ? '#22242c' : '#ffffff'; // light words from a dark page, on a white card
     if (!accent) for (const q of p.querySelectorAll('h1,h2,h3,strong,span,div,b')) { const s = css(q); for (const v of [s.color, s.backgroundColor]) { const [h, a] = colour(v), m = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); if (a > .9 && Math.max(...m) - Math.min(...m) > 90 && ds.contrast(h, paper) > 2.4) { accent = h; break; } } if (accent) break; } accent ||= ink;
     const series = [accent, ...own.slice(1), ...['#0e9f9a', '#e0862b', '#c2408f', '#3b54e6'].filter(x => x !== accent)].slice(0, 4), look = { series, ink, paper, soft: ds.mix(ink, paper, .3), line: ds.mix(ink, paper, .82), tint: ds.mix(accent, paper, .85) }; let y = b.y, h = b.h;
     if (g.title) { put({ k: 'text', x: b.x, y: y + size, top: y, tall: size * 1.3, w: b.w, size: size * 1.05, font: 'Inter', b: true, fill: ink, text: g.title, blk: e, node: e, align: 'left', line: 'normal', under: '' }); y += size * 2; h -= size * 2; }
@@ -231,13 +232,23 @@ function turn(s, m) { // moving is simple, turning goes along with the shape
   const q = s.mx ? m.multiply(new DOMMatrix(s.mx)) : m; return { ...s, mx: [q.a, q.b, q.c, q.d, q.e, q.f] };
 }
 
+// Models start a page for every heading, which leaves them half empty. Where the next page has the same plain background and
+// fits below as a whole, it moves up. The first page stays alone.
+function join(pages, W, H) {
+  const span = g => { if (g.sheets > 1) return null; let a = H, b = 0; for (const s of g.shapes) { const q = s.at || (s.k === 'circle' ? { x: s.x - s.r, y: s.y - s.r, w: 2 * s.r, h: 2 * s.r } : s.k === 'text' ? { y: s.top ?? s.y - s.size, h: s.tall ?? s.size * 1.3, w: 0 } : s); if (s.mx || !Number.isFinite(q.y + q.h)) return null; if (q.w >= W - 4 && q.h >= H - 4) { if (s.k !== 'rect' || s.grad || s.fill !== g.bg[0]) return null; continue; } if (s.soft) continue; a = Math.min(a, q.y); b = Math.max(b, q.y + q.h); } return b > a ? [a, b] : null; }, out = [];
+  for (const [i, g] of pages.entries()) {
+    const last = out.at(-1), p = i > 1 && String(last.bg) === String(g.bg) && span(last), q = p && span(g), dy = q && p[1] + 44 - q[0];
+    if (q && q[1] + dy <= H - 60) { last.shapes = [...last.shapes, ...g.shapes.filter(s => !(s.w >= W - 4 && s.h >= H - 4)).map(s => turn(s, new DOMMatrix([1, 0, 0, 1, 0, dy])))]; last.problems.push(...g.problems); } else out.push({ ...g });
+  }
+  return out;
+}
 // All pages as shapes. Gives [{ shapes, notes, sheets, k }].
 const kept = new Map;
 async function build(src, kind, pic) {
   const key = kind + src; if (kept.has(key)) return kept.get(key); const job = (async () => {
     const f = await frame(src, kind, pic); try {
       settle(f); await fonts(f); const ks = kind === 'deck' ? squeeze(f) : f.list.map(() => 1), sheets = kind === 'deck' ? ks.map(() => 1) : paginate(f), out = [];
-      for (let i = 0; i < f.list.length; i++) out.push({ ...await read(f, f.list[i], ks[i]), sheets: sheets[i], notes: f.notes.get(i), bg: colour(f.win.getComputedStyle(f.list[i]).backgroundColor) }); return out.filter(p => p.shapes.length);
+      for (let i = 0; i < f.list.length; i++) out.push({ ...await read(f, f.list[i], ks[i]), sheets: sheets[i], notes: f.notes.get(i), bg: colour(f.win.getComputedStyle(f.list[i]).backgroundColor) }); const some = out.filter(p => p.shapes.length); return kind === 'page' ? join(some, f.W, f.H) : some;
     } finally { f.el.remove(); }
   })(); kept.set(key, job); if (kept.size > 3) kept.delete(kept.keys().next().value); try { return await job; } catch (e) { kept.delete(key); throw e; }
 }
@@ -306,7 +317,7 @@ export async function check(src, kind, opts) {
 }
 
 export const textOf = t => toMd(t, kindOf(t)).md;
-/* ---- As plain Markdown: for Word, for a ready look, and to copy the text ---- */
+/* ---- As plain Markdown: for Word, and to copy the text ---- */
 export function toMd(src, kind = 'page') {
   const d = parse(src.replace(/<br\b/gi, ' <br').replace(/(<\/(?:b|strong|span)>)(?=[\p{L}\p{N}<])/giu, '$1 ')), css = [...d.querySelectorAll('style')].map(s => s.textContent).join('\n'); d.querySelectorAll('script,style,svg,title').forEach(e => e.remove()); const pages = pagesOf(d), out = [], inline = e => [...e.childNodes].map(c => c.nodeType === 3 ? c.data.replace(/\s+/g, ' ').replace(/([*_`|])/g, '\\$1') : c.nodeType !== 1 ? '' : c.tagName === 'BR' ? ' ' : /^(B|STRONG)$/.test(c.tagName) && say(c) ? `**${inline(c).trim()}**` : /^(I|EM)$/.test(c.tagName) && say(c) ? `*${inline(c).trim()}*` : c.tagName === 'A' && /^https?:/.test(c.getAttribute('href') || '') ? `[${inline(c).trim()}](${c.getAttribute('href')})` : inline(c)).join(''), one = e => inline(e).replace(/\s+/g, ' ').trim();
   const BLOCK = /^(DIV|P|UL|OL|LI|TABLE|H[1-6]|SECTION|ARTICLE|HEADER|FOOTER|MAIN|FIGURE|FIGCAPTION|BLOCKQUOTE|CHART|IMG|ASIDE|NAV|DL|DT|DD|PRE|HR)$/;
@@ -327,6 +338,6 @@ export function toMd(src, kind = 'page') {
 export function lookFrom(src) {
   const { css } = toMd(src), all = [...(css + src).matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)].map(m => m[1].length === 3 ? '#' + [...m[1]].map(c => c + c).join('') : m[0]).map(c => c.toLowerCase()), count = {}; for (const c of all) count[c] = (count[c] || 0) + 1;
   const ch = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return Math.max(...v) - Math.min(...v); }, l = Object.keys(count).sort((a, b) => count[b] - count[a]), vivid = l.filter(c => ch(c) > 70), fit = vivid.filter(c => ds.contrast(c, '#ffffff') > 3), dark = l.find(c => ds.contrast(c, '#ffffff') > 9 && ch(c) > 8) || l.find(c => ds.contrast(c, '#ffffff') > 9) || '#16181d';
-  const fam = r => (css.match(r) || [])[1], body = fontOf(fam(/(?:body|html|section)[^{}]*\{[^}]*font-family:\s*([^;}]+)/i) || 'Inter'), head = fontOf(fam(/h[12][^{}]*\{[^}]*font-family:\s*([^;}]+)/i) || body), accent = fit[0] || dark;
-  return { own: { name: 'Own design', head, body, office: [ds.OFFICE[head], ds.OFFICE[body]], ink: ds.mix(dark, '#101014', .75), dark, series: [accent, ...vivid.filter(c => c !== accent), '#0e9f9a', '#e0862b', '#c2408f'].slice(0, 4), art: 'waves' } };
+  const fam = r => (css.match(r) || [])[1], body = fontOf(fam(/(?:body|html|section|\.text|\.slide|\.body)[^{}]*\{[^}]*font-family:\s*([^;}]+)/i) || 'Inter'), head = fontOf(fam(/h[12][^{}]*\{[^}]*font-family:\s*([^;}]+)/i) || body), accent = fit[0] || dark;
+  return { head, body, office: [ds.OFFICE[head], ds.OFFICE[body]], ink: ds.mix(dark, '#101014', .75), dark, series: [accent, ...vivid.filter(c => c !== accent), '#0e9f9a', '#e0862b', '#c2408f'].slice(0, 4) };
 }
