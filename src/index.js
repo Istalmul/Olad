@@ -7,6 +7,8 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 import * as web from './web.js';
 import { Shared, SHARE, may } from './shared.js';
 import { Bridge } from './bridge.js';
+import { write } from './write.js';
+import { Work } from './alone.js';
 import * as apps from './connect.js';
 import { read } from '../public/web.js';
 import { Run } from './run.js';
@@ -44,7 +46,8 @@ export class Accounts extends DurableObject {
       CREATE TABLE IF NOT EXISTS tries(k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS items(user TEXT NOT NULL, id TEXT NOT NULL, t INTEGER NOT NULL, data BLOB, PRIMARY KEY(user, id));
       CREATE TABLE IF NOT EXISTS files(id TEXT NOT NULL, part INTEGER NOT NULL, parts INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id, part));
-      CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, t INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, t INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS phones(code TEXT PRIMARY KEY, user TEXT NOT NULL);`);
     // Accounts made before data was kept here get their data key at the next login.
     if (!this.sql.exec('PRAGMA table_info(users)').toArray().some(c => c.name === 'dek')) {
       this.sql.exec('ALTER TABLE users ADD COLUMN dek BLOB; ALTER TABLE sessions ADD COLUMN dek BLOB; DELETE FROM sessions;');
@@ -57,6 +60,7 @@ export class Accounts extends DurableObject {
   limit(k, x) { this.shared.limit(k, x); }
   broke(p, id) { this.shared.broke(p, id); }
   pace(p, id, ms) { this.shared.pace(p, id, ms); }
+  skill(id) { return this.shared.skill(id); }
   config(id) { return this.shared.forRun(this.admin(id)); }
   // For calls that the page makes itself. A limit an hour keeps one user from using up everything.
   relayed(token, chat) {
@@ -66,6 +70,7 @@ export class Accounts extends DurableObject {
   manage(token, op, x) {
     const u = this.me(token); if (!u) return { error: 'session' }; if (!this.admin(u.id)) return { error: 'owner' };
     let r = {};
+    if (op === 'skill') return this.shared.skill(x.id) || { error: 'request' };
     if (op === 'set') r = this.shared.set(x);
     else if (op === 'key') r = Object.hasOwn(SERVICES, x.p) && x.p !== 'cloudflare' && x.p !== 'classic' && goodKey(x.key) && x.key !== SHARE ? this.shared.addKey(x.p, x.key) : { error: 'request' };
     else if (op === 'api') r = x.url ? this.shared.putApi(x) : this.shared.addKey(x.id, x.key);
@@ -73,6 +78,13 @@ export class Accounts extends DurableObject {
     if (r.error) return r;
     const n = q => this.one(q, Date.now());
     return { ...this.shared.show(), setup: this.shared.setup(true), stats: { users: this.one('SELECT COUNT(*) AS n FROM users').n, week: this.one('SELECT COUNT(*) AS n FROM users WHERE created>?', new Date(Date.now() - 7 * DAY).toISOString()).n, today: n("SELECT COUNT(*) AS n FROM tries WHERE k LIKE 'day %' AND until>?").n, messages: n("SELECT COALESCE(SUM(n),0) AS n FROM tries WHERE k LIKE 'day %' AND until>?").n, spent: Math.min(1, this.spent() / 9500) } };
+  }
+  // Whose phone this is, known since the user connected it or used it in a chat. Only a hash of its code is kept.
+  phone(code, user) { this.sql.exec('INSERT INTO phones VALUES(?,?) ON CONFLICT(code) DO UPDATE SET user=excluded.user', code, user); this.sql.exec('DELETE FROM phones WHERE user=? AND rowid NOT IN (SELECT rowid FROM phones WHERE user=? ORDER BY rowid DESC LIMIT 5)', user, user); }
+  // Writing help on that phone. It has a limit of its own, so that it does not use up the user's messages.
+  writing(code) {
+    const u = this.one('SELECT user FROM phones WHERE code=?', code)?.user; if (!u || !this.one('SELECT 1 FROM users WHERE id=?', u)) return { error: 'link' };
+    const all = this.admin(u); return this.allow('write ' + u, all ? 400 : 120, 60 * MIN) && this.allow('writes ' + u, all ? 3000 : 500, DAY) ? this.shared.forWriting() : { error: 'many' };
   }
   // A program on the user's computer or phone (src/bridge.js).
   get line() { return this.wire ??= new Bridge; }
@@ -195,7 +207,7 @@ export class Accounts extends DurableObject {
       const max = this.shared.get('daily'), left = (Math.floor(Date.now() / DAY) + 1) * DAY - Date.now(), all = this.allow('runs ' + s.user, max * 15, left), ok = more || this.allow('day ' + s.user, max, left);
       if (!(all && ok) && !this.admin(s.user)) return { error: 'daily' };
     }
-    return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) };
+    return { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s), files: this.fileKey(token, claimed).key };
   }
   // A scheduled task counts like a message.
   taskKey(token, claimed) { const s = this.session(token, claimed); return !s ? { error: 'session' } : !this.allow('tasks ' + s.user, 300, 60 * MIN) ? { error: 'many' } : { user: s.user, key: createHash('sha256').update('replies').update(s.dek).digest(), box: boxOf(s) }; }
@@ -233,7 +245,7 @@ export class Accounts extends DurableObject {
   get box() { return this.drive ??= new Drive(this.ctx.storage, this.site); }
   async files(op, key, x, site) { this.site ||= site; this.box.self ||= site; return this.box.ask(op, key, x); }
   get run() {
-    return this.reply ??= new Run(this.env, this.ctx.storage, (url, o) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web ' + this.ctx.id.name.split(' ')[1])).readSite(url, o, this.site));
+    return this.reply ??= new Run(this.env, this.ctx.storage, (url, o) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web ' + this.ctx.id.name.split(' ')[1])).readSite(url, o, this.site), (w, x) => this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')).tellUser(w.user, x, w.site));
   }
   async fetch(req) {
     const at = new URL(req.url), what = at.pathname.slice(1), key = Buffer.from(req.headers.get('X-Key') || '', 'base64');
@@ -244,14 +256,30 @@ export class Accounts extends DurableObject {
       return !r ? new Response(null, { status: 404 }) : r.go ? new Response(null, { status: 302, headers: { Location: r.go } }) : new Response(r.bytes, { status: r.status, headers: r.headers });
     }
     if (what === 'stop') { await this.run.stop(); return json({}); }
+    if (what === 'here') { this.run.claim?.(true); return json({}); }
+    if (what === 'work') { // Cloudflare's browser asks for a job of this reply, or brings the result
+      const x = await req.json(), job = this.work?.take(x.token); if (!job) return fail('lost'); return json(x.out ? { ok: this.work.give(x.token, x.out) } : job);
+    }
     let r;
     if (what === 'start') {
       this.site = req.headers.get('X-Site');
       const [name, open] = (req.headers.get('X-Drive') || '').split(' ');
       const accounts = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')), cfg = await accounts.config(this.ctx.id.name.split(' ')[1]);
       this.run.locked = req.headers.get('X-Lock') || '';
-      this.run.shared = { cfg, picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
+      this.run.shared = { cfg, skill: id => accounts.skill(id), picks: cfg.paid && !cfg.admin ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('web picks')).picks() : null };
       const whose = this.ctx.id.name.split(' ')[1]; this.run.told = x => accounts.tellUser(whose, x, this.site); this.run.skill = getSkills; this.run.limit = (k, x) => accounts.limit(k, x); this.run.broke = (p, id) => accounts.broke(p, id); this.run.pace = (p, id, ms) => accounts.pace(p, id, ms);
+      this.run.who = { user: whose, site: this.site };
+      const mine = req.headers.get('X-Files'), origin = req.headers.get('X-Origin') || `https://${this.site}`; this.work ??= new Work(this.env.BROWSER);
+      // A file of the chat or a skill of the user, once the page has saved it to the account.
+      const stored = this.run.stored = async id => {
+        if (!mine || !/^[\w-]{1,40}$/.test(id || '')) return null; const box = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('files ' + whose)), all = [];
+        for (let n = 1, i = 0; i < n && i < MAX_PARTS; i++) { const p = await box.getPart(Buffer.from(mine, 'base64'), id, i); if (p.error) return null; n = p.parts; all.push(Buffer.from(p.data)); } return Buffer.concat(all);
+      };
+      if (open) this.run.alone = {
+        browse: job => this.work.run(job, this.ctx.id.name.slice(4), origin, this.run.ctl.signal),
+        bytes: async path => { const r = await boxAt(this.env, name).fetch('https://drive/send?' + new URLSearchParams({ path, fmt: 'file' }), { headers: { 'X-Key': open } }); return r.ok ? Buffer.from(await r.arrayBuffer()) : null; },
+        old: f => stored(f?.id),
+      };
       this.run.self = this.site; this.run.bridge = code => bridgeAt(this.env, code);
       if (this.env.BROWSER && open) this.run.look = async ({ folder, page, phone }) => {
         const r = await this.run.files('see', { folder, probe: true }); if (r.error) return r;
@@ -260,6 +288,7 @@ export class Accounts extends DurableObject {
       if (open) this.run.files = (op, x) => boxAt(this.env, name).files(op, Buffer.from(open, 'base64'), x, this.site);
       const raw = await req.arrayBuffer(); if (raw.byteLength > MAX_RUN) return fail('heavy');
       let job; try { job = JSON.parse(new TextDecoder().decode(raw)); } catch { return fail('request'); }
+      { const l = Array.isArray(job?.apps) && job.apps.find(l => l?.k === 'phone' && typeof l.token === 'string'); if (l) accounts.phone(sha('phone ' + l.token), whose).catch(() => {}); }
       r = await this.run.start(key, job); if (!r) return fail('request');
     } else r = await this.run.watch(key);
     return r || fail('lost');
@@ -320,7 +349,7 @@ const ERRORS = {
   chat: [400, 'The service did not answer a test message. Check the base URL and the names of the models.'],
   same: [400, 'You already added this key.'],
   apis: [400, 'You can add 30 APIs. Remove one first.'],
-  skills: [400, 'There is no room for more skills. Delete one first.'],
+  skills: [400, 'This Olad has 1,000 added skills, which is the most it can hold. Delete one first.'],
   tasks: [400, 'You can have 10 scheduled tasks. Delete one first.'],
   past: [400, 'That time has already passed. Pick a later one.'],
   long: [413, 'This task is too long.'],
@@ -371,6 +400,7 @@ const bridgeAt = (env, code) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('bridge
 async function bridge(req, env, what) {
   const code = req.headers.get('X-Olad-Code') || ''; if (!/^[a-z0-9]{24,64}$/.test(code) || +(req.headers.get('Content-Length') || 0) > 8e6) return fail('request');
   const x = await req.json().catch(() => null); if (!x) return fail('request');
+  if (what === 'write') { const cfg = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).writing(sha('phone ' + code)); return json(cfg.error ? cfg : await write(env, cfg, x)); }
   return json(what === 'poll' ? await bridgeAt(env, code).polled({ about: x.about, wait: x.wait === true, off: x.off === true, v: x.v }) : await bridgeAt(env, code).finished(x));
 }
 // Connections of the user to other systems (src/connect.js). The tokens in them are used and not kept.
@@ -378,6 +408,7 @@ async function link(op, x, env, url, s, db) {
   const google = /^(login|finish|renew)$/.test(op) ? (await db.google()) : null, self = url.hostname, c = { self, bridge: code => bridgeAt(env, code), zone: x.zone, files: (o, y) => boxAt(env, s.name).files(o, s.key, y, self) };
   try {
     if (op === 'repo') return json(await apps.repoOf(x.link, x));
+    if (op === 'check' && x.link?.k === 'phone' && typeof x.link.token === 'string') await db.phone(sha('phone ' + x.link.token), url.searchParams.get('user')); // the session was checked for this user
     if (op === 'check') return json(await apps.check(x.link, c));
     if (op === 'login') return json(await apps.login(x, url.origin + '/', google, self));
     if (op === 'finish') return json({ link: await apps.finish(x.pending, x.code, google, self) });
@@ -422,10 +453,15 @@ export default {
       const h = new Headers(r.headers); h.set('Cache-Control', 'no-store'); h.set('X-Content-Type-Options', 'nosniff'); h.set('Content-Security-Policy', "sandbox; default-src 'none'"); return new Response(r.body, { headers: h });
     }
     if (req.method !== 'POST') return json({ error: 'Not found' }, 404);
-    const wire = path.match(/^\/api\/bridge\/(poll|done)$/)?.[1]; if (wire) return bridge(req, env, wire);
+    const wire = path.match(/^\/api\/bridge\/(poll|done|write)$/)?.[1]; if (wire) return bridge(req, env, wire);
     // Other sites cannot send these requests in a visitor's name.
     if (req.headers.get('Origin') !== url.origin) return fail('request');
 
+    if (/^\/api\/work\/(get|done)$/.test(path)) { // public/work.js, with the secret of one job
+      if (+(req.headers.get('Content-Length') || 0) > MAX_RUN * 2) return fail('heavy'); const x = await req.json().catch(() => null);
+      if (!/^[\w-]{1,60} [\w-]{8,40}$/.test(x?.reply || '') || !/^[0-9a-f]{48}$/.test(x?.token || '')) return fail('request');
+      return env.ACCOUNTS.get(env.ACCOUNTS.idFromName('run ' + x.reply)).fetch('https://run/work', { method: 'POST', body: JSON.stringify({ token: x.token, ...(path.endsWith('done') ? { out: x.out || {} } : {}) }) });
+    }
     if (path === '/api/logout') {
       if (token) await db.logout(token);
       return json({}, 200, cookie('', 0));
@@ -433,9 +469,9 @@ export default {
     if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat|key|images|edits)$/);
     if (relayed) { const r = token ? await db.relayed(token, !/^(models|key)$/.test(relayed[2])) : { error: 'session' }; return r.error ? fail(r.error) : relay(req, env, relayed[1], relayed[2], r.cfg); }
-    const manage = path.match(/^\/api\/admin\/(show|set|key|unkey)$/)?.[1];
+    const manage = path.match(/^\/api\/admin\/(show|set|key|unkey|skill)$/)?.[1];
     if (manage) {
-      if (+(req.headers.get('Content-Length') || 0) > 2e5) return fail('request');
+      if (+(req.headers.get('Content-Length') || 0) > 5e6) return fail('request');
       const x = await req.json().catch(() => null); if (!x) return fail('request');
       const r = token ? await db.manage(token, manage, x) : { error: 'session' }; return r.error ? fail(r.error) : json(r);
     }
@@ -480,14 +516,14 @@ export default {
       const r = await boxAt(env, s.name).files(op, s.key, x, url.hostname);
       return json(op === 'see' && r.token ? { ...r, token: undefined, url: `/see/${s.name}/${r.token}/` } : r);
     }
-    const reply = path.match(/^\/api\/run\/(start|watch|stop)$/)?.[1];
+    const reply = path.match(/^\/api\/run\/(start|watch|stop|here)$/)?.[1];
     if (reply) {
       const ids = (url.searchParams.get('id') || '').split(',').filter(x => /^[\w-]{8,40}$/.test(x)).slice(0, reply === 'stop' ? 40 : 1);
       if (!ids.length) return fail('request');
       if (+(req.headers.get('Content-Length') || 0) > MAX_RUN) return fail('heavy');
       const s = token ? await db.runKey(token, url.searchParams.get('user'), reply === 'start', url.searchParams.has('more')) : { error: 'session' };
       if (s.error) return fail(s.error);
-      const tell = (id, body) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${id}`)).fetch(`https://run/${reply}`, { method: 'POST', body, headers: { 'X-Key': Buffer.from(s.key).toString('base64'), 'X-Site': url.hostname, 'X-Drive': `${s.box.name} ${Buffer.from(s.box.key).toString('base64')}` } });
+      const tell = (id, body) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`run ${s.user} ${id}`)).fetch(`https://run/${reply}`, { method: 'POST', body, headers: { 'X-Key': Buffer.from(s.key).toString('base64'), 'X-Site': url.hostname, 'X-Origin': url.origin, 'X-Files': Buffer.from(s.files).toString('base64'), 'X-Drive': `${s.box.name} ${Buffer.from(s.box.key).toString('base64')}` } });
       if (reply === 'stop') { await Promise.all(ids.map(id => tell(id))); return json({}); }
       return tell(ids[0], reply === 'start' ? req.body : undefined);
     }

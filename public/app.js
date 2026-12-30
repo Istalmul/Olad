@@ -17,6 +17,7 @@ import { coding, extOf } from './code.js';
 import { questions, asText } from './question.js';
 import { device } from './device.js';
 import { notify } from './notify.js';
+import { keepMade } from './made.js';
 import { ownSkills } from './skills.js';
 
 const $ = id => document.getElementById(id);
@@ -78,7 +79,7 @@ const mineHere = () => chats.filter(c => !!c.lab === LAB);
 // A message can be answered by several models. The reply on screen is in the chat, and it holds the others.
 const replies = m => [m, ...(m.others || [])];
 const filesIn = msgs => msgs.flatMap(replies).flatMap(m => m.files || []);
-const inUse = () => new Set([...chats, chat].filter(Boolean).flatMap(c => filesIn(c.msgs)).concat(tray).map(f => f.id));
+const inUse = () => new Set([...chats, chat].filter(Boolean).flatMap(c => filesIn(c.msgs)).concat(tray).map(f => f.id).concat((S.skills || []).map(s => s.f).filter(Boolean)));
 // Deletes the files of removed messages, unless something else still shows them.
 function sweep(msgs) {
   const used = inUse(), ids = filesIn(msgs).map(f => f.id).filter(id => !used.has(id));
@@ -548,10 +549,11 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
       p, model: id, messages: [...base, ...more], base: base.length, state, sees: a.sees, video: a.sees.includes('video') && a.sees.includes('image') && filesIn(history).some(f => f.kind === 'video'),
       sys: { tools: both(true), plain: both(false) }, able, on, research, draws, canSearch: canSearch(), cheap: facts.cheap, quick: S.quick && !research && !!a.quick, next, fast: msg.run.fast || false, look: !!msg.run.look, words: last?.content || '',
       texts: [S.persona.text, project?.instructions || '', ...history.filter(m => m.role === 'user').map(m => m.content)], links: history.flatMap(m => m.web?.found || []), code, pageTools: [...(code ? [codes.TOOL] : [art.tool(pics), ...(fmt ? [] : [conv.tool(pics.length)]), ...(work || loose.length ? [art.codeTool(loose.map(f => f.name))] : [])]), ...(byHand ? dev.tools() : [])],
-      title: c.title, chat: c.id, skills: own.forJob(), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
+      title: c.title, chat: c.id, skills: msg.n || draws ? [] : await own.forJob([...history.filter(m => m.role === 'user').slice(-3).map(m => m.content), last?.content || ''].join('\n').slice(-6000), !!msg.run.pack), offers, linked: links.linked(), how: links.how(), asked: history.map(m => m.place?.ask && m.place.app).filter(Boolean),
       lab: !!c.lab, dates: /\b(calendar|remind|meetings?|appointments?|schedule|events?|book|deadline)\b/i.test(said(history)), plans: !msg.n && !msg.run.pack && !c.lab && /\b(schedul\w*|remind\w*|every|each|daily|weekly|monthly|hourly|tomorrow|tonight|later|automatically|by yourself)\b/i.test(said(history)), work, ask: !msg.run.pack && !!last?.content, project: !!project, helper: !!c.helper, guarded: !!last?.stranger, apps: msg.n || draws ? [] : links.forJob().filter(l => l.k !== 'phone' || !c.helper), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive: !msg.n && !fmt && !draws, folders: [...(code ? [code.folder] : []), ...sentIn(history).map(s => s.folder), ...filesIn(history).map(f => f.folder).filter(Boolean), ...(project ? [project.folder] : [])], got: sentIn(history).filter(s => !s.own).map(s => s.folder), // with several models, only the first uses the files
       ...(by && able ? { painter: { ...by, refs: looks, ...(wish === 'ask' ? { asked: await wished() } : {}) } } : {}),
+      bring: { from: (x => x && copyOf(x, 'pdf', c))(able && !fmt && conv.source(history)), loose: loose.map(({ id, name }) => ({ id, name })), pics: pics.map(({ id, name, type }) => ({ id, name, type })), folder: project?.folder || '' }, // for the server, when this page is closed or paused
       msg: Object.fromEntries(['content', 'think', ...MADE].filter(k => msg[k] !== undefined).map(k => [k, msg[k]])),
     };
   }
@@ -571,7 +573,8 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   }
   if (msg.run.pack) return job();
   for (;;) {
-    const end = fresh ? await begin(c, msg, r, await job()) : await follow(msg, r);
+    const end = fresh ? await begin(c, msg, r, await job()) : await follow(msg, r).catch(e => { // the phone closed Olad before the message was sent
+      if (e?.code === 'lost' && !cuts && Date.now() - parseInt(msg.run.id.slice(1, 9), 36) < 6e5) return { cut: true }; throw e; });
     fresh = true;
     if (end.error) throw { shown: end.error };
     if (end.broke) { facts.broke = Date.now(); store.set('facts', facts); toast('OpenRouter takes whole videos only with credit, so the AI gets still pictures from yours, without the sound.'); }
@@ -617,6 +620,7 @@ async function follow(msg, r, body, more) {
     if (x.c) msg.content += x.c; if (x.t) msg.think = (msg.think || '') + x.t;
     if (x.m) { const open = msg.web?.open; for (const k of MADE) delete msg[k]; delete msg.model; delete msg.err; delete msg.drawing; Object.assign(msg, x.m); if (msg.web) msg.web.open = open; r.note = x.note; }
     for (const u of x.pics || (x.pic ? [x.pic] : [])) addPic(r, u);
+    if (x.ask && !document.hidden) fetch('/api/run/here' + q, { method: 'POST' }).catch(() => {}); // the server wants to know who does the next step
     if (x.end) end = x.end;
   };
   for (;;) {
@@ -625,8 +629,8 @@ async function follow(msg, r, body, more) {
     const wake = () => { if (Date.now() - seen > 20000) quit(); }, watch = setInterval(() => { if (Date.now() - seen > 45000) quit(); }, 5000); // the server says something every 15 seconds
     stop.addEventListener('abort', quit); wakers.add(wake);
     try {
-      const res = await fetch(`/api/run/${body ? 'start' : 'watch'}` + q, { method: 'POST', body, signal: ctl.signal, keepalive: !!body && body.length < 2e4 }); // a short message is still sent when the app closes at once
-      if (!res.ok) { const x = await res.json(); if (x.code) throw { shown: x.error }; throw 0; }
+      const res = await fetch(`/api/run/${body ? 'start' : 'watch'}` + q, { method: 'POST', body, signal: ctl.signal, keepalive: !!body && body.length < 5e4 }); // a short message is still sent when the app closes at once
+      if (!res.ok) { const x = await res.json(); if (x.code) throw { shown: x.error, code: x.code }; throw 0; }
       const rd = res.body.getReader(), dec = new TextDecoder; let buf = '';
       for (;;) {
         const { done, value } = await rd.read(); if (done) break;
@@ -704,6 +708,7 @@ async function finish(c, msgs, fresh) {
   runs.set(c, { ctl, live });
   if (fresh) save(c); // with the names of the replies in it, so that they can be found again
   if (c === chat) draw(); else drawSide();
+  if (fresh) setTimeout(() => { if (runs.has(c)) bell.offer(); }, 1500);
   const asked = new Map(msgs.map(m => [m, m.run]));
   await Promise.all(msgs.map(async msg => { await answer(c, msg, history, last, noteOf({ ctl }, live, msg), fresh); live.delete(msg); drawLive(); }));
   runs.delete(c);
@@ -883,14 +888,9 @@ async function compute({ language, code, files: want, save_to }, msg, r, loose, 
     for (const f of loose) if (String(code).includes(f.name)) { const b = await files.get(f); if ((room -= b.size) > 0) have.push({ name: f.name, data: await b.arrayBuffer() }); }
     for (const p of (Array.isArray(want) ? want : []).slice(0, 20)) { const l = await drive('list', { folder: p, max: 60 }); if (l.error) return `There is no file or folder "${p}".`; paths.push(...l.list); }
     for (const f of paths.slice(0, 80)) { if ((room -= f.size) < 0) break; note('Opening the files'); const x = await fetch(linkTo(f.path, 'file'), { signal: r.ctl.signal }); if (x.ok) have.push({ name: f.path, data: await x.arrayBuffer() }); }
-    const out = await art.compute({ lang: language, code, files: have, signal: r.ctl.signal, note }), made = [], folder = String(save_to || project?.folder || 'results');
+    const names = have.map(h => h.name), out = await art.compute({ lang: language, code, files: have, signal: r.ctl.signal, note });
     for (const b of out.pictures) await addFile(msg, b, `picture-${(msg.files?.length || 0) + 1}.${b.type.split('/')[1].replace('jpeg', 'jpg')}`, 'image');
-    for (const f of out.files) {
-      const old = have.some(h => h.name === f.name), text = old && !new Uint8Array(f.bytes.slice(0, 4000)).includes(0), path = old ? f.name : `${folder}/${f.name}`;
-      const x = text ? await drive('write', { path, content: new TextDecoder().decode(f.bytes) }) : await drive('put', { path, bytes: f.bytes }); if (x.error) return `The code ran, but ${f.name} could not be saved: ${x.error}\nIt printed:\n${out.text}`; made.push(x.path);
-    }
-    if (made.length) { const top = made[0].split('/')[0], i = await drive('info', { folder: top }), l = msg.sent ||= [], card = { ...i, fmt: 'zip', own: true, ...(made.length === 1 ? { one: made[0], bytes: out.files[0].bytes.length } : {}) }, at = l.findIndex(s => s.folder === top && s.one === card.one); at < 0 ? l.push(card) : l[at] = card; }
-    return `The code ran.${out.text ? `\nIt printed:\n${out.text}` : ' It printed nothing.'}${out.pictures.length ? '\nThe user can see the picture it made.' : ''}${made.length ? `\nSaved, and the user has a card for it: ${made.join(', ')}` : ''}`;
+    return await keepMade(out, { have: names, folder: String(save_to || project?.folder || 'results'), drive, msg });
   } catch (e) { if (r.ctl.signal.aborted || e?.shown) throw e; if (typeof e !== 'string') console.error(e); return 'The code stopped with an error:\n' + (typeof e === 'string' ? e : e?.error || 'Something went wrong in the app.'); }
   finally { delete msg.drawing; drawLive(); }
 }
@@ -1204,7 +1204,10 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, tell, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: s => adm.run('set', { skill: s }), admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, fit, openSite, getPack, admin: t => adm.open(t), chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, tell, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: l => adm.run('set', { skills: l }),
+  // Files that belong to the settings, such as skills. They are saved to the account like the files of chats.
+  keepFiles: async l => { const ids = []; for (const b of l) { const id = files.newId(); await files.put(id, b); ids.push(id); } return ids; }, sendFiles: ids => { todo.push(...ids); }, waits: id => todo.includes(id),
+  dropFiles: ids => { const used = inUse(), l = ids.filter(id => id && !used.has(id)); if (!l.length) return; files.drop(l); trash.push(...l.filter(id => !todo.includes(id))); todo = todo.filter(id => !l.includes(id)); keep(); queueSync(); }, admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, fit, openSite, getPack, admin: t => adm.open(t), chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
   get user() { return user; }, get chat() { return chat; }, get chats() { return chats; }, get lab() { return LAB; }, get setup() { return setup; }, set setup(x) { setup = x; addOwn(); for (const p in lists) delete lists[p]; freshen(); drawSide(); },
 };
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx), codes = coding(ctx);
@@ -1335,11 +1338,12 @@ async function pass() {
   }
   for (let ids; (ids = old.splice(0, 40)).length;) { await api('run/stop?' + new URLSearchParams({ user: user.id, id: ids.join() }), {}); ended = ended.filter(x => !ids.includes(x)); keep(); }
   resume(); plans.news();
-  for (const id of [...todo]) {
+  const wait = [...todo]; // some at a time, because adding many skills makes many small files
+  await Promise.all([1, 2, 3, 4, 5].map(async () => { for (let id; (id = wait.shift());) {
     if (stuck.has(id)) { safe = false; continue; }
     try { await files.upload(id); todo = todo.filter(x => x !== id); if (!inUse().has(id)) trash.push(id); keep(); }
-    catch (x) { if (x.code !== 'files') throw x; stuck.add(id); safe = false; toast(x.error); }
-  }
+    catch (x) { if (x.code !== 'files') { wait.length = 0; throw x; } if (!stuck.size) toast(x.error); stuck.add(id); safe = false; }
+  } }));
   while (trash.length) { const ids = trash.slice(0, 100); await files.dropRemote(ids); trash = trash.filter(x => !ids.includes(x)); keep(); }
   return safe;
 }

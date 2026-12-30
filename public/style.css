@@ -323,6 +323,7 @@ body:not(.lab):not(.pick) #model,body:not(.lab) #teamBtn,.lab #projNav,.lab #tas
 /* Full access to this device (device.js). Amber, so that nobody misses that it is on. */
 #dev{display:flex;align-items:center;gap:8px;color:var(--soft);font-size:15px;font-weight:500;padding:0 12px}#dev svg{width:19px;height:19px}#dev span,#web span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dev.on{color:light-dark(#8a4b00,#ffc46b);font-weight:600}
+#bellBar{display:flex;align-items:center;gap:6px;margin:0 6px 8px;padding:4px 4px 4px 16px;border-radius:16px;background:light-dark(#eceeff,#23264a);color:light-dark(#252a5c,#dfe2ff);font-size:15px;line-height:1.4}#bellBar span{flex:1}#bellBar button{font-weight:650;flex:none;white-space:nowrap}
 #devBar{display:flex;align-items:center;gap:10px;margin:0 6px 8px;padding:2px 4px 2px 16px;border-radius:16px;background:light-dark(#fff2dc,#35270f);color:light-dark(#6b3a00,#ffd28f);font-size:15px;line-height:1.4}#devBar>span{flex:1}#devBar button{font-weight:650;flex:none}
 #devBody .switch{margin:0 0 18px}.devF{margin:-6px 0 20px 66px}.devF .rows{margin:0 0 8px}.devGo{position:sticky;bottom:0;width:100%;min-height:52px;margin:6px 0 16px;box-shadow:0 0 0 10px var(--bg)}
 .ask pre{margin-top:8px}
@@ -334,3 +335,4 @@ a.line{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;bor
 #kNew{display:inline-flex;align-items:center;gap:8px;padding-left:12px}#kNew svg{width:20px;height:20px}#kAdd h3{margin:0 0 14px}#kAdd input[readonly]{color:var(--soft);background:transparent}#kAdd .hint{margin:-10px 0 18px}#kAdd [hidden]{display:none}
 .apis li{flex-wrap:wrap}.apis li>span{flex:1 1 180px}.apis .line{flex:none}@media(max-width:560px){.apis li:has([data-edit])>span{flex-basis:100%}.apis li [data-edit]~.bad{margin-left:auto}}
 #accApi{margin:0 0 28px}#accApi .hint{margin:0}
+.sift{margin:0 0 6px}.rows li[hidden]{display:none}.btns.found{margin:0 0 6px;justify-content:flex-start}

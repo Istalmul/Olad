@@ -147,7 +147,7 @@ async function hear(p, body, msg, io, state, signal, head, wait) {
 }
 
 // How a service is asked to answer without thinking first, in the order to try. Nearly all the time of a phone task went into thinking.
-const calm = p => ({ openrouter: [{ reasoning: { enabled: false } }, { reasoning: { effort: 'low' } }, {}], zai: [{ thinking: { type: 'disabled' } }, {}], google: [{ reasoning_effort: 'low' }, {}], groq: [{ reasoning_effort: 'low' }, {}], cloudflare: [{ reasoning: { effort: 'low' } }, {}] })[p]
+export const calm = p => ({ openrouter: [{ reasoning: { enabled: false } }, { reasoning: { effort: 'low' } }, {}], zai: [{ thinking: { type: 'disabled' } }, {}], google: [{ reasoning_effort: 'low' }, {}], groq: [{ reasoning_effort: 'low' }, {}], cloudflare: [{ reasoning: { effort: 'low' } }, {}] })[p]
   || (/^own/.test(p) ? [{ chat_template_kwargs: { enable_thinking: false, thinking: false } }, { reasoning_effort: 'low' }, {}] : [{}]);
 
 // Web searches use a cheap model, because its reply is not used.
@@ -264,7 +264,7 @@ export async function talk(job, msg, io) {
   const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
   const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
   const box = job.drive && io.files ? disk.use({ job, msg, state, io, gate, web: job.on, step: (s, note) => step(s, note) }) : null;
-  const apps = able && io.apps, plans = able ? plan({ msg, skills: io.skills, work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, linked: job.linked, asked: job.asked, how: job.how, texts: job.texts, skill: /github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) && io.skill, change: io.change }) : null;
+  const apps = able && io.apps, plans = able ? plan({ msg, skills: io.skills, openSkill: io.openSkill, words: [...(job.texts || []).slice(-3), job.words].join('\n').slice(-6000), work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, linked: job.linked, asked: job.asked, how: job.how, texts: job.texts, skill: /github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) && io.skill, change: io.change }) : null;
   if (apps) apps.c.got = f => box?.came(f);
   const step = (s, note) => { w.steps.push(s); io.note(note); return s; };
   async function find(q) {

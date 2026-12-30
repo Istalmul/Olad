@@ -17,6 +17,14 @@ final class Code {
   static final int ALL = 0, BIG = 1, NEVER = 2;
   static int level(Context c) { return at(c).getInt("level", ALL); }
   static void level(Context c, int n) { at(c).edit().putInt("level", n).apply(); }
+  /** Writing help: none, while the user writes, or at every screen. Off until the user turns it on. */
+  static final int OFF = 0, WRITING = 1, EVERYTHING = 2; private static final int KEEP = 40;
+  static int help(Context c) { return at(c).getInt("help", OFF); }
+  static void help(Context c, int n) { at(c).edit().putInt("help", n).apply(); }
+  /** What Olad learned about how the user writes. It stays on this phone, and the newest go along with a question. Long numbers are left out. */
+  static java.util.List<String> learned(Context c) { java.util.List<String> l = new java.util.ArrayList<>(); try { org.json.JSONArray a = new org.json.JSONArray(at(c).getString("learned", "[]")); for (int i = 0; i < a.length(); i++) l.add(a.getString(i)); } catch (org.json.JSONException ignored) {} return l; }
+  static void learned(Context c, java.util.List<String> l) { at(c).edit().putString("learned", new org.json.JSONArray(l).toString()).apply(); }
+  static void learn(Context c, String s) { s = Rules.quiet(s); if (s.length() > 200) s = s.substring(0, 200); java.util.List<String> l = learned(c); l.remove(s); l.add(s); while (l.size() > KEEP) l.remove(0); learned(c, l); }
   static void keep(Context c) { of(c); at(c).edit().putBoolean("kept", true).apply(); }
   static boolean kept(Context c) { return at(c).getBoolean("kept", false); }
   static void forget(Context c) { at(c).edit().clear().commit(); }
