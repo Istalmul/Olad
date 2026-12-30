@@ -9,6 +9,7 @@ A chatbot, coding agent and AI agent that you run on your own Cloudflare account
 - `src/tasks.js` runs scheduled tasks, `public/tasks.js` is their page, and `public/when.js` works out their times.
 - `src/push.js` sends notifications (Web Push, locked for each device), `public/notify.js` is the switch, and `public/sw.js` shows them.
 - `src/getskill.js` reads skills from a GitHub link, and `public/skills.js` is where users add them.
+- `skills/` holds Olad's own extra skills, to add with a GitHub link. They are not part of the website.
 - `public/admin.js` is the admin page, `public/projects.js` the projects, `public/links.js` the connections, `public/plan.js` the tools for steps, notes and helper chats, and `public/question.js` the questions that users answer by tapping. `public/olad-blender.py` is the Blender add-on.
 - `public/device.js` is full access to the user's phone or computer.
 - `android/` is the Olad Phone app, in plain Java. `public/olad.apk` is the built app that users download.

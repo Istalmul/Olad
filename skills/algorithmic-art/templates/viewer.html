@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- ART: title -->
+<title>Harmattan</title>
+<!-- END ART -->
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+<style>
+:root { --bg: #f5f6fb; --card: #fff; --ink: #13162b; --soft: #5f6580; --line: #e3e5f0; --blue: #2a3fe0; }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 400 16px/1.5 "Hanken Grotesk", system-ui, sans-serif; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; padding: 24px; min-height: 100vh; align-items: start; }
+#art canvas { display: block; width: 100% !important; height: auto !important; border-radius: 16px; box-shadow: 0 10px 34px -10px #1a204d29; }
+aside > *, #controls > * { min-width: 0; }
+aside { grid-template-columns: minmax(0, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: grid; gap: 20px; }
+h1 { font-size: 26px; line-height: 1.15; }
+aside p { color: var(--soft); }
+label { display: grid; grid-template-columns: 1fr auto; font-weight: 600; }
+label output { color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
+label input[type=range] { min-width: 0; margin: 0; grid-column: 1 / -1; width: 100%; height: 32px; accent-color: var(--blue); }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; min-width: 0; }
+button, #seed { font: inherit; font-weight: 600; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: #f0f1f8; color: var(--ink); padding: 0 10px; cursor: pointer; }
+#seed { background: var(--card); text-align: center; cursor: text; }
+dialog { margin: auto; max-width: min(92vw, 80vh); padding: 16px; border: 0; border-radius: 16px; color: var(--ink); }
+dialog img { width: 100%; display: block; border-radius: 8px; margin-top: 12px; }
+button.main { background: var(--blue); border-color: var(--blue); color: #fff; }
+#colours input { height: 44px; padding: 2px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); cursor: pointer; }
+:focus-visible { outline: 3px solid #98a5ff; outline-offset: 2px; }
+@media (max-width: 800px) { body { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 12px; } }
+</style>
+</head>
+<body>
+<main id="art"></main>
+<aside>
+  <!-- ART: title and one sentence -->
+  <h1>Harmattan</h1>
+  <p>Dust carried by a wind that cannot be seen, only followed.</p>
+  <!-- END ART -->
+  <div class="row"><button id="back" aria-label="Previous picture">Back</button><input id="seed" type="number" min="1" aria-label="Number of the picture"><button id="next" aria-label="Next picture">Next</button></div>
+  <button id="new" class="main">New picture</button>
+  <div id="controls" style="display:grid;gap:12px"></div>
+  <div id="colours" class="row"></div>
+  <div class="row"><button id="reset">Reset</button><button id="save">Save picture</button></div>
+</aside>
+<dialog id="big"><div class="row" style="align-items:center"><span>Press and hold the picture, or right-click it, to save it.</span><button style="flex:none" onclick="this.closest('dialog').close()">Close</button></div><img alt="The picture"></dialog>
+<script>
+const SIZE = 1200;
+// ART: name: [label, smallest, largest, step, start]
+const CONTROLS = {
+  count: ['Grains', 500, 6000, 100, 2600],
+  scale: ['Size of the gusts', 0.5, 6, 0.1, 2.2],
+  turn: ['Wildness', 0.2, 3, 0.1, 1.2],
+  life: ['Length of the trails', 40, 400, 10, 200],
+};
+const PAPER = '#f7f1e6', COLOURS = ['#1d2b53', '#c8553d', '#e9a03b'];
+// END ART
+
+let P = {}, seed = 1201;
+
+// ART: the drawing
+let grains = [];
+function start() {
+  background(PAPER);
+  grains = Array.from({ length: P.count }, () => { const x = random(-0.1, 1) * width, y = random() * height; return { x, y, c: color(random() < 0.12 ? P.colours[2] : noise(x / 500, y / 500, 9) > 0.5 ? P.colours[0] : P.colours[1]), w: random(0.6, 2.2) }; });
+}
+function step() {
+  const s = P.scale / width;
+  for (const g of grains) {
+    const a = (noise(g.x * s, g.y * s) - 0.5) * TWO_PI * P.turn + 0.25, x = g.x + cos(a) * 3, y = g.y + sin(a) * 3;
+    g.c.setAlpha(46); stroke(g.c); strokeWeight(g.w); line(g.x, g.y, x, y); g.x = x; g.y = y;
+  }
+  if (frameCount > P.life) noLoop();
+}
+// END ART
+
+const $ = id => document.getElementById(id), first = () => ({ ...Object.fromEntries(Object.entries(CONTROLS).map(([k, c]) => [k, c[4]])), colours: [...COLOURS] });
+function again() { $('seed').value = seed; randomSeed(seed); noiseSeed(seed); frameCount = 0; start(); loop(); }
+function panel() {
+  $('controls').replaceChildren(...Object.entries(CONTROLS).map(([k, [name, min, max, by]]) => {
+    const l = document.createElement('label'), o = document.createElement('output'), i = Object.assign(document.createElement('input'), { type: 'range', min, max, step: by, value: P[k] });
+    l.append(name, o, i); o.textContent = P[k]; i.oninput = () => { P[k] = +i.value; o.textContent = i.value; }; i.onchange = again; return l;
+  }));
+  $('colours').replaceChildren(...P.colours.map((c, n) => { const i = Object.assign(document.createElement('input'), { type: 'color', value: c }); i.setAttribute('aria-label', 'Colour ' + (n + 1)); i.onchange = () => { P.colours[n] = i.value; again(); }; return i; }));
+}
+function setup() { pixelDensity(1); createCanvas(SIZE, SIZE).parent('art'); P = first(); panel(); again(); }
+function draw() { step(); }
+const go = n => { seed = Math.max(1, Math.floor(n) || 1); again(); };
+$('back').onclick = () => go(seed - 1); $('next').onclick = () => go(seed + 1); $('new').onclick = () => go(Math.random() * 999999 + 1);
+$('seed').onchange = e => go(+e.target.value); $('reset').onclick = () => { P = first(); panel(); again(); }; $('save').onclick = () => { $('big').querySelector('img').src = document.querySelector('#art canvas').toDataURL(); $('big').showModal(); };
+</script>
+</body>
+</html>
