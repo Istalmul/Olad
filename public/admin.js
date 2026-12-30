@@ -12,9 +12,10 @@ export function adminPage(x) {
   async function open(t = 'over', p) {
     if (!x.setup.admin) return; nav(false); tab = t; skill = null; adding = p ? { p } : null; $('admBody').innerHTML = '<p class="none">Opening…</p>'; show($('adm')); tabs(); if (await run('show')) test(...A.apis.map(a => a.id).filter(p => !A.works[p])); // added before there was a test
   }
-  const tabs = () => { for (const b of $('adm').querySelectorAll('[role=tab]')) { const on = b.dataset.t === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; } };
-  $('admTabs').onclick = e => { const b = e.target.closest('button'); if (b) { flush(); tab = b.dataset.t; skill = adding = null; tabs(); if (A) draw(); $('adm').scrollTop = 0; } };
-  $('admTabs').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const all = [...e.currentTarget.children], b = all[(all.indexOf(document.activeElement) + d + all.length) % all.length]; b.focus(); b.click(); };
+  const NAMES = { over: 'Admin settings', keys: 'API keys', models: 'Models', train: 'Training', skills: 'Skills', apps: 'Connections' };
+  const tabs = () => { $('admTitle').textContent = NAMES[tab]; };
+  // The overview lists the pages. Each one is a step deeper, and Back returns.
+  function to(t) { const was = tab, y = $('adm').scrollTop, turn = (t, y) => { flush(); tab = t; skill = adding = null; tabs(); if (A) draw(); $('adm').scrollTop = y; }; turn(t, 0); $('admTitle').focus({ preventScroll: true }); x.step($('adm'), () => turn(was, y)); }
   // Lists often hold models that a key may not use. This sends each one a tiny message with the owner's key, and keeps
   // those that answer. It starts by itself when a key is added. queue: services that wait for their turn.
   let testing = null, tested = null, queue = []; // { p, n, all, good } while it runs, { p, all, good, why } after
@@ -115,7 +116,7 @@ export function adminPage(x) {
     over() {
       const s = A.stats, n = Object.values(A.keys).flat().length;
       return `<div class="stats"><div><b>${s.users}</b><small>${s.users === 1 ? 'account' : 'accounts'}${s.week ? `, ${s.week} new this week` : ''}</small></div><div><b>${s.messages}</b><small>messages today from ${count(s.today, 'user', 'users')}</small></div><div><b>${Math.round(s.spent * 100)}%</b><small>of today’s free Cloudflare amount is used</small></div></div>${limits()}
-        <ul class="rows">${[['keys', 'API keys', n ? count(n, 'key', 'keys') + ' for all users' : 'None yet. Users get Cloudflare’s free models.'], ['models', 'Model for users', A.main.name + (A.paid ? ', with paid models' : '')], ['train', 'Training', A.instructions.trim() ? 'Your overall instructions are on' : 'No overall instructions yet'], ['skills', 'Skills', `${A.skills.filter(s => s.on).length} of ${A.skills.length} are on`], ['apps', 'Connections', A.google.id ? 'Google is set up' : 'Google is not set up yet']].map(([t, a, b]) => `<li><button data-go="${t}"><b>${a}</b><small>${esc(b)}</small></button></li>`).join('')}</ul>
+        <div class="list">${[['keys', 'API keys', n ? count(n, 'key', 'keys') + ' for all users' : 'None yet. Users get Cloudflare’s free models.'], ['models', 'Model for users', A.main.name + (A.paid ? ', with paid models' : '')], ['train', 'Training', A.instructions.trim() ? 'Your overall instructions are on' : 'No overall instructions yet'], ['skills', 'Skills', `${A.skills.filter(s => s.on).length} of ${A.skills.length} are on`], ['apps', 'Connections', A.google.id ? 'Google is set up' : 'Google is not set up yet']].map(([t, a, b]) => `<button data-go="${t}">${ICON[{ keys: 'key', models: 'spark', train: 'edit', skills: 'book', apps: 'plug' }[t]]}<span>${a}<small>${esc(b)}</small></span>${ICON.go}</button>`).join('')}</div>
         <p class="hint">Users see none of this, apart from the names of the models that you let them choose. To try Olad, close this and write in a test chat. Test chats show the model, its thoughts and the cost, and stay out of the user page.</p>`;
     },
     keys() {
@@ -179,7 +180,7 @@ export function adminPage(x) {
     else if (d.edit) { adding = { id: d.edit }; draw(); $('adm').scrollTop = 0; $('kName').focus(); }
     else if (d.test) test(d.test);
     else if (d.try) { if (!x.lab) { try { sessionStorage.setItem('olad.try', d.try); } catch {} location.href = '/admin'; return; } $('adm').close(); x.openModels('', d.try); }
-    else if (d.go) { flush(); tab = d.go; tabs(); draw(); $('adm').scrollTop = 0; }
+    else if (d.go) to(d.go);
     else if (b.id === 'mPick') x.openModels('', '', true); else if (b.id === 'mMore') x.openModels('', '', 'add');
     else if (d.all) run('set', { open: { p: d.all, on: !A.works[d.all].list.some(m => m.on && !m.down) } });
     else if (d.drop) { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Remove?'; setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Remove'; }, 3000); } else if (await run('unkey', { p: d.drop, i: +d.i })) toast('Removed.'); }

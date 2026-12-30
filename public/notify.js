@@ -28,7 +28,7 @@ export function notify(x) {
     try { await turn(b.checked); said(on ? '' : 'no'); $('bellBar').hidden = true; if (on) toast('Notifications are on.'); } catch (e) { if (!e?.error) console.error(e); toast(e?.error || 'Notifications could not be turned on in this browser.'); } finally { busy = false; draw(); }
   });
   return {
-    html,
+    html, get on() { return on; },
     // At the start: is this device on for this user? A browser can change its address, so it is told again.
     async check() { if (!able()) return; if (Notification.permission !== 'granted') { known = true; return; } try { const s = await mine(); if (s) { on = (await api('push/state', { device: pack(s) })).on; draw(); } known = true; } catch {} },
     offer() { if (known && able() && !on && Notification.permission !== 'denied' && !said()) $('bellBar').hidden = false; },
