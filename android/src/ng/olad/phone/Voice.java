@@ -164,7 +164,9 @@ final class Voice {
     String run = id = b.toString(), code = Code.of(h); asked = words; boolean here = Rules.here(words); if (here) drop(); else show(words, "", 2500); set(THINKING); ui.postDelayed(late, LONG); if (SystemClock.elapsedRealtime() - lastSaid > 10 * 60_000L) past.clear();
     JSONObject q = new JSONObject(); try { q.put("id", run).put("words", words).put("past", new JSONArray(past)).put("zone", TimeZone.getDefault().getID()).put("aloud", Code.voice(h) == Code.ALOUD); } catch (JSONException ignored) {}
     out.execute(() -> { if (here) { JSONObject x = h.glance(); if (x != null) try { q.put("screen", x); } catch (JSONException ignored) {} ui.post(() -> { if (run.equals(id) && state == THINKING) show(words, "", 2500); }); } // the card would hide a part of the screen
-      JSONObject a; try { a = Help.ask(code, "say", q, 30_000); } catch (IOException | JSONException e) { a = null; } JSONObject got = a; ui.post(() -> {
+      // Olad takes the words within a second. An old connection can be dead without the phone knowing, such as after a change from Wi-Fi to mobile data, so the
+      // same request then goes again on a new one. Its number keeps it from being done twice.
+      JSONObject a = null; for (int wait : new int[] { 6000, 30_000 }) try { a = Help.ask(code, "say", q, wait); break; } catch (IOException | JSONException e) { android.util.Log.w("Olad", "The words did not arrive", e); } JSONObject got = a; ui.post(() -> {
       if (!run.equals(id)) return; if (got == null) answer(run, "Olad could not be reached. Check your internet connection."); else if (got.has("error")) answer(run, got.optString("error")); else if (got.has("page")) {
         id = ""; ui.removeCallbacks(late); drop(); set(IDLE); try { h.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Site.URL + "/#say=" + run)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (android.content.ActivityNotFoundException e) { show("", "This phone has no browser to open Olad in.", 6000); } }
     }); });
