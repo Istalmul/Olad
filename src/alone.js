@@ -3,7 +3,7 @@
 import { mark } from '../public/mark.js';
 import { keepMade, ready } from '../public/made.js';
 const NAMES = /^(draw_picture|run_code|make_file)$/, FORMATS = { word: 'word', presentation: 'slides', presentation_pdf: 'deck' }, KINDS = { pdf: 'PDF file', word: 'Word file', slides: 'PowerPoint file', deck: 'PDF presentation' };
-const LOOKS = /^(modern|executive|editorial|fresh|bold|sunset|plain)$/, MOST = 6e6; // bytes that go into one job
+const MOST = 6e6; // bytes that go into one job
 export const canAlone = calls => calls.every(c => NAMES.test(c.function.name));
 
 /* x: { msg, kit: files of the skills in use, bring: { from, loose, pics, folder }, sees, picture, note, state,
@@ -12,10 +12,9 @@ export const canAlone = calls => calls.every(c => NAMES.test(c.function.name));
 export async function alone(call, x) {
   const { msg, bring = {} } = x, name = call.function.name; let a; try { a = JSON.parse(call.function.arguments || '{}') || {}; } catch { return { text: 'The request was not valid JSON.' }; }
   if (name === 'make_file') {
-    const fmt = FORMATS[a.format] || 'pdf', text = typeof a.content === 'string' && a.content.trim(), designed = text && fmt !== 'word' && mark(text, fmt !== 'pdf'), own = designed || text, { from } = bring;
+    const fmt = FORMATS[a.format] || 'pdf', text = typeof a.content === 'string' && a.content.trim(), designed = text && mark(text, /^(slides|deck)$/.test(fmt)), own = designed || text, { from } = bring;
     if (!own && !from) return { text: 'There is no text in this chat yet. Call the tool again with the complete text in "content".' };
-    msg.doc = own ? { fmt, title: String(a.title || 'Document').slice(0, 80), md: own, own: true, ...(designed ? {} : { seed: 1 + Math.floor(Math.random() * 4e9) }) } : { ...from, fmt: fmt === 'pdf' && /^(slides|deck)$/.test(from.fmt) ? 'deck' : fmt };
-    if (LOOKS.test(a.look)) msg.doc.look = a.look;
+    msg.doc = own ? { fmt, title: String(a.title || 'Document').slice(0, 80), md: own, own: true } : { ...from, fmt: fmt === 'pdf' && /^(slides|deck)$/.test(from.fmt) ? 'deck' : fmt };
     return { text: ready(KINDS[msg.doc.fmt]) };
   }
   const draw = name === 'draw_picture', code = String(a.code || ''), files = []; let room = MOST;

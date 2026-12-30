@@ -1,9 +1,10 @@
 // Makes and reads documents. The libraries in /vendor are big, so each is loaded only when it is first needed.
-// design.js holds the looks, and slides.js makes presentations.
+// The designs come from the AI: free.js reads its HTML, and dress.js puts a text into its design.
 import { parse, plain } from './md.js';
 import { toImage, dataUrl } from './files.js';
 import * as ds from './design.js';
 import * as free from './free.js';
+import { wear } from './dress.js';
 
 const loaded = {};
 export const script = (src, name) => loaded[src] ??= new Promise((ok, no) => {
@@ -40,8 +41,8 @@ function grid(b, look, width, size, pad) {
 }
 const long = b => { const t = plain(b.runs || []).trim(); return t.length; };
 // Reads the text and takes the title, the line under it, and who and when from its top.
-function open(md, title, { look, seed, pictures = [] }) {
-  const r = ds.read(md, seed); if (look && !(look.own && r.meta.look)) r.look = ds.lookOf(look, md, r.meta.accent);
+function open(md, title, { look, pictures = [] }) {
+  const r = ds.read(md); r.look = ds.lookOf(look, r.meta.accent);
   // The lines that models put between parts only disturb where a heading follows.
   const { meta } = r, blocks = r.blocks.filter((b, i) => b.t !== 'hr' || !/^(h|hr)$/.test(r.blocks[i + 1]?.t || 'h')), top = {}, two = blocks.filter(b => b.t === 'h' && b.n === 2).length, words = ds.wordsOf(blocks).split(/\s+/).length;
   if (blocks[0]?.t === 'h' && blocks[0].n === 1) top.title = blocks.shift().runs; else if (meta.title) top.title = [{ text: meta.title }];
@@ -49,14 +50,14 @@ function open(md, title, { look, seed, pictures = [] }) {
   if (meta.subtitle) { top.sub = ds.textRuns(meta.subtitle); if (sub?.t === 'p' && plain(sub.runs).trim() === plain(top.sub)) blocks.shift(); } else if (top.title && slim) top.sub = blocks.shift().runs.map(x => ({ ...x, i: false, b: false }));
   if (top.title && blocks[0]?.t === 'hr') blocks.shift();
   top.by = [meta.author, meta.date].filter(Boolean).join('  ·  ');
-  const sober = r.look.sober || /letter|cv|resume|contract|form/i.test(meta.kind || '');
+  const sober = !look || /letter|cv|resume|contract|form/i.test(meta.kind || '');
   top.cover = !!top.title && !ds.is.no(meta.cover) && (ds.is.yes(meta.cover) || (!sober && two >= 4 && words > 900));
   const toc = two > 2 && !ds.is.no(meta.contents) && (ds.is.yes(meta.contents) || (top.cover && two >= 6));
   return { ...r, blocks, top, sober, toc, foot: meta.footer || title, only: !md && pictures.length };
 }
 // The cover of a document as shapes. Word gets only the art ("bare") and writes the words itself.
 function cover(look, top, bare) {
-  const out = ds.art(look, W, H, plain(top.title)); if (bare) return out;
+  const out = [{ k: 'rect', x: 0, y: 0, w: W, h: H + 1, fill: look.light ? '#ffffff' : look.dark }]; if (bare) return out;
   let size = 46, lines; do { size -= 2; lines = ds.wrap(top.title, WIDE, size, look.head, true); } while (size > 26 && (lines.length > 4 || lines.some(l => l.w > WIDE)));
   const put = (ls, size, y, fill, lh) => { for (const l of ls) { let x = M; for (const r of l.runs) { out.push({ k: 'text', x, y, size, font: r.font, b: r.b, i: r.i, fill, text: r.text }); x += r.w; } y += size * lh; } return y; };
   const on = look.light ? look.ink : look.on, soft = look.light ? look.soft : look.onSoft;
@@ -113,7 +114,7 @@ function pdfBlocks(blocks, look, o) {
     if (b.t === 'table') {
       const g = grid(b, look, o.width || WIDE, 9.7, 8), side = j => g.num[j] ? 'right' : 'left', last = b.rows.length;
       return { table: { headerRows: 1, dontBreakRows: true, widths: g.w, body: [b.head.map((c, j) => ({ text: runs(c, { bold: true }), color: look.sober ? look.ink : '#ffffff', alignment: side(j) })), ...b.rows.map((r, k) => r.map((c, j) => ({ text: runs(c, g.total[k] ? { bold: true } : {}), alignment: side(j), ...(g.num[j] ? { fontFeatures: { ccmp: false, kern: false } } : {}) })))] },
-        layout: { hLineWidth: n => n === 0 ? (look.sober ? 1.2 : 0) : n === 1 && look.sober ? 1.2 : n > 1 && g.total[n - 1] ? 1.2 : n > 1 ? .5 : 0, vLineWidth: () => 0, hLineColor: n => n < 2 || g.total[n - 1] ? look.ink : look.line, fillColor: n => !n ? (look.sober ? null : headOf(look)) : g.total[n - 1] ? look.tint : null, paddingTop: () => 6, paddingBottom: () => 6, paddingLeft: () => 8, paddingRight: () => 8 }, fontSize: g.size, lineHeight: 1.25, margin: [0, 5, 0, 16] };
+        layout: { hLineWidth: n => n === 0 ? (look.sober ? 1.2 : 0) : n === 1 && look.sober ? 1.2 : n > 1 && g.total[n - 1] ? 1.2 : n > 1 ? .5 : 0, vLineWidth: () => 0, hLineColor: n => n < 2 || g.total[n - 1] ? look.ink : look.line, fillColor: n => !n ? (look.sober ? null : (look.light ? look.ink : look.dark)) : g.total[n - 1] ? look.tint : null, paddingTop: () => 6, paddingBottom: () => 6, paddingLeft: () => 8, paddingRight: () => 8 }, fontSize: g.size, lineHeight: 1.25, margin: [0, 5, 0, 16] };
     }
     if (b.t === 'stats') { const per = b.items.length > 4 ? Math.ceil(b.items.length / 2) : b.items.length, cut = []; for (let k = 0; k < b.items.length; k += per) cut.push(b.items.slice(k, k + per));
       return { stack: cut.map(row => { const size = Math.min(25, ...row.map(s => 25 * (WIDE / per - 34) / Math.max(1, ds.measure(s.value, 25, look.head, true)))); return { table: { widths: Array(per).fill('*'), body: [Array.from({ length: per }, (_, k) => { const s = row[k]; return s ? { stack: [{ text: runs(ds.textRuns(s.value), { font: ds.fontFor(look.head, s.value), bold: true }), fontSize: size, color: look.link, lineHeight: 1.1 }, { text: runs(ds.textRuns(s.label)), fontSize: 9.5, color: look.ink, lineHeight: 1.25 }, ...(s.change ? [{ text: runs(ds.textRuns(s.change)), fontSize: 9, color: look.soft, margin: [0, 2, 0, 0] }] : [])], fillColor: look.tint } : { text: '' }; })] }, layout: { hLineWidth: () => 0, vLineWidth: (n, t) => n && n < t.table.widths.length ? 8 : 0, vLineColor: () => '#ffffff', paddingLeft: () => 12, paddingRight: () => 10, paddingTop: () => 11, paddingBottom: () => 10 }, margin: [0, 0, 0, 8] }; }), margin: [0, 6, 0, 10], unbreakable: true }; }
@@ -124,7 +125,6 @@ function pdfBlocks(blocks, look, o) {
     return { text: runs(b.runs), margin: [0, 0, 0, 9] };
   }
 }
-const headOf = look => look.art === 'bars' ? look.ink : look.light ? look.ink : look.dark;
 
 export async function makePdf(md, title, opts = {}) {
   const d = open(md, title, opts), { look, top } = d, pictures = opts.pictures || [], [p, pics] = await Promise.all([pdfMake(), gather(d.blocks, opts.pic), ds.loadFonts(look)]), content = [];
@@ -166,7 +166,7 @@ export async function makeWord(md, title, opts = {}) {
     if (b.t === 'quote') { const s = ds.wordsOf(b.blocks), pull = s.length < 260 && b.blocks.every(x => x.t === 'p'); if (!pull) return blocks(b.blocks, { indent: { left: 520, right: 520 } });
       return b.blocks.map((x, j) => (j && j === b.blocks.length - 1) || /^[—–-]/.test(plain(x.runs)) ? P(x.runs, { indent: { left: 520, right: 520 }, spacing: { after: 280 } }, { color: c(look.soft), size: 20 }) : P(x.runs, { indent: { left: 520, right: 520 }, spacing: { before: j ? 0 : 200, after: j === b.blocks.length - 1 ? 300 : 80 }, keepNext: j < b.blocks.length - 1 }, { font: HEAD, size: 32, color: c(look.link) })); }
     if (b.t === 'table') {
-      const g = grid(b, look, WIDE, 10, 7), one = (r, k) => r.map((x, j) => { const head = k < 0, sum = g.total[k], ln = line(head || sum ? look.ink : look.line, head || sum ? 8 : 4); return cell([P(x, { ...none0, keepNext: b.rows.length < 9 && k < b.rows.length - 1, alignment: g.num[j] ? 'right' : 'left' }, { size: Math.round(g.size * 2), ...(head ? { bold: true, color: look.sober ? c(look.ink) : 'FFFFFF' } : sum ? { bold: true } : {}) })], g.w[j] + 14, { margins: { top: 110, bottom: 110, left: 140, right: 140 }, verticalAlign: 'center', ...(head && !look.sober ? { shading: { type: 'clear', fill: c(headOf(look)) } } : sum ? { shading: { type: 'clear', fill: c(look.tint) } } : {}), borders: { left: none, right: none, bottom: ln, top: head && !look.sober ? none : ln } }); });
+      const g = grid(b, look, WIDE, 10, 7), one = (r, k) => r.map((x, j) => { const head = k < 0, sum = g.total[k], ln = line(head || sum ? look.ink : look.line, head || sum ? 8 : 4); return cell([P(x, { ...none0, keepNext: b.rows.length < 9 && k < b.rows.length - 1, alignment: g.num[j] ? 'right' : 'left' }, { size: Math.round(g.size * 2), ...(head ? { bold: true, color: look.sober ? c(look.ink) : 'FFFFFF' } : sum ? { bold: true } : {}) })], g.w[j] + 14, { margins: { top: 110, bottom: 110, left: 140, right: 140 }, verticalAlign: 'center', ...(head && !look.sober ? { shading: { type: 'clear', fill: c((look.light ? look.ink : look.dark)) } } : sum ? { shading: { type: 'clear', fill: c(look.tint) } } : {}), borders: { left: none, right: none, bottom: ln, top: head && !look.sober ? none : ln } }); });
       return [table([new d.TableRow({ tableHeader: true, cantSplit: true, children: one(b.head, -1) }), ...b.rows.map((r, k) => new d.TableRow({ cantSplit: true, children: one(r, k) }))], g.w.map(x => x + 14)), gap(14)];
     }
     if (b.t === 'stats') { const per = b.items.length > 4 ? Math.ceil(b.items.length / 2) : b.items.length, w = WIDE / per, out = [gap(4)]; for (let k = 0; k < b.items.length; k += per) { const row = b.items.slice(k, k + per), size = Math.min(26, ...row.map(s => 26 * (w - 34) / Math.max(1, ds.measure(s.value, 26, look.head, true)))), white = { style: 'single', size: 48, color: 'FFFFFF' };
@@ -202,19 +202,21 @@ export async function makeWord(md, title, opts = {}) {
   return d.Packer.toBlob(doc);
 }
 // Presentations: "slides" is a PowerPoint file, and "deck" the same slides as a PDF.
-export { LOOKS, front } from './design.js';
+export { front } from './design.js';
 export { isFree, mark, textOf as designText } from './free.js';
-export const lookOf = (md, look) => ds.lookOf(look || ds.front(md).meta.look, md).key;
-// A design that the AI made by itself is HTML. Everything else is Markdown, which gets a look.
-const deck = fmt => /^(slides|deck)$/.test(fmt);
-function plan(fmt, md, opts = {}) {
-  if (!free.isFree(md)) return { md, opts }; const kind = free.kindOf(md), ready = Object.hasOwn(ds.LOOKS, opts.look || '') || opts.seed;
-  if (!ready && (kind === 'deck' ? deck(fmt) || fmt === 'pdf' : fmt === 'pdf')) return { free: kind };
-  return { md: free.toMd(md, deck(fmt) ? 'deck' : 'page').md, opts: ready ? opts : { ...opts, look: free.lookFrom(md) } };
+export { ask as askDesign, design as readDesign } from './dress.js';
+// A file that the AI designed as a whole is HTML. Any other text is Markdown, and "dress" is the design that the AI made for it.
+const deck = fmt => /^(slides|deck)$/.test(fmt), LONG = 12000; // words. Longer texts flow through pdfmake, with the colours and fonts of the design
+function plan(fmt, src, title, opts = {}) {
+  const own = free.isFree(src), { dress = '', ...rest } = opts, kind = own && free.kindOf(src);
+  if (own && !dress && (kind === 'deck' ? deck(fmt) || fmt === 'pdf' : fmt === 'pdf')) return { free: kind, src };
+  const md = own ? free.toMd(src, deck(fmt) || kind === 'deck' && fmt === 'pdf' ? 'deck' : 'page').md : src;
+  if (deck(fmt) || own && kind === 'deck' && fmt === 'pdf') return { free: 'deck', src: wear(md, dress, true, title) };
+  if (fmt === 'pdf' && dress && !rest.pictures?.length && md.split(/\s+/).length < LONG) return { free: 'page', src: wear(md, dress, false, title) };
+  return { md, opts: { ...rest, look: dress ? free.lookFrom(dress) : own ? free.lookFrom(src) : null } };
 }
-export async function make(fmt, md, title, opts) { const p = plan(fmt, md, opts); if (p.free) return fmt === 'slides' ? free.slides(md, title, opts) : free.pdf(md, title, opts, p.free); return build(fmt, p.md, title, p.opts); }
-const build = async (fmt, md, title, opts) => /^(slides|deck)$/.test(fmt) ? (await import('./slides.js'))[fmt === 'slides' ? 'makeSlides' : 'makeDeck'](md, title, opts) : (fmt === 'word' ? makeWord : makePdf)(md, title, opts);
-export const check = async (fmt, md, title, opts) => plan(fmt, md, opts).free ? free.check(md, plan(fmt, md, opts).free, opts) : free.isFree(md) ? '' : /^(slides|deck)$/.test(fmt) ? (await import('./slides.js')).check(md, title, opts) : '';
+export async function make(fmt, src, title, opts) { const p = plan(fmt, src, title, opts); return p.free ? fmt === 'slides' ? free.slides(p.src, title, opts) : free.pdf(p.src, title, opts, p.free) : (fmt === 'word' ? makeWord : makePdf)(p.md, title, p.opts); }
+export const check = async (fmt, src, title, opts) => { const p = free.isFree(src) && plan(fmt, src, title, opts); return p?.free ? free.check(p.src, p.free, opts) : ''; };
 
 /* Reading */
 async function openPdf(blob) {
