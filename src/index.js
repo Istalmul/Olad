@@ -66,6 +66,8 @@ export class Accounts extends DurableObject {
   broke(p, id) { this.shared.broke(p, id); }
   pace(p, id, ms) { this.shared.pace(p, id, ms); }
   skill(id) { return this.shared.skill(id); }
+  // The names of the skills that everyone has, for the list in the chat.
+  skillNames() { return this.shared.skills().filter(s => s.on).map(s => ({ id: s.id, name: s.name, when: s.when.slice(0, 160) })); }
   config(id) { return this.shared.forRun(this.admin(id)); }
   // For calls that the page makes itself. A limit an hour keeps one user from using up everything.
   relayed(token, chat) {
@@ -541,6 +543,7 @@ export default {
       const old = await db.google(), id = x.id.trim(), secret = String(x.secret || '').trim() || (id === old.id ? old.secret : ''); let why = !id ? '' : !goog.ID.test(id) ? 'gid' : !secret || secret.length > 300 ? 'gsecret' : await goog.works(id, secret);
       if (why === 'gkey') why = 'gnew'; if (why) return fail(why); const r = await db.setGoogle(token, { id, secret: id && secret, apps: x.apps === true }); return r.error ? fail(r.error) : json(r);
     }
+    if (path === '/api/skills') return token && await db.me(token) ? json({ skills: await db.skillNames() }) : fail('session');
     if (path === '/api/picks') return token && await db.me(token) ? json({ picks: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('web picks')).picks() }) : fail('session');
     const relayed = path.match(/^\/api\/relay\/([a-z]+)\/(models|chat|key|images|edits)$/);
     if (relayed) { const r = token ? await db.relayed(token, !/^(models|key)$/.test(relayed[2])) : { error: 'session' }; return r.error ? fail(r.error) : relay(req, env, relayed[1], relayed[2], r.cfg); }

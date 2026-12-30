@@ -3,7 +3,7 @@
 // code itself only when a message is too big for the server.
 import * as web from './web.js';
 import * as disk from './disk.js';
-import { shelf, fitting, named, choice, isTask } from './know.js';
+import { shelf, fitting, named, choice, isTask, allowed } from './know.js';
 import { plan } from './plan.js';
 import { asksUser, lead, choiceOf, FIND } from './question.js';
 import { blind } from './pick.js';
@@ -270,7 +270,7 @@ export async function talk(job, msg, io) {
   const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
   const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
   const box = job.drive && io.files ? disk.use({ job, msg, state, io, gate, web: job.on, step: (s, note) => step(s, note) }) : null;
-  const apps = able && io.apps, kept = shelf({ skills: io.skills || [], openSkill: io.openSkill, msg, state, change: io.change, note: io.note, save: box && ((path, content) => box.run('write_file', { path, content })) }), plans = able ? plan({ msg, kept, words: [...(job.texts || []).slice(-3), job.words].join('\n').slice(-6000), work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, linked: job.linked, asked: job.asked, how: job.how, texts: job.texts, skill: (/github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) || box && /\bskills?\b/i.test([...(job.texts || []).slice(-4), job.words].join('\n'))) && io.skill, change: io.change }) : null;
+  const apps = able && io.apps, kept = shelf({ skills: allowed(io.skills || [], job), openSkill: io.openSkill, msg, state, change: io.change, note: io.note, save: box && ((path, content) => box.run('write_file', { path, content })) }), plans = able ? plan({ msg, kept, words: [...(job.texts || []).slice(-3), job.words].join('\n').slice(-6000), work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, linked: job.linked, asked: job.asked, how: job.how, texts: job.texts, skill: (/github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) || box && /\bskills?\b/i.test([...(job.texts || []).slice(-4), job.words].join('\n'))) && io.skill, change: io.change }) : null;
   if (apps) apps.c.got = f => box?.came(f);
   const step = (s, note) => { w.steps.push(s); io.note(note); return s; };
   async function find(q) {
@@ -453,12 +453,13 @@ export async function talk(job, msg, io) {
   // The skill of the last answer stays at hand when it ended with a question.
   let handed = 0;
   async function know() {
-    if (job.fast || job.draws || state.round || state.kit || state.chose || !kept.skills.length) return;
+    const picked = [...new Set((Array.isArray(job.picked) ? job.picked : []).filter(x => typeof x === 'string').map(kept.find).filter(Boolean))].slice(0, 3);
+    if (job.fast && !picked.length || job.draws || state.round || state.kit || state.chose || !kept.skills.length) return;
     const t = job.words || '', f = fitting(kept.skills, t), was = (job.used || []).map(kept.find).filter(Boolean), one = named(kept.skills, t) || (job.answers && was.at(-1)) || (f.sure && f.list[0]);
-    let l = one ? [one] : null;
+    let l = picked.length ? [...new Set([...picked, ...(named(kept.skills, t) ? [one] : [])])] : one ? [one] : null;
     if (!l && was.length && !f.list.length && t.length < 120 && /\b(it|this|that|them|these|those|again|more)\b/i.test(t)) l = [was.at(-1)]; // it goes on with the same work
-    if (!l && !job.research && (f.list.length || isTask(t))) l = await best(t);
-    state.chose = true; let left = 24000, n = 0;
+    if (!l && !job.research && job.skillUse !== 'need' && (f.list.length || isTask(t) || t.trim().split(/\s+/).length > 7)) l = await best(t);
+    state.chose = true; let left = picked.length ? 60000 : 24000, n = 0;
     for (const s of l || []) {
       const x = await kept.open(s, able, n ? left : 0); if (!x || !state.kit?.includes(s.id)) continue;
       const know = able ? x : x.slice(0, left); left -= know.length; const id = `skill000${++n}`;
