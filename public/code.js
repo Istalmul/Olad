@@ -74,7 +74,7 @@ export function coding(x) {
   const panes = () => wide.matches ? ['files', 'preview', 'terminal'] : ['chat', 'files', 'preview', 'terminal'], NAME = { chat: 'Chat', files: 'Files', preview: 'Preview', terminal: 'Terminal' };
   function draw() {
     const has = live(); document.body.classList.toggle('coding', !!on()); document.body.classList.toggle('working', has); tabs.hidden = !has;
-    $('codeBtn').innerHTML = on() ? ICON.chat + 'Back to chat' : ICON.run + 'Code'; $('new').innerHTML = ICON.chat + (on() ? 'New coding session' : 'New chat'); $('seek').placeholder = on() ? 'Search coding sessions' : 'Search chats'; if (on()) $('box').placeholder = 'What should Olad build or change?';
+    $('codeBtn').innerHTML = on() ? ICON.chat + 'Back to chat' : ICON.run + 'Code'; $('new').innerHTML = ICON.edit + (on() ? 'New session' : 'New chat'); $('seek').placeholder = on() ? 'Search coding sessions' : 'Search chats'; if (on()) $('box').placeholder = 'What should Olad build or change?';
     if (!has) { work.hidden = true; work.replaceChildren(); list = file = null; at = ''; return; }
     if (!panes().includes(tab)) tab = wide.matches ? 'files' : 'chat'; if (list && list.folder !== folder()) { list = file = null; at = ''; fault = ''; }
     tabs.innerHTML = panes().map(t => `<button data-t="${t}" aria-pressed="${t === tab}">${NAME[t]}</button>`).join('');

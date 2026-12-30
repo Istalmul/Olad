@@ -46,7 +46,7 @@ export function ownSkills(x) {
   }
   document.addEventListener('submit', e => { const f = e.target.closest?.('.getSkill'); if (!f) return; e.preventDefault(); e.stopPropagation(); const v = f.querySelector('input').value.trim(); if (v) find(v); }, true);
   document.addEventListener('click', async e => {
-    const b = e.target.closest('.found button,[data-out],[data-go]'); if (!b) return; const d = b.dataset;
+    const b = e.target.closest('.found button,[data-out],#p-skill [data-go]'); if (!b) return; const d = b.dataset;
     if (d.out) { const s = S.skills.find(s => s.id === d.out); change('skills', S.skills.filter(o => o !== s)); x.dropFiles([s?.f]); return draw(); }
     if (d.go) { const s = S.skills.find(s => s.id === d.go); if (s.off) change('skills', S.skills.map(o => o === s ? { ...o, off: false } : o)); return x.write(`Use the ${s.name} skill: `); }
     if (d.look) { shown = shown === +d.look ? -1 : +d.look; return redraw(); }
