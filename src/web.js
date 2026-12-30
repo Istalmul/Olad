@@ -67,19 +67,57 @@ export async function get(text, self) {
 
 // The browser also refuses, for everything a page loads, any address that is a number or a private name.
 const PRIVATE = String.raw`^\w+://([^/@]*@)?([\d.]+|\[[^/]*|[^./:]+|[^/:]+\.(local|localhost|internal))(:\d+)?(/|$)`;
+// Does the steps in the page: finds what is meant by its words, taps or types like a user, and notes what the page shows after it.
+export const doing = steps => `(() => { const __name = f => f; (${async function (steps) {
+  const root = document.documentElement, list = [], said = [], sleep = ms => new Promise(ok => setTimeout(ok, ms)), save = x => root.setAttribute('data-olad-did', JSON.stringify({ list, ...x }));
+  window.alert = m => { said.push('a message: ' + m); }; window.confirm = m => { said.push('a question, answered with OK: ' + m); return true; }; window.prompt = m => { said.push('a question, left empty: ' + m); return ''; };
+  const low = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase(), there = e => !e.checkVisibility || e.checkVisibility(), one = l => l.find(there) || l[0];
+  const find = (on, field) => {
+    const w = low(on), all = q => [...document.querySelectorAll(q)], names = e => [e.innerText, e.value && /^(button|submit)$/.test(e.type) ? e.value : '', e.getAttribute('aria-label'), e.title, e.placeholder, e.name, e.id, ...[...(e.labels || [])].map(l => l.innerText)].map(low).filter(Boolean);
+    if (!w) return null; const l = all(field ? 'input,textarea,select,[contenteditable]' : 'button,a,summary,label,input,select,[role],[onclick],[tabindex]');
+    let e = one(l.filter(e => names(e).includes(w))); if (e) return e; try { e = one(all(on)); if (e) return e; } catch {}
+    return one(l.filter(e => names(e).some(n => n.includes(w)))) || (field ? null : one(all('body *').filter(e => low(e.innerText) === w).reverse()));
+  };
+  const lines = () => (document.body.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+  save({}); await sleep(300);
+  for (const s of steps) {
+    const was = lines(), kind = s.do, name = `${kind} ${s.on ? `"${String(s.on).slice(0, 60)}"` : ''}${s.text ? ` with "${String(s.text).slice(0, 60)}"` : ''}`; said.length = 0; let bad = '';
+    try {
+      const e = kind === 'wait' ? null : s.on ? find(s.on, kind === 'type' || kind === 'choose') : document.activeElement;
+      if (kind === 'wait') await sleep(700);
+      else if (!e) bad = 'nothing like this is on the page';
+      else if (kind === 'tap') {
+        if (e.disabled) bad = 'it is switched off (disabled)'; else {
+          e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 1, pointerType: 'touch', isPrimary: true }, over = document.elementFromPoint(at.clientX, at.clientY);
+          if (over && !e.contains(over) && !over.contains(e)) bad = `something covers it: ${over.tagName.toLowerCase()}${over.className && typeof over.className === 'string' ? '.' + over.className.split(' ')[0] : ''}`;
+          else { for (const [T, t] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup']]) e.dispatchEvent(new T(t, at)); e.focus?.(); e.click(); }
+        }
+      } else if (kind === 'key') { const k = { key: s.text || 'Enter', code: s.text || 'Enter', bubbles: true, cancelable: true }, go = e.dispatchEvent(new KeyboardEvent('keydown', k)); e.dispatchEvent(new KeyboardEvent('keyup', k)); if (go && k.key === 'Enter' && e.form) e.form.requestSubmit(); }
+      else {
+        e.focus?.(); let v = String(s.text ?? '');
+        if (e.isContentEditable) e.textContent = v; else { if (e.tagName === 'SELECT') { const o = [...e.options].find(o => low(o.text) === low(v) || o.value === v); if (!o) bad = 'there is no such choice'; else v = o.value; } if (!bad) Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, v); }
+        if (!bad) for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true }));
+      }
+    } catch (x) { bad = String(x?.message || x).slice(0, 150); }
+    await sleep(450); const now = lines(), fresh = now.filter(t => !was.includes(t)), gone = was.filter(t => !now.includes(t)), cut = l => l.slice(0, 6).join(' | ').slice(0, 300);
+    list.push(`${name}: ${bad ? 'did not work, ' + bad : [said.length ? 'the page showed ' + said.join(', ').slice(0, 300) : '', fresh.length ? 'new text: ' + cut(fresh) : '', gone.length ? 'gone: ' + cut(gone) : ''].filter(Boolean).join('. ') || (kind === 'tap' ? 'done, but no text on the page changed' : 'done')}`); save({});
+  }
+  save({ text: lines().join('\n').slice(0, 3000) });
+}})(${JSON.stringify(steps).replace(/</g, '\\u003c')}); })()`; // __name: the tool that packs Olad for the server puts it into functions
 // Takes a picture of a page that the AI made, on a computer or a phone, and gives the errors that the page itself wrote down (src/drive.js).
-export async function look(browser, url, phone) {
+// steps: things to do on the page first, [{ do, on, text }]. They run as a script in the page, which writes down what happened.
+export async function look(browser, url, phone, steps) {
   if (!browser) return { error: 'Pictures of websites are not set up.' };
   const ask = () => browser.quickAction('snapshot', {
     url, viewport: phone ? { width: 390, height: 844, isMobile: true, hasTouch: true } : { width: 1280, height: 800 }, screenshotOptions: { type: 'jpeg', quality: 60, fullPage: true },
-    gotoOptions: { waitUntil: 'load', timeout: 25000 }, waitForTimeout: 3000, bestAttempt: true, rejectRequestPattern: [PRIVATE],
+    gotoOptions: { waitUntil: 'load', timeout: 25000 }, waitForTimeout: 3000 + (steps ? 1000 + steps.length * 900 : 0), ...(steps ? { addScriptTag: [{ content: doing(steps) }] } : {}), bestAttempt: true, rejectRequestPattern: [PRIVATE],
   });
   try {
     let r = await ask(); if (r.status === 429) { await r.body?.cancel(); await new Promise(ok => setTimeout(ok, 11e3)); r = await ask(); } // free accounts get one picture every 10 seconds
     if (!r.ok) { const t = await r.text().catch(() => ''); console.error('look', r.status, t.slice(0, 300)); return { error: r.status === 429 ? 'The free browser time of today is used up, so no picture could be taken.' : 'No picture could be taken right now.' }; }
-    const { result } = await r.json(), m = /data-olad-errors="([^"]*)"/.exec((result?.content || '').slice(0, 20000)); let errors = [];
-    if (m) try { errors = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')); } catch {}
-    return { shot: result?.screenshot ? 'data:image/jpeg;base64,' + result.screenshot.replace(/^data:[^,]*,/, '') : '', errors };
+    const { result } = await r.json(), top = (result?.content || '').slice(0, 60000), read = (k, or) => { const m = new RegExp(`data-olad-${k}="([^"]*)"`).exec(top); if (m) try { return JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')); } catch {} return or; };
+    const errors = read('errors', []), did = steps && read('did', null);
+    return { shot: result?.screenshot ? 'data:image/jpeg;base64,' + result.screenshot.replace(/^data:[^,]*,/, '') : '', errors, ...(steps ? { did: did ? did.list.map((t, i) => `${i + 1}. ${t}`).join('\n') + (did.text !== undefined ? `\n\nThe text on the page afterwards:\n${did.text}` : '\nThe steps did not get to the end.') : 'A step opened another page, or the page did not let the steps run. Test one page at a time, and look at the other page by its name.' } : {}) };
   } catch (e) { console.error(e); return { error: 'No picture could be taken right now.' }; }
 }
 export async function shot(text, self, browser) {

@@ -7,7 +7,7 @@ license: Apache-2.0
 
 Olad cannot run npm or a build step. So use components without a build: Preact with htm, which works like React (the same hooks, almost the same writing), from one small file on a CDN. The app runs as soon as the page opens, and can be put online anywhere.
 
-Open `starter.html` of this skill. It is a small, finished app with two screens, saved data, a form and a dialog. Start from it.
+Open `starter.html` of this skill. It is a small, finished app with two screens, saved data, a form and a dialog. Start from it: use_skill with `file` and `save_as` `<name>/index.html` copies it into the user's files.
 
 ## Steps
 
