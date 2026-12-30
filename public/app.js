@@ -17,7 +17,7 @@ import { questions, asText } from './question.js';
 import { device } from './device.js';
 import { prefs } from './prefs.js';
 import { notify } from './notify.js';
-import { keepMade, ready } from './made.js';
+import { keepMade, ready as fileReady } from './made.js';
 import { ownSkills } from './skills.js';
 import { voice } from './voice.js';
 
@@ -810,7 +810,7 @@ async function makeFile({ format, title, content, look } = {}, msg, c) {
   msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true, ...(docs.isFree(own) ? {} : { seed: seed() }) } : copyOf(from, fmt, c);
   if (Object.hasOwn(docs.LOOKS, look)) msg.doc.look = look;
   drawLive(); const more = own ? await docs.check(fmt, own, msg.doc.title, looksOf(msg.doc)).catch(e => (console.error(e), '')) : '';
-  return ready(FMT[fmt][0], more);
+  return fileReady(FMT[fmt][0], more);
 }
 
 // Reads what the user typed for lasting facts about them. Files and replies are never read for this.
