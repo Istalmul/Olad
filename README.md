@@ -67,7 +67,7 @@ The Overview tab lists the limits that were reached lately: which service, for c
   - **Connecting in the chat:** "connect it to my GitHub" makes Olad ask which repository. The user writes a name, a link, or `new` and a name. Olad keeps it with the connection, looks whether it is there, and shows the button to sign in only when that is needed. Notion, Linear, Netlify and others work the same way with their page, project or site (`public/places.js`). The app writes these questions itself, without a model.
 - **Skills from GitHub:** paste a link to a repository or a folder with a `SKILL.md`, in Settings for yourself or in Admin for everyone, or ask for it in a chat. The text can be read before it is added. A skill is at most 60 KB with its files. The owner can add 1,000 skills for everyone and each user 500 of their own, all of a repository at once. With many skills the model sees the ones that fit the message and searches the others (`public/know.js`), and a text is read only when its skill is opened.
 - **Notifications:** a switch in Settings, Account, and on the Scheduled page. They say that a reply or a scheduled task is ready, with the title of the chat, and never the answer itself. While a reply is being written, Olad offers to turn them on with one tap. Nothing is shown while Olad is open on that device. On an iPhone, Olad has to be on the Home Screen.
-  - Google's own services need an OAuth client that the admin makes in Google Cloud and adds under Connections.
+  - Google's own services (Gmail, Calendar, Drive) use the OAuth client of "Continue with Google" (see Accounts), once the admin turns on the switch for them under Connections.
   - Blender: `public/olad-blender.py` asks Olad for work every few seconds while it is connected, and asks the user before each script. It works from Blender 4.2.
 
 - **Files:** add pictures, videos, PDF, Word and text files, up to 20 MB each. Which ones work depends on the model, and the page says so before sending. PDF and Word files work with every model, because the page reads their text when the model cannot.
@@ -127,7 +127,11 @@ Visitors enter their email first. A new email gets "Create your account"; an ema
 - Files are kept in a separate object for each user, up to 150 MB, encrypted in the same way.
 - Folders and downloaded websites are in one more object for each user, also encrypted, names included. Its name is `drive ` and a hash.
 - The browser keeps a working copy, which logging out removes.
-- Olad sends no email, so addresses are not verified and there is no "forgot password".
+- **Continue with Google** (`src/google.js`) appears once the admin adds a Google OAuth client under Admin, Connections, where the steps are. The redirect address is the address of Olad with a `/` at the end. Google is asked only for the email and the number of the account, and nothing else is kept.
+  - A new email gets an account without a password. An email that already has a password account is asked for that password once, and then both ways work. This is needed because emails of password accounts are not verified, and because only the password opens their data.
+  - Google gives nothing secret to lock an account's data with. So the data key of accounts with Google is also locked with a secret of this Olad (`lockbox` in the table `shared`) and Google's number for the account, of which only a hash is stored. Whoever runs this Olad could open such an account when its user logs in; the password-only accounts stay locked with the password.
+  - If the client is removed, accounts without a password cannot log in until it is back. Their link is in the table `google`; it does not depend on the client.
+- Olad sends no email, so addresses of password accounts are not verified and there is no "forgot password".
 - To see or delete accounts, open **Durable Objects** in the Cloudflare dashboard, select the `Accounts` class, open **Data Studio** and enter the name `accounts`. The table is `users`. Deleting a row lets that email sign up again as a new, empty account. That user's files stay in the object named `files ` and the user's `id`, and their folders in the one named `drive ` and the SHA-256 of `drive ` and the `id`.
 
 To run it on a computer: `npx wrangler dev`.

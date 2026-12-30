@@ -10,7 +10,7 @@ import { OWN } from './apis.js';
 
 // The page sends this word in place of a key when the owner's key should be used.
 export const SHARE = 'olad-shared';
-const START = { instructions: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], google: { id: '', secret: '' }, github: null, vapid: null, limits: {}, spare: [], apis: [], works: {} };
+const START = { instructions: '', keys: {}, main: { p: 'auto', id: 'auto', name: 'Automatic' }, paid: false, search: false, paint: false, daily: 100, off: [], google: { id: '', secret: '' }, lockbox: '', github: null, vapid: null, limits: {}, spare: [], apis: [], works: {} };
 const FREE = /^[^:]+:free$|^openrouter\/free$/, CHEAP = /^(google\/gemini-[\d.]+-flash-lite|openai\/gpt-[\d.]+-nano|mistralai\/mistral-small[\w.-]*)$/;
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 
@@ -60,10 +60,12 @@ export class Shared {
     const keys = this.get('keys'), main = this.get('main'), paid = this.get('paid'), paint = this.get('paint');
     const spare = this.spare(), models = this.open(), w = this.get('works'), has = Object.keys(keys).filter(p => keys[p].length && (admin || models.some(m => m.p === p) || spare.includes(p) || p === 'openrouter' || p === main.p || (p === 'pollinations' ? paint : paid)));
     const apis = this.get('apis').filter(a => has.includes(a.id)).map(a => admin ? { id: a.id, name: a.name } : { id: a.id });
-    return { admin, has, apis, models, spare, main, paid, search: this.get('search') && has.includes('openrouter'), google: !!this.get('google').id, github: this.get('github')?.slug || '', ...(admin ? { fresh: !this.has('instructions'), works: Object.fromEntries(Object.keys(w).filter(p => w[p].full && w[p].list.length).map(p => [p, w[p].list.filter(m => !m.down).map(m => m.id)])) } : {}) };
+    return { admin, has, apis, models, spare, main, paid, search: this.get('search') && has.includes('openrouter'), google: this.apps(), github: this.get('github')?.slug || '', ...(admin ? { fresh: !this.has('instructions'), works: Object.fromEntries(Object.keys(w).filter(p => w[p].full && w[p].list.length).map(p => [p, w[p].list.filter(m => !m.down).map(m => m.id)])) } : {}) };
   }
   // The last time a service refused the owner's key or had no more to give: { "openrouter chat": { status, day, why, t } }.
   limit(k, x) { const { [k]: old, ...rest } = this.get('limits'); if (x || old) this.put('limits', x ? { ...rest, [k]: x } : rest); }
+  // May users connect Gmail, Calendar and Drive? The same client can be there only for logging in.
+  apps() { const g = this.get('google'); return !!g.id && g.apps !== false; }
   forWriting() { return { models: this.open(), keys: this.get('keys'), apis: this.get('apis'), paid: this.get('paid') }; }
   // What the server needs to write a reply.
   forRun(admin) { return { admin, open: this.open().map(({ p, id }) => ({ p, id })), spare: this.spare(), limits: Object.keys(this.get('limits')), instructions: this.get('instructions'), keys: this.get('keys'), apis: this.get('apis'), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), skills: this.skills().filter(s => s.on).map(({ id, name, when }) => ({ id, name, when, files: 0 })) }; }
@@ -71,7 +73,7 @@ export class Shared {
   // The same for the admin page, where keys show only their last letters.
   show() {
     const g = this.get('google');
-    return { apis: this.get('apis'), works: this.get('works'), bases: SERVICES, spare: this.spare(), limits: this.get('limits'), instructions: this.get('instructions'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret } };
+    return { apis: this.get('apis'), works: this.get('works'), bases: SERVICES, spare: this.spare(), limits: this.get('limits'), instructions: this.get('instructions'), keys: Object.fromEntries(Object.entries(this.get('keys')).map(([p, l]) => [p, l.map(k => k.slice(-4))])), main: this.get('main'), paid: this.get('paid'), search: this.get('search'), paint: this.get('paint'), daily: this.get('daily'), skills: this.skills(), github: this.get('github')?.slug || '', google: { id: g.id, secret: !!g.secret, apps: this.apps() } };
   }
   set(x) {
     if (str(x.instructions, 40000) && !(x.first && this.has('instructions'))) this.put('instructions', x.instructions);
@@ -79,7 +81,6 @@ export class Shared {
     if (Object.hasOwn(SPARE, x.spare?.p || '')) this.put('spare', [...this.get('spare').filter(p => p !== x.spare.p), ...(x.spare.on === true ? [x.spare.p] : [])]);
     if (Number.isInteger(x.daily) && x.daily > 0 && x.daily <= 10000) this.put('daily', x.daily);
     if (x.main && str(x.main.p, 20) && str(x.main.id, 200) && str(x.main.name, 200)) { const { p, id, name, sees, makes, tools, quick } = x.main; this.put('main', { p, id, name, ...(sees ? { sees, makes, tools, quick } : {}) }); }
-    if (x.google && str(x.google.id, 300)) this.put('google', { id: x.google.id.trim(), secret: str(x.google.secret, 300) && x.google.secret ? x.google.secret.trim() : x.google.id ? this.get('google').secret : '' });
     if (x.open && typeof x.open === 'object') this.putOpen(x.open);
     if (x.works && typeof x.works === 'object') { const r = this.putWorks(x.works); if (r.error) return r; }
     if (x.github === null) this.put('github', null);
