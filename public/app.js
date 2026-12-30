@@ -17,7 +17,7 @@ import { questions, asText } from './question.js';
 import { device } from './device.js';
 import { prefs } from './prefs.js';
 import { notify } from './notify.js';
-import { keepMade } from './made.js';
+import { keepMade, ready } from './made.js';
 import { ownSkills } from './skills.js';
 import { voice } from './voice.js';
 
@@ -521,7 +521,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
   // After a video was refused for lack of credit, frames are sent straight away for some hours, which also saves the upload.
   if (msg.run.small) a = { ...a, sees: a.sees.filter(x => !/^(video|file)$/.test(x)) };
   if (msg.run.frames || p === 'openrouter' && a.sees.includes('image') && Date.now() - facts.broke < 6 * 36e5) noVideo();
-  let base, more = [], state, cuts = 0, drawn = 0, looks;
+  let base, more = [], state, thought, cuts = 0, drawn = 0, looks;
   const small = async f => files.dataUrl(await files.toImage(await files.get(f), 'image/jpeg', 1024)), by = draws ? null : painter();
   // A clear request for a photo or art goes straight to the picture model, so a busy chat model cannot stop it.
   const mine = (last?.files || []).filter(f => f.kind === 'image').slice(0, 4), shown = (history.findLast(m => m.role === 'assistant')?.files || []).filter(f => f.kind === 'image' && !f.code).slice(-1);
@@ -570,7 +570,7 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     if (drawn++ >= 5) return SPENT;
     try {
       const out = await drawPicture(msg, x, pics, r, kit), said = out.text ? ' The code printed: ' + out.text.slice(0, 2000) : '';
-      if (!a.sees.includes('image')) return 'The picture is finished and the user can see it.' + said;
+      if (!a.sees.includes('image')) return 'The picture is finished and the user can see it. Make another one only if the user asked for several in their last message.' + said;
       const small = await files.toImage(out.pictures.at(-1), 'image/jpeg', 768);
       return { text: 'The picture is finished and the user can see it. If something in it is wrong, draw it again with replace on.' + said, drawn: await files.dataUrl(small) };
     } catch (e) { if (r.ctl.signal.aborted || e?.shown) throw e; if (typeof e !== 'string') console.error(e); return 'The picture was not made. ' + (typeof e === 'string' ? e : 'Something went wrong in the app.'); }
@@ -586,11 +586,11 @@ async function getReply({ c, model: { p, id }, a, msg, r, history, last, fmt, dr
     if (end.frames) { noVideo(); base = null; nextRun(c, msg, { frames: true }); continue; }
     if (end.cut) { // the server restarted in the middle, which happens when Olad is updated
       if (cuts++) throw { shown: 'Olad restarted while this reply was being written. Try again.' };
-      msg.content = ''; if (!more.length) { delete msg.think; for (const k of MADE) delete msg[k]; } nextRun(c, msg); continue;
+      msg.content = ''; if (!more.length) { delete msg.think; for (const k of MADE) delete msg[k]; } else msg.think = thought; nextRun(c, msg); continue; // the part that is written again must not stand there twice
     }
     if (!end.calls) return end.done;
     // Drawing and making files need this page. After that the server goes on.
-    base ??= await build(history, a); more = end.messages; state = end.state;
+    base ??= await build(history, a); more = end.messages; state = end.state; thought = msg.think;
     const results = await Promise.all(end.calls.map(c => tool(c, end.kit || []))), made = results.filter(x => x.drawn);
     more.push(...end.calls.map((call, i) => ({ role: 'tool', tool_call_id: call.id, content: results[i].text || results[i] })), ...end.after);
     if (made.length) more.push({ role: 'user', content: made.flatMap(x => [{ type: 'text', text: x.about || 'The picture made by the draw_picture tool:' }, { type: 'image_url', image_url: { url: x.drawn } }]) });
@@ -810,7 +810,7 @@ async function makeFile({ format, title, content, look } = {}, msg, c) {
   msg.doc = own ? { fmt, title: String(title || docs.titleOf(own, c.title)).slice(0, 80), md: own, own: true, ...(docs.isFree(own) ? {} : { seed: seed() }) } : copyOf(from, fmt, c);
   if (Object.hasOwn(docs.LOOKS, look)) msg.doc.look = look;
   drawLive(); const more = own ? await docs.check(fmt, own, msg.doc.title, looksOf(msg.doc)).catch(e => (console.error(e), '')) : '';
-  return `The ${FMT[fmt][0]} is ready, and the user can see it in the chat, open it and download it.${more ? ' ' + more : ''}`;
+  return ready(FMT[fmt][0], more);
 }
 
 // Reads what the user typed for lasting facts about them. Files and replies are never read for this.
