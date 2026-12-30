@@ -41,17 +41,26 @@ export async function getSkills(link) {
   if (!r.ok) { await r.body?.cancel(); throw r.status === 404 ? 'GitHub cannot find this. Check the link, and that the repository is public.' : `GitHub answered with error ${r.status}.`; }
   const one = /\.md$/i.test(at.path) ? at.path : '', base = one ? one.split('/').slice(0, -1).join('/') : at.path, inside = p => !base || p.startsWith(base + '/');
   const all = await untar(r.body.pipeThrough(new DecompressionStream('gzip')), (p, size) => inside(p) && size <= FILE && TEXT.test(p) && !/(^|\/)(node_modules|\.git|dist)\//.test(p));
+  return skillsIn(all, { one, name: at.repo, from: dir => `https://github.com/${at.repo}${dir ? `/tree/${at.ref}/${dir}` : ''}` });
+}
+// Skills that were written in Olad: a folder of the user's files with a SKILL.md. ask: how the files are reached.
+export async function fromFiles(folder, ask) {
+  const l = await ask('list', { folder, max: 300 }), all = new Map; if (l.error || !l.list?.length) throw `There is no folder "${folder}" in the files.`;
+  for (const f of l.list.filter(f => f.size <= FILE && TEXT.test(f.path)).slice(0, 60)) { const r = await ask('read', { path: f.path, max: FILE }); if (!r.error) all.set(f.path, r.text); }
+  return skillsIn(all, { name: folder, from: dir => 'files:' + dir });
+}
+function skillsIn(all, { one, name: or, from }) {
   let heads = [...all.keys()].filter(p => /(^|\/)SKILL\.md$/i.test(p)); if (one) heads = all.has(one) ? [one] : [];
   if (!heads.length) throw 'There is no skill here. A skill is a folder with a file named SKILL.md.';
   const dirs = heads.map(p => p.split('/').slice(0, -1).join('/')), skills = [];
   for (const [i, p] of heads.entries()) {
-    const { x, text } = head(all.get(p)), dir = dirs[i], name = (x.name || (dir || at.repo).split('/').pop()).slice(0, 80); if (!text) continue;
+    const { x, text } = head(all.get(p)), dir = dirs[i], name = (x.name || (dir || or).split('/').pop()).slice(0, 80); if (!text) continue;
     let room = SKILL - text.length, left = 0; const files = [];
     if (/SKILL\.md$/i.test(p)) for (const [q, t] of all) {
       if (q === p || dir && !q.startsWith(dir + '/') || dirs.some(d => d !== dir && d.startsWith(dir ? dir + '/' : '') && q.startsWith(d + '/')) || !dir && !/^(references?|scripts?|assets|templates?|examples?)\//i.test(q)) continue;
       if (t.length > room || files.length > 29) { left++; continue; } room -= t.length; files.push({ path: dir ? q.slice(dir.length + 1) : q, text: t });
     }
-    skills.push({ id: slug(name) || 'skill', name, when: (x.description || `Tasks about ${name}`).slice(0, 400), text: text.slice(0, SKILL), files, ...(left ? { left } : {}), from: `https://github.com/${at.repo}${dir ? `/tree/${at.ref}/${dir}` : ''}` });
+    skills.push({ id: slug(name) || 'skill', name, when: (x.description || `Tasks about ${name}`).slice(0, 400), text: text.slice(0, SKILL), files, ...(left ? { left } : {}), from: from(dir) });
   }
   return skills.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 300);
 }

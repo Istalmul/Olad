@@ -109,6 +109,7 @@ details{color:var(--soft);font-size:15px;margin-bottom:8px}summary{cursor:pointe
 .pic.lost{padding:12px 16px;line-height:1.4;color:var(--soft);font-size:14px}
 .play{position:relative}.play::after{content:"";position:absolute;inset:0;margin:auto;width:48px;height:48px;border-radius:50%;background:#000a url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M10 7.5v9l7-4.5z' fill='white'/></svg>") center/26px no-repeat}
 .learned{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--soft);min-height:40px;margin-left:-14px;text-align:left}
+.skill{display:flex;align-items:center;gap:8px}.skill svg{width:17px;height:17px;flex:none;color:var(--brand)}.skill span{overflow-wrap:anywhere}
 .learned svg{width:17px;height:17px;color:var(--brand)}
 
 #form{width:100%;max-width:776px;margin:0 auto;padding:0 18px max(14px,env(safe-area-inset-bottom))}

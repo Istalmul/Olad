@@ -3,6 +3,7 @@
 // code itself only when a message is too big for the server.
 import * as web from './web.js';
 import * as disk from './disk.js';
+import { shelf, fitting, named } from './know.js';
 import { plan } from './plan.js';
 import { asksUser, lead, choiceOf, FIND } from './question.js';
 import { blind } from './pick.js';
@@ -247,7 +248,8 @@ export function oldScreens(messages) {
                                 asked: the user's own words, used when no chat model answers: { model, prompt, refs, shape }
    io.apps: the user's connections (src/connect.js). io.skills: know-how the model can open. io.look: a picture of a page in the user's files.
    msg: the reply, filled in here. io: call, read (a website), files (the user's own), picture, note, change and signal.
-   Returns { done: true }, or what the page has to do before the reply can go on: { calls, messages, after, state }, or { frames }, with { broke } when whole videos need credit. */
+     used, answers              skills that the last answer used, and whether this message answers its question
+   Returns { done: true }, or what the page has to do before the reply can go on: { calls, kit (files of skills for the code), messages, after, state }, or { frames }, with { broke } when whole videos need credit. */
 export async function talk(job, msg, io) {
   const { sys, messages } = job, { signal } = io;
   if (job.image) {
@@ -264,7 +266,7 @@ export async function talk(job, msg, io) {
   const gate = web.gate(job.texts, [...job.links, ...(msg.web?.found || [])]);
   const w = msg.web ||= { steps: [], found: [] }, noted = l => { for (const x of l) { gate.add(x.url); if (w.found.length < 80) w.found.push(x.url); } };
   const box = job.drive && io.files ? disk.use({ job, msg, state, io, gate, web: job.on, step: (s, note) => step(s, note) }) : null;
-  const apps = able && io.apps, plans = able ? plan({ msg, skills: io.skills, openSkill: io.openSkill, words: [...(job.texts || []).slice(-3), job.words].join('\n').slice(-6000), work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, linked: job.linked, asked: job.asked, how: job.how, texts: job.texts, skill: /github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) && io.skill, change: io.change }) : null;
+  const apps = able && io.apps, kept = shelf({ code: !!job.code, skills: io.skills || [], openSkill: io.openSkill, msg, state, change: io.change, note: io.note, save: box && ((path, content) => box.run('write_file', { path, content })) }), plans = able ? plan({ msg, kept, words: [...(job.texts || []).slice(-3), job.words].join('\n').slice(-6000), work: job.work, ask: job.ask, project: job.project, helper: job.helper, dates: job.dates, plans: job.plans && !!job.zone, zone: job.zone, offers: job.offers, linked: job.linked, asked: job.asked, how: job.how, texts: job.texts, skill: (/github\.com\/|githubusercontent/i.test(job.words || '') && /\b(skills?|add|install|learn)\b/i.test(job.words) || box && /\bskills?\b/i.test([...(job.texts || []).slice(-4), job.words].join('\n'))) && io.skill, change: io.change }) : null;
   if (apps) apps.c.got = f => box?.came(f);
   const step = (s, note) => { w.steps.push(s); io.note(note); return s; };
   async function find(q) {
@@ -352,7 +354,7 @@ export async function talk(job, msg, io) {
         if (p === 'cloudflare' && e?.shown && !signal.aborted) state.cloud = e.shown;
         const spent = !!state.spent, other = next.find(m => !spent || !/(^openrouter\/free|:free)$/.test(m.model));
         // Both reasons are told, because the last one alone can hide what went wrong before it.
-        if (spent && !other && e?.shown && !signal.aborted && (free || p === 'cloudflare' && !e.again)) throw { shown: `Your free messages at OpenRouter are used up for today. They start again at midnight UTC. ${state.cloud ? `Cloudflare’s free models did not answer either: ${state.cloud}` : 'Until then, pick a model under “Cloudflare, free”.'} (${state.spent})` };
+        if (spent && !other && e?.shown && !signal.aborted && (free || p === 'cloudflare' && !e.again)) throw { shown: state.cloud ? /free Cloudflare amount/.test(state.cloud) ? `Today’s free AI is used up, at OpenRouter and at Cloudflare. It starts again at ${midnight(job.zone)}. To have more for each day, add a free Google Gemini key in Admin, under API keys, and turn it on there under Free backups.` : `Your free messages at OpenRouter are used up for today. They start again at ${midnight(job.zone)}. Cloudflare’s free models did not answer either: ${state.cloud}` : `Your free messages at OpenRouter are used up for today. They start again at ${midnight(job.zone)}. Until then, pick a model under “Cloudflare, free”.` };
         if (signal.aborted || !e?.shown || !(other || (!spent && (e.again || (free && e.status === 429))))) throw e;
         msg.think = think; // thoughts that led nowhere
         const kept = msg.content.length > from;
@@ -409,6 +411,19 @@ export async function talk(job, msg, io) {
       if (c) { msg.choice = c; msg.content = lead(t); io.change(); }
     } catch {}
   }
+  // A skill that the user names, or that clearly fits, is opened by the app itself: not every model thinks of it. When others may fit, the model is told.
+  // The skill of the last answer stays at hand when it ended with a question.
+  let handed = 0;
+  async function know() {
+    if (job.fast || job.draws || state.round || state.kit || !kept.skills.length) return;
+    const t = job.words || '', f = fitting(kept.skills, t), was = (job.used || []).map(kept.find).filter(Boolean), s = named(kept.skills, t) || (job.answers && was.at(-1)) || (f.sure && f.list[0]); let x = '';
+    if (s) x = await kept.open(s, able); if (s && !state.kit) return;
+    if (x.length > 24000 && !able) x = x.slice(0, 24000);
+    if (s && able) { messages.push({ role: 'assistant', content: null, tool_calls: [{ id: 'skill0001', type: 'function', function: { name: 'use_skill', arguments: JSON.stringify({ skill: s.id }) } }] }, { role: 'tool', tool_call_id: 'skill0001', content: x }); handed = messages.length; }
+    else if (s) tell(`[From the app: know-how for this task, from the skill "${s.name}". Follow what fits. You have no tools in this reply, so where it names a tool, write the result yourself.]\n\n${x}`);
+    else if (able) { const l = [...new Set([...f.list, ...was])].slice(0, 3); if (l.length) tell(`[From the app: ${l.length > 1 ? 'these skills' : 'this skill'} may fit: ${l.map(s => s.id).join(', ')}. If so, open ${l.length > 1 ? 'the best one' : 'it'} with use_skill before you start.]`); }
+  }
+  await know();
   const most = job.code ? disk.CODING : box ? disk.ROUNDS : lim.rounds, over = () => state.stop || state.round >= (state.phone && !job.code ? 40 : state.files || job.work || apps ? Math.max(most, lim.rounds) : lim.rounds); // building a website takes many steps
   if (job.on && !able) await ahead();
   if (job.code && box) { const r = await io.files('list', { folder: job.code.folder, max: 300 }), l = r.list || []; there = l.length ? `The workspace now has ${r.files} files${r.files > l.length ? ', the first are' : ''}:\n${l.map(f => f.path.slice(job.code.folder.length + 1) + ' ' + f.size).join('\n')}` : 'The workspace is still empty.'; }
@@ -442,7 +457,7 @@ export async function talk(job, msg, io) {
       if (!state.round && e?.status === 402 && job.video) return { frames: true, broke: true };
       if (refused && body.reasoning && /reason|effort|think/i.test(e.shown || '')) { delete body.reasoning; state.round = -1; continue; }
       // The model list can be wrong about tools. Then the same message goes again without them.
-      if (refused && able && /tool|function/i.test(e.shown || '')) { able = false; if (job.on) await ahead(); state.round = -1; continue; }
+      if (refused && able && /tool|function/i.test(e.shown || '')) { able = false; if (handed) { messages.splice(handed - 2, 2); handed = 0; delete state.kit; } await know(); if (job.on) await ahead(); state.round = -1; continue; }
       // The picture does not depend on a chat model. If none answers, the user's own words are used.
       const asked = job.painter?.asked;
       if (asked && e?.shown && !signal.aborted && !msg.content && !msg.err) {
@@ -483,7 +498,7 @@ export async function talk(job, msg, io) {
       if (!forPage.length) { const words = results.map(x => x.say).filter(Boolean); msg.content += words.length ? words.at(-1) : msg.choice && asksUser(said) ? lead(said) : said.trim(); await box?.finish(); return { done: true }; }
       state.stop = true;
     }
-    if (forPage.length) return { calls: forPage, messages: messages.slice(job.base), after, state: { ...state, round: state.round + 1 } };
+    if (forPage.length) return { kit: forPage.some(c => /^(run_code|draw_picture)$/.test(c.function.name)) ? await kept.kit() : [], calls: forPage, messages: messages.slice(job.base), after, state: { ...state, round: state.round + 1 } };
     messages.push(...after);
   }
 }

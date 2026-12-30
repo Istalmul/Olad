@@ -9,6 +9,7 @@ A chatbot, coding agent and AI agent that you run on your own Cloudflare account
 - `src/tasks.js` runs scheduled tasks, `public/tasks.js` is their page, and `public/when.js` works out their times.
 - `src/push.js` sends notifications (Web Push, locked for each device), `public/notify.js` is the switch, and `public/sw.js` shows them.
 - `src/getskill.js` reads skills from a GitHub link, and `public/skills.js` is where users add them.
+- `skills/` holds Olad's own extra skills, to add with a GitHub link. They are not part of the website.
 - `public/admin.js` is the admin page, `public/projects.js` the projects, `public/links.js` the connections, `public/plan.js` the tools for steps, notes and helper chats, and `public/question.js` the questions that users answer by tapping. `public/olad-blender.py` is the Blender add-on.
 - `public/device.js` is full access to the user's phone or computer.
 - `android/` is the Olad Phone app, in plain Java. `public/olad.apk` is the built app that users download.
@@ -25,6 +26,8 @@ The admin is the oldest account of this Olad. To choose another one, add a secre
 - **Models:** the model for all users, and switches for paid models, paid web search and paid pictures. All three start off. Each user can send 100 messages a day; that number can be changed.
 - **Training:** the overall instructions, which every reply follows. They are added on the server, and users cannot see them. Replies that repeat a large part of them get that part hidden, and the model's thoughts are not shown to users while there are overall instructions. This does not retrain a model.
 - **Skills:** short guides that the model reads when a job needs one, such as website design or spreadsheets. The admin can turn them off, change them and write new ones.
+- **Using skills:** when the user names a skill ("use the gif maker skill", or a tap on it in Settings) or one clearly fits the message, the app opens it before the model answers, also for models that cannot use tools. If several may fit, the model is told which. The files of an opened skill go along with the code of that reply, so Python can import its scripts (`from gif import *`), and `use_skill` can copy a file, such as a starting page, into the user's files. The skills that were used stand above the answer. A skill that Olad wrote is added with one tap. `public/know.js` does this.
+- **Testing websites:** `look_at_website` can tap, type and choose on a page before it takes the picture, and tells the model what each step changed.
 - **Test chat:** the same chat with model names, costs and thoughts. Its chats are kept apart.
 
 On the first visit, the instructions that the admin had in their own account are moved to the overall ones. Keys in the admin's own account are moved only when the admin taps the button.

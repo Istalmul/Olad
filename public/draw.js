@@ -90,7 +90,7 @@ function open(signal) {
     addEventListener('message', hear); signal.addEventListener('abort', stop); document.body.append(frame);
   });
 }
-async function sandbox(lang, code, w, h, pictures, signal, note, plain, files = []) {
+async function sandbox(lang, code, w, h, pictures, signal, note, plain, files = [], kit = []) {
   clearTimeout(rest);
   const { port, frame } = await open(signal);
   return new Promise((ok, no) => {
@@ -113,13 +113,13 @@ async function sandbox(lang, code, w, h, pictures, signal, note, plain, files = 
         done(ok, { pictures: all.map(p => new Blob([p.data], { type: p.type })), text: String(m.text || '').slice(0, plain ? 12000 : 4000), files: (m.files || []).filter(f => f?.data instanceof ArrayBuffer).slice(0, 20).map(f => ({ name: String(f.name), bytes: new Uint8Array(f.data) })) });
       }
     };
-    port.postMessage({ lang, code, w: side(w, 1200), h: side(h, 1200), pictures, plain, files }, files.map(f => f.data));
+    port.postMessage({ lang, code, w: side(w, 1200), h: side(h, 1200), pictures, plain, files, kit }, files.map(f => f.data));
   });
 }
 
 // Runs one drawing at a time. Gives { pictures, text }. Throws a sentence for the AI, or { shown } for the user.
 let line = Promise.resolve();
-export function run({ lang, code, width, height, pictures = [], signal, note = () => {} }) {
+export function run({ lang, code, width, height, pictures = [], kit, signal, note = () => {} }) {
   const job = async () => {
     signal.throwIfAborted();
     lang = LANGS[String(lang).toLowerCase()];
@@ -128,7 +128,7 @@ export function run({ lang, code, width, height, pictures = [], signal, note = (
     note('Drawing your picture');
     let out;
     if (lang === 'svg') out = await svg(code, width, height);
-    else try { out = await sandbox(lang, code, width, height, pictures, signal, note); rest = setTimeout(close, 60000); }
+    else try { out = await sandbox(lang, code, width, height, pictures, signal, note, false, [], kit); rest = setTimeout(close, 60000); }
     catch (e) { close(); throw e; }
     if (!out.pictures.length) throw 'The code ran but made no picture.' + (lang === 'python' ? ' Save it to a file such as picture.png.' : '') + (out.text ? ' It printed: ' + out.text : '');
     // The picture must really open, whatever the code called it.
@@ -139,11 +139,11 @@ export function run({ lang, code, width, height, pictures = [], signal, note = (
   return now;
 }
 
-// The same without a picture. files: [{ name, data }]. Gives { text, pictures, files }.
-export function compute({ lang, code, files, signal, note = () => {} }) {
+// The same without a picture. files: [{ name, data }]. kit: files of the skills in use, [{ name, text }], which Python can import. Gives { text, pictures, files }.
+export function compute({ lang, code, files, kit, signal, note = () => {} }) {
   const job = async () => {
     signal.throwIfAborted(); lang = LANGS[String(lang).toLowerCase()]; if (!/^(python|javascript)$/.test(lang) || typeof code !== 'string' || !code.trim()) throw 'Give the language (python or javascript) and the code.'; if (code.length > 2e5) throw 'The code is too long.';
-    note('Running the code'); try { const out = await sandbox(lang, code, 0, 0, [], signal, note, true, files); rest = setTimeout(close, 60000); return out; } catch (e) { close(); throw e; }
+    note('Running the code'); try { const out = await sandbox(lang, code, 0, 0, [], signal, note, true, files, kit); rest = setTimeout(close, 60000); return out; } catch (e) { close(); throw e; }
   };
   const now = line.then(job, job); line = now.catch(() => {}); return now;
 }
