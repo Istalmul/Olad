@@ -5,15 +5,17 @@
 <title>Olad</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff">
-<meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0e101b">
+<meta name="theme-color" media="(prefers-color-scheme:light)" content="#fcfcfc">
+<meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0d0d0d">
 <!-- The page may only talk to its own server, which passes calls on to the AI services, and to OpenRouter for keys that a user added.
      jsdelivr.net gives the Python that draws pictures; draw.js checks every file from it. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self' data: blob:; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; manifest-src 'self'; connect-src 'self' https://openrouter.ai https://cdn.jsdelivr.net/pyodide/ blob: data:; base-uri 'none'; form-action https://github.com/settings/apps/new">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%232a3fe0'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z' fill='%230d0d0d'/><circle cx='16' cy='16' r='5' fill='%23fff'/></svg>">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-180.png">
 <link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/bodoni-moda-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/look.js"></script>
 <link rel="stylesheet" href="/style.css">
 <link rel="modulepreload" href="/md.js">
 <link rel="modulepreload" href="/files.js">
@@ -30,6 +32,7 @@
 <link rel="modulepreload" href="/projects.js">
 <link rel="modulepreload" href="/admin.js">
 <link rel="modulepreload" href="/device.js">
+<link rel="modulepreload" href="/prefs.js">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -71,18 +74,21 @@
 
 <aside id="side" aria-label="Chats">
   <div class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z"/><circle cx="16" cy="16" r="5"/></svg>Olad</div>
-  <button id="new" class="row"></button>
-  <button id="libBtn" class="row"></button>
-  <button id="diskBtn" class="row"></button>
-  <button id="tasksBtn" class="row"></button>
-  <nav id="projNav" aria-label="Projects"><button id="newProj" class="row"></button><div id="projs"></div></nav>
-  <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats">
-  <ul id="chats"></ul>
-  <button class="row" data-get hidden></button>
-  <button id="toAdmin" class="row" hidden></button>
-  <button id="toUser" class="row" hidden></button>
-  <button id="admBtn" class="row" hidden></button>
-  <button id="setBtn" class="row foot"></button>
+  <button id="seekBtn" class="icon float" aria-label="Search chats" aria-expanded="false" aria-controls="seek"></button>
+  <input id="seek" type="search" placeholder="Search chats" aria-label="Search chats" hidden>
+  <div class="scroll">
+    <button id="libBtn" class="row"></button>
+    <button id="diskBtn" class="row"></button>
+    <button id="tasksBtn" class="row"></button>
+    <button id="custBtn" class="row"></button>
+    <nav id="projNav" aria-label="Projects"><button id="newProj" class="row"></button><div id="projs"></div></nav>
+    <button id="toAdmin" class="row" hidden></button>
+    <button id="toUser" class="row" hidden></button>
+    <button id="admBtn" class="row" hidden></button>
+    <hr>
+    <ul id="chats"></ul>
+  </div>
+  <div class="dock"><button id="new" class="solid"></button><button id="setBtn" class="float" aria-label="Settings"></button></div>
 </aside>
 <div id="shade"></div>
 
@@ -131,33 +137,63 @@
 </dialog>
 
 <dialog id="lib" class="page" aria-labelledby="libTitle">
-  <header><h2 id="libTitle">Library</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="libTitle" tabindex="-1">Library</h2></header>
   <div id="libList"></div>
 </dialog>
 
 <dialog id="disk" class="page" aria-labelledby="diskTitle">
-  <header><h2 id="diskTitle">My files</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="diskTitle" tabindex="-1">My files</h2></header>
   <p class="hint" id="diskUsed" role="status"></p>
   <ul id="diskList" class="rows"></ul>
 </dialog>
 
 <dialog id="set" class="page" aria-labelledby="setTitle">
-  <header><h2 id="setTitle">Settings</h2><button class="icon" data-close aria-label="Close"></button></header>
-  <div class="tabs" role="tablist">
-    <button role="tab" data-t="act" id="t-act" aria-controls="p-act">Instructions</button>
-    <button role="tab" data-t="mem" id="t-mem" aria-controls="p-mem">Memory</button>
-    <button role="tab" data-t="skill" id="t-skill" aria-controls="p-skill">Skills</button>
-    <button role="tab" data-t="link" id="t-link" aria-controls="p-link">Connections</button>
-    <button role="tab" data-t="acc" id="t-acc" aria-controls="p-acc">Account</button>
-  </div>
-  <section role="tabpanel" id="p-act" aria-labelledby="t-act">
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="setTitle" tabindex="-1">Settings</h2></header>
+  <section id="p-root">
+    <div id="setAll">
+      <div class="list"><button data-to="acc"><i class="face1" aria-hidden="true"></i><span>Account</span><em data-say="acc"></em></button></div>
+      <div class="list"><button data-to="cust" data-ic="brush"><span>Customize Olad<small>Personality, memory, skills and connections</small></span></button></div>
+      <div class="list">
+        <button data-to="gen" data-ic="gear"><span>General</span></button>
+        <button id="setModel" data-ic="spark"><span>Model</span><em data-say="model"></em></button>
+        <button data-to="bell" data-ic="bell"><span>Notifications</span><em data-say="bell"></em></button>
+        <button id="setDev" data-ic="phone"><span>Full access</span><em data-say="dev"></em></button>
+      </div>
+      <div class="list">
+        <button data-get data-ic="save" hidden><span>Download the app</span></button>
+        <a href="/privacy" data-ic="shield"><span>Privacy</span></a>
+        <a href="/terms" data-ic="doc"><span>Terms</span></a>
+      </div>
+    </div>
+    <div id="setHits" role="status" hidden></div>
+    <label class="seekSet"><input id="setFind" type="search" placeholder="Search settings" aria-label="Search settings"></label>
+  </section>
+  <section id="p-cust" hidden>
+    <div class="list">
+      <button data-to="act" data-ic="face"><span>Personality</span><em data-say="act"></em></button>
+      <button data-to="mem" data-ic="mind"><span>Memory</span><em data-say="mem"></em></button>
+      <button data-to="skill" data-ic="book"><span>Skills</span><em data-say="skill"></em></button>
+      <button data-to="link" data-ic="plug"><span>Connections</span><em data-say="link"></em></button>
+    </div>
+  </section>
+  <section id="p-gen" hidden>
+    <div class="list">
+      <button id="pTheme"><span>Appearance</span><em data-say="theme"></em></button>
+      <button id="pAccent"><span>Accent color</span><em><b class="dot" aria-hidden="true"></b><span data-say="accent"></span></em></button>
+    </div>
+    <p class="hint">Appearance and accent color are for this device.</p>
     <label for="pName">What should Olad call you?</label>
-    <input id="pName" type="text" maxlength="60" autocomplete="given-name">
+    <input id="pName" type="text" maxlength="60" autocomplete="given-name" placeholder="Your name">
+    <label class="switch"><input type="checkbox" id="pWeb" role="switch"><span><b>Web search</b><small>Olad looks on the internet when it needs to.</small></span></label>
+    <label class="switch" id="pAloudRow"><input type="checkbox" id="pAloud" role="switch"><span><b>Read answers aloud</b><small>When you talk to Olad with the microphone.</small></span></label>
+  </section>
+  <section id="p-bell" hidden><div data-notify></div></section>
+  <section id="p-act" hidden>
     <label for="pText">How should Olad act and reply?</label>
     <textarea id="pText" rows="9" maxlength="8000" placeholder="For example: Keep replies short. Explain things in simple English. Always show prices in naira."></textarea>
     <p class="hint">Olad follows this in every chat. Leave it empty for no instructions. <span id="pSaved" role="status"></span></p>
   </section>
-  <section role="tabpanel" id="p-mem" aria-labelledby="t-mem">
+  <section id="p-mem" hidden>
     <label class="switch"><input type="checkbox" id="mOn" role="switch"><span><b>Remember me and my chats</b><small>Olad saves lasting facts from what you type, and looks in your other chats for what fits your message, so you don’t have to repeat yourself. Saving facts sometimes uses one extra request with the model you are chatting with.</small></span></label>
     <form id="mAdd" class="inline"><input id="mText" type="text" maxlength="300" placeholder="Add something Olad should know" aria-label="Add something Olad should know"><button class="solid">Add</button></form>
     <ul id="mList" class="rows"></ul>
@@ -166,27 +202,21 @@
     <p class="hint">Olad works this out from how you write, and you can change or empty it. It is saved locked in your account, and the admin page does not show it.</p>
     <button id="mClear" class="bad">Forget everything</button>
   </section>
-  <section role="tabpanel" id="p-skill" aria-labelledby="t-skill"></section>
-  <section role="tabpanel" id="p-link" aria-labelledby="t-link"></section>
-  <section role="tabpanel" id="p-acc" aria-labelledby="t-acc">
-    <p>You are logged in as <b id="who"></b>.</p>
-    <div data-notify></div>
-    <div id="accApi" hidden>
-      <h3>APIs for all users</h3>
-      <p class="hint">Add any service with a base URL and a key. Only you see this, because you are the admin.</p>
-      <div class="btns"><button id="accAdd" class="solid">Add API</button><button id="accAll" class="line">See all APIs</button></div>
-    </div>
+  <section id="p-skill" hidden></section>
+  <section id="p-link" hidden></section>
+  <section id="p-acc" hidden>
+    <div class="list"><div><i class="face1" aria-hidden="true"></i><span>Logged in as<small id="who"></small></span></div></div>
     <div id="ownKeys">
       <h3>Your own API keys</h3>
       <p class="hint">You added these earlier, and your messages still use them first. Once removed, they can’t be added again here.</p>
       <ul id="kList" class="rows"></ul>
     </div>
-    <button id="outBtn" class="line">Log out</button>
+    <button id="outBtn" class="line wideBtn">Log out</button>
   </section>
 </dialog>
 
 <dialog id="modDlg" class="page" aria-labelledby="modTitle">
-  <header><h2 id="modTitle">Choose a model</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="modTitle" tabindex="-1">Choose a model</h2></header>
   <input id="find" type="search" placeholder="Search models" aria-label="Search models">
   <div class="chips" id="need" role="group" aria-label="Show only models that">
     <button data-n="free">Free</button><button data-n="image">See pictures</button><button data-n="video">Watch videos</button><button data-n="draw">Make pictures</button>
@@ -205,7 +235,7 @@
 </dialog>
 
 <dialog id="projDlg" class="page" aria-labelledby="projTitle">
-  <header><h2 id="projTitle">Project</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="projTitle" tabindex="-1">Project</h2></header>
   <section>
     <label for="prName">Name</label>
     <input id="prName" type="text" maxlength="60" autocomplete="off">
@@ -222,30 +252,22 @@
 </dialog>
 
 <dialog id="devDlg" class="page" aria-labelledby="devTitle">
-  <header><h2 id="devTitle">Full access</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="devTitle" tabindex="-1">Full access</h2></header>
   <section id="devBody"></section>
 </dialog>
 
 <dialog id="tasks" class="page" aria-labelledby="tasksTitle">
-  <header><h2 id="tasksTitle">Scheduled</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="tasksTitle" tabindex="-1">Scheduled</h2></header>
   <section id="tasksBody"></section>
 </dialog>
 
 <dialog id="adm" class="page wide" aria-labelledby="admTitle">
-  <header><h2 id="admTitle">Admin settings</h2><button class="icon" data-close aria-label="Close"></button></header>
-  <div class="tabs" role="tablist" id="admTabs">
-    <button role="tab" data-t="over" aria-controls="admBody">Overview</button>
-    <button role="tab" data-t="keys" aria-controls="admBody">API keys</button>
-    <button role="tab" data-t="models" aria-controls="admBody">Models</button>
-    <button role="tab" data-t="train" aria-controls="admBody">Training</button>
-    <button role="tab" data-t="skills" aria-controls="admBody">Skills</button>
-    <button role="tab" data-t="apps" aria-controls="admBody">Connections</button>
-  </div>
-  <section role="tabpanel" id="admBody" tabindex="-1"></section>
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="admTitle" tabindex="-1">Admin settings</h2></header>
+  <section id="admBody" tabindex="-1"></section>
 </dialog>
 
 <dialog id="getDlg" class="page" aria-labelledby="getTitle">
-  <header><h2 id="getTitle">Download Olad</h2><button class="icon" data-close aria-label="Close"></button></header>
+  <header><button class="icon float" data-close aria-label="Back"></button><h2 id="getTitle" tabindex="-1">Download Olad</h2></header>
   <p id="getText"></p>
   <ol id="getSteps"></ol>
   <button id="getLink" class="line">Copy link to Olad</button>

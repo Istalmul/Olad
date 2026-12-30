@@ -15,6 +15,7 @@ import { projects } from './projects.js';
 import { schedule } from './tasks.js';
 import { questions, asText } from './question.js';
 import { device } from './device.js';
+import { prefs } from './prefs.js';
 import { notify } from './notify.js';
 import { keepMade } from './made.js';
 import { ownSkills } from './skills.js';
@@ -23,6 +24,9 @@ import { voice } from './voice.js';
 const $ = id => document.getElementById(id);
 const P = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  back: P('<path d="M20 12H4.500M11 5l-7 7 7 7"/>'), find: P('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'), sun: P('<circle cx="12" cy="12" r="4"/><path d="M12 3v1.500M12 19.500V21M3 12h1.500M19.500 12H21M5.600 5.600l1.100 1.100M17.300 17.300l1.100 1.100M18.400 5.600l-1.100 1.100M6.700 17.300l-1.100 1.100"/>'), moon: P('<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>'),
+  gear: P('<circle cx="12" cy="12" r="3"/><path d="M12 3.500l2 2.300 3-.4.7 3 2.800 1.300-1.300 2.300 1.300 2.700-2.800 1.200-.7 3-3-.5-2 2.100-2-2.100-3 .5-.7-3-2.800-1.200 1.300-2.700-1.300-2.300 2.800-1.300.7-3 3 .4z"/>'), bell: P('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/>'), spark: P('<path d="M12 3.500c.8 5 3.500 7.700 8.500 8.500-5 .8-7.700 3.500-8.500 8.500-.8-5-3.500-7.700-8.500-8.500 5-.8 7.700-3.500 8.500-8.500z"/>'),
+  shield: P('<path d="M12 3.500l7 2.500v5.500c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6zM9 12l2.200 2.200L15.200 10"/>'), book: P('<path d="M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13"/>'), face: P('<circle cx="12" cy="12" r="8.500"/><path d="M8.500 14c1.800 2.300 5.200 2.300 7 0M9 9.500h.01M15 9.500h.01"/>'), brush: P('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>'),
   mic: P('<rect x="9" y="3.500" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>'),
   send: P('<path d="M12 19V5M6 11l6-6 6 6"/>'), stop: P('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>'),
   x: P('<path d="M6 6l12 12M18 6L6 18"/>'), plus: P('<path d="M12 5v14M5 12h14"/>'), menu: P('<path d="M4 8h16M4 16h11"/>'),
@@ -39,8 +43,8 @@ const ICON = {
 };
 const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 1 1-7 24l-6 2 2-6A13 13 0 0 1 16 3z"/><circle cx="16" cy="16" r="5"/></svg>';
 for (const [id, i] of Object.entries({ menu: 'menu', new2: 'chat', plus: 'plus', viewX: 'x', viewSize: 'phone', viewAgain: 'again', viewCopy: 'copy', viewLook: 'look' })) $(id).innerHTML = ICON[i];
-$('new').innerHTML = ICON.chat + 'New chat'; $('libBtn').innerHTML = ICON.lib + 'Library'; $('viewSave').innerHTML = ICON.save + '<span>Download</span>';
-document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = ICON.x; b.onclick = () => b.closest('dialog').close(); });
+$('new').innerHTML = ICON.edit + 'New chat'; $('seekBtn').innerHTML = ICON.find; $('custBtn').innerHTML = ICON.set + 'Customize'; $('libBtn').innerHTML = ICON.lib + 'Library'; $('viewSave').innerHTML = ICON.save + '<span>Download</span>';
+document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = ICON.back; b.onclick = () => back(b.closest('dialog')); });
 
 /* ---- What this browser remembers for each account. sync() keeps it and the account the same. ---- */
 let user = null;
@@ -107,13 +111,17 @@ async function copy(text, b) {
 const layers = []; let skip = 0;
 function show(d) { if (d.open) return; d.showModal(); layers.push(d); history.pushState(null, ''); }
 document.querySelectorAll('dialog').forEach(d => {
-  d.addEventListener('close', () => { const i = layers.indexOf(d); if (i < 0) return; layers.splice(i, 1); skip++; history.back(); });
+  d.addEventListener('close', () => { const i = layers.indexOf(d); if (i < 0) return; const n = layers.length; for (let k = n - 1; k >= 0; k--) if (layers[k] === d || layers[k].of === d) layers.splice(k, 1); skip++; history.go(layers.length - n); });
   d.addEventListener('click', e => { if (e.target === d && d.id !== 'view') { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
 });
 addEventListener('popstate', () => { if (skip) { skip--; return; } layers.pop()?.close(); });
+// A step inside a dialog, such as from the list of settings to one of its pages. undo goes back up.
+function step1(d, undo) { layers.push({ of: d, open: true, close: undo }); history.pushState(null, ''); }
+const back = d => layers.at(-1)?.of === d ? history.back() : d.close();
+// items: icon, text, what it does, a line below, whether it is chosen now, and an accent colour instead of the icon
 function menu(anchor, items) {
   const d = $('pop');
-  d.innerHTML = items.map(([icon, text, , sub], i) => `<button data-i="${i}">${ICON[icon]}<span>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`).join('');
+  d.innerHTML = items.map(([icon, text, , sub, now, dot], i) => `<button data-i="${i}" ${now === undefined ? '' : `aria-pressed="${now}"`}>${dot ? `<b class="dot" data-accent="${dot}"></b>` : ICON[icon]}<span>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${now ? ICON.ok : ''}</button>`).join('');
   d.onclick = e => { const b = e.target.closest('button'); if (b) { d.close(); items[b.dataset.i][2](); } };
   show(d);
   const a = anchor.getBoundingClientRect(), r = d.getBoundingClientRect();
@@ -358,11 +366,11 @@ function drawSide() {
   }).join('') || `<p>${q ? 'No chats match.' : 'Your chats will be listed here.'}</p>`;
   proj.side(); $('where').hidden = LAB || !proj.of(chat); if (!$('where').hidden) $('where').innerHTML = ICON.proj + `<span>${esc(proj.of(chat).name)}</span>`;
   document.body.classList.toggle('pick', !LAB && !!setup.models?.length && $('where').hidden);
-  if (!LAB) return void ($('model').innerHTML = `<span>${esc(shortName(model().name))}</span>${ICON.down}`, $('setBtn').innerHTML = ICON.set + '<span>Settings</span>');
+  if (!LAB) return void ($('model').innerHTML = `<span>${esc(shortName(model().name))}</span>${ICON.down}`, $('setBtn').textContent = pref.initials());
   const team = chosen().length;
   $('model').innerHTML = `<span>${esc(shortName(S.model.name))}</span>${team > 1 ? `<b>+${team - 1}</b>` : ''}${ICON.down}`;
   $('teamBtn').hidden = team < 2; $('teamBtn').textContent = `${team} charges`; $('teamBtn').title = `${team} models answer each message, and each one charges separately`;
-  $('setBtn').innerHTML = ICON.set + '<span>My settings</span>';
+  $('setBtn').textContent = pref.initials();
 }
 
 /* ---- Web search button ---- */
@@ -902,6 +910,7 @@ $('card').onclick = e => { if (e.target === $('card') || e.target.className === 
 $('new').onclick = () => { go(blank()); $('box').focus(); }; $('new2').onclick = () => { go(blank(chat.project)); $('box').focus(); };
 $('where').onclick = () => go(blank(chat.project));
 $('menu').onclick = () => nav(true); $('shade').onclick = () => nav(false); $('seek').oninput = drawSide;
+$('seekBtn').onclick = () => { const on = $('seek').hidden; $('seek').hidden = !on; $('seekBtn').setAttribute('aria-expanded', on); $('seekBtn').innerHTML = on ? ICON.x : ICON.find; if (on) $('seek').focus(); else { $('seek').value = ''; drawSide(); } };
 addEventListener('keydown', e => { if (e.key === 'Escape') nav(false); });
 $('chats').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const c = chats.find(c => c.id === b.dataset.id); if (!c) return;
@@ -1103,23 +1112,21 @@ $('libBtn').onclick = () => {
 $('libList').onclick = e => { const b = e.target.closest('button'); if (b) shelf[b.dataset.i].open(); };
 
 /* ---- Settings ---- */
-function openSettings(tab = 'act') {
+function openSettings(at = 'root') {
   nav(false); $('pName').value = S.persona.name; $('pText').value = S.persona.text; $('pSaved').textContent = '';
-  drawSet(tab); show($('set'));
+  pref.page(at); show($('set'));
 }
-function drawSet(tab) {
-  if (tab) for (const b of $('set').querySelectorAll('[role=tab]')) { const on = b.dataset.t === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('p-' + b.dataset.t).hidden = !on; }
+function drawSet(all) {
+  if (personaTimer) savePersona();
   $('mOn').checked = S.memory.on; $('mClear').hidden = !S.memory.list.length && !S.memory.who; if (document.activeElement !== $('mWho')) $('mWho').value = S.memory.who || '';
   $('mList').innerHTML = S.memory.list.map(x => `<li><span>${esc(x.text)}</span><button class="bad" data-id="${esc(x.id)}" aria-label="Forget: ${esc(x.text)}">Forget</button></li>`).toReversed().join('') || '<li><span class="hint">Nothing saved yet. Tell Olad about yourself in any chat, or add something above.</span></li>';
   $('kList').innerHTML = KEYED.flatMap(p => ownKeys(p).map((k, i, all) => `<li><span><b>${SERVICES[p].name}</b><small>Key ending in ${esc(k.slice(-4))}${i ? ' · used when the one above can’t be' : all.length > 1 ? ' · used first' : ''}</small></span><button class="bad" data-p="${p}" data-i="${i}" aria-label="Remove ${SERVICES[p].name} key ending in ${esc(k.slice(-4))}">Remove</button></li>`)).join('');
-  $('accApi').hidden = !setup.admin; $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); if (tab) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
+  $('ownKeys').hidden = !KEYED.some(p => ownKeys(p).length); links.draw(); pref.rows(); if (all) { own.draw(); $('set').querySelector('[data-notify]').outerHTML = bell.html(); } $('who').textContent = user.email;
 }
 $('setBtn').onclick = () => openSettings();
-$('accAdd').onclick = () => { $('set').close(); adm.open('keys', 'other'); }; $('accAll').onclick = () => { $('set').close(); adm.open('keys'); };
-$('set').querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) drawSet(b.dataset.t); };
-$('set').querySelector('.tabs').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const all = [...e.currentTarget.children], b = all[(all.indexOf(document.activeElement) + d + all.length) % all.length]; b.focus(); drawSet(b.dataset.t); };
+$('custBtn').onclick = () => openSettings('cust');
 let personaTimer;
-const savePersona = () => { clearTimeout(personaTimer); personaTimer = 0; const v = { name: $('pName').value.trim(), text: $('pText').value }; if (v.name !== S.persona.name || v.text !== S.persona.text) { change('persona', v); $('pSaved').textContent = 'Saved.'; } };
+const savePersona = () => { clearTimeout(personaTimer); personaTimer = 0; const v = { name: $('pName').value.trim(), text: $('pText').value }; if (v.name !== S.persona.name || v.text !== S.persona.text) { change('persona', v); $('pSaved').textContent = 'Saved.'; drawSide(); } };
 $('pName').oninput = $('pText').oninput = () => { $('pSaved').textContent = ''; clearTimeout(personaTimer); personaTimer = setTimeout(savePersona, 700); };
 $('set').addEventListener('close', () => { if (personaTimer) savePersona(); if (!chat.msgs.length) draw(); });
 $('mOn').onchange = () => change('memory', { ...S.memory, on: $('mOn').checked });
@@ -1199,7 +1206,7 @@ $('modKeys').onclick = () => { $('modDlg').close(); adm.open('keys'); };
 
 /* ---- The other parts of the page. They get what they need from here. ---- */
 const ctx = {
-  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, nav, blank, go, say, tell, write: t => { $('set').close(); nav(false); $('box').value = t; fit(); $('box').focus(); }, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: l => adm.run('set', { skills: l }),
+  $, S, ICON, SERVICES, KEYED, SHARE, esc, api, show, toast, copy, change, drive, files, docs, count, size, artHTML, menu, step: step1, drawSet, drawWeb, modelName: () => shortName(model().name), nav, blank, go, say, tell, write: t => { $('set').close(); nav(false); $('box').value = t; fit(); $('box').focus(); }, ask, save, draw, runs, slug, linkTo, call, shared, get facts() { return facts; }, ownKeys, setKeys, openModels, drop, shortName, note, loadList, pack, sync: () => sync().catch(() => {}), settings: t => openSettings(t), getPhone: () => links.phone(true), everyone: l => adm.run('set', { skills: l }),
   // Files that belong to the settings, such as skills. They are saved to the account like the files of chats.
   keepFiles: async l => { const ids = []; for (const b of l) { const id = files.newId(); await files.put(id, b); ids.push(id); } return ids; }, sendFiles: ids => { todo.push(...ids); }, waits: id => todo.includes(id),
   dropFiles: ids => { const used = inUse(), l = ids.filter(id => id && !used.has(id)); if (!l.length) return; files.drop(l); trash.push(...l.filter(id => !todo.includes(id))); todo = todo.filter(id => !l.includes(id)); keep(); queueSync(); }, admSkills: () => adm.skills(), side: () => { chats.sort((a, b) => a.id < b.id ? 1 : -1); drawSide(); }, wait: c => { if (!runs.has(c)) finish(c, [c.msgs.at(-1)], false); }, wasDropped: id => !!gone[id], redraw: drawMsg, live: drawLive, addFile, chatOf: m => [chat, ...chats].find(c => c.msgs.some(x => replies(x).includes(m))),
@@ -1208,13 +1215,14 @@ const ctx = {
 const links = connections(ctx), proj = projects(ctx), own = ctx.skills = ownSkills(ctx), adm = adminPage(ctx), bell = ctx.bell = notify(ctx), plans = schedule(ctx), dev = device(ctx);
 const open1 = () => { const m = chat.msgs.at(-1); return m?.role === 'assistant' && !runs.has(chat) ? m : null; };
 const talk = voice(Object.assign(Object.create(ctx), { submit, fit, question: () => quiz.open(open1()), reply: t => quiz.said(open1(), t) }));
-ctx.links = links; ctx.adm = adm;
+ctx.links = links; ctx.adm = adm; ctx.dev = dev;
+const pref = prefs(ctx);
 
 /* ---- Download as an app: the browser installs it, from public/manifest.webmanifest ---- */
 let installer = null;
 const asApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const getButtons = document.querySelectorAll('[data-get]');
-for (const b of getButtons) { b.innerHTML = ICON.save + 'Download the app'; b.hidden = asApp; b.onclick = getApp; }
+for (const b of getButtons) { if (!b.dataset.ic) b.innerHTML = ICON.save + 'Download the app'; b.hidden = asApp; b.onclick = getApp; }
 // Browsers that can install straight away hand over this event. It works once.
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
 addEventListener('appinstalled', () => { installer = null; for (const b of getButtons) b.hidden = true; if ($('getDlg').open) $('getDlg').close(); toast('Olad is installed. Open it from your apps.'); });
@@ -1257,9 +1265,8 @@ function showAuth(to, err = '') {
   if (to === 'google') $('gBtn').focus(); else if (to !== 'offline') $(pw ? 'pass' : 'email').focus();
   look(); barColor(true);
 }
-// The phone's status bar takes the colour of the top of these pages, and the usual one after login.
-const bars = [...document.querySelectorAll('meta[name=theme-color]')].map(m => [m, m.content]);
-function barColor(on) { bars.forEach(([m, usual], i) => { m.content = on ? ['#2a3fe0', '#2334c4'][i] : usual; }); }
+// The phone's status bar takes the colour of the top of these pages, and the usual one after login (look.js).
+const barColor = on => window.look.top(on);
 function authErr(t) { $('authErr').textContent = t; $('authErr').hidden = !t; }
 const authBusy = on => { $('authOk').disabled = on; $('authOk').textContent = STEPS[step][on ? 3 : 2]; };
 function showPass(on) { $('pass').type = on ? 'text' : 'password'; $('passShow').textContent = on ? 'Hide' : 'Show'; $('passShow').setAttribute('aria-pressed', on); }
@@ -1408,7 +1415,7 @@ async function start({ user: u, setup: x }) {
 async function fromBell(id) {
   if (!id || LAB) return; if (location.search) history.replaceState(history.state, '', location.pathname); let c;
   for (let i = 0; i < 4 && !(c = chats.find(c => c.id === id)); i++) { await (i % 2 ? sync().catch(() => {}) : plans.news(true)); }
-  if (c && c !== chat) { while (layers.length && layers.at(-1).open) { layers.at(-1).close(); await new Promise(ok => setTimeout(ok, 50)); } go(c); }
+  if (c && c !== chat) { while (layers.length && layers.at(-1).open) { { const l = layers.at(-1); (l.of || l).close(); } await new Promise(ok => setTimeout(ok, 50)); } go(c); }
 }
 navigator.serviceWorker?.addEventListener('message', e => { if (user && e.data?.chat) fromBell(e.data.chat); });
 async function boot() {

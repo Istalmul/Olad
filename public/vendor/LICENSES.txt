@@ -11,6 +11,8 @@ pdf.worker.min.mjs        pdfjs-dist 6.5.438    Apache-2.0  https://github.com/m
 mammoth.browser.min.js    mammoth 1.13.1        BSD-2       https://github.com/mwilliamson/mammoth.js
 fonts/hanken-grotesk-*    Hanken Grotesk        OFL-1.1     https://github.com/marcologous/hanken-grotesk (also in android/res/font)
 fonts/jetbrains-mono-*    JetBrains Mono        OFL-1.1     https://github.com/JetBrains/JetBrainsMono
+fonts/bodoni-moda-*       Bodoni Moda           OFL-1.1     https://github.com/indestructible-type/Bodoni
+fonts/playfair-*          Playfair              OFL-1.1     https://github.com/googlefonts/Playfair
 fonts/NotoSans_*          Noto Sans             OFL-1.1     https://github.com/notofonts
 fonts/doc/Inter*          Inter                 OFL-1.1     https://github.com/rsms/inter
 fonts/doc/Serif*          Noto Serif, Noto Serif Display  OFL-1.1  https://github.com/notofonts
