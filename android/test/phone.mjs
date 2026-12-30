@@ -34,8 +34,8 @@ async function step(name, x, cards = []) { const p = run(name, x); for (const c 
 async function speak(x) { const l = connect([{ k: 'phone', token: code, name: 'Android phone' }], { bridge: c => ({ tell: async j => at(c).ask(j), look: async () => at(c).state() }), chat: x.id, words: x.words, sees: true, voice: x.id }); await wait(300); const m = x.words.match(/^open (\w+)/i); if (m) await l.run('phone_do', { goal: 'Open it', steps: [{ action: 'open_app', app: m[1] }] }); await l.finish(m ? `${m[1]} is open.` : 'Ada wrote: are you coming tonight?', true, x.id); }
 const hear = t => sh(`am broadcast -a ng.olad.phone.HEARD -p ${PKG} --es words "${t}"`);
 const item = (t, re) => +t.split('\n').find(l => /^\[\d+\]/.test(l) && re.test(l))?.match(/\d+/)[0] || 0;
-async function own(label) { // a button of the app's own screen, found by its words
-  for (let i = 0; i < 8; i++) { const m = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml 2>/dev/null; true').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i')); if (m) { await wait(5000); /* uiautomator pauses the app's service for a moment */ sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
+async function own(label, tries = 8) { // a button of the app's own screen, found by its words
+  for (let i = 0; i < tries; i++) { const m = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml 2>/dev/null; true').match(new RegExp(`text="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i')); if (m) { await wait(5000); /* uiautomator pauses the app's service for a moment */ sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; } await wait(1500); } return false;
 }
 async function turnOn() { sh(`am start -W -n ${PKG}/.Main`); await wait(2500); const yes = await own('Turn on'); for (let i = 0; i < 20 && !(code && at(code).state().on); i++) await wait(500); const good = yes && !!code && at(code).state().on; if (!good) pic('0-not-on'); return good; }
 
@@ -105,7 +105,7 @@ try {
 
   // Help while the user writes: nothing leaves the phone before it is turned on, and never from the settings.
   const down = async () => { sh(`am start -W -n ${PKG}/.Main`); await wait(1500); for (let i = 0; i < 2; i++) { sh('input swipe 540 1700 540 500 300'); await wait(700); } }, fresh = () => sh('am force-stop com.google.android.contacts; am force-stop com.android.contacts; am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact');
-  const seek = async label => { for (let i = 0; i < 8; i++) { if (await own(label)) return true; sh('input swipe 540 900 540 1400 400'); await wait(700); } return false; }; // from the bottom of the screen upwards
+  const seek = async label => { for (let i = 0; i < 8; i++) { if (await own(label, 2)) return true; sh('input swipe 540 900 540 1400 400'); await wait(700); } return false; }; // from the bottom of the screen upwards
   // uiautomator (in own) turns Olad off, so the field is found by Olad itself.
   const write = async t => {
     fresh(); await wait(4000); for (let i = 0; i < 5; i++) { const q = (await run('phone_screen', {})).text, f = q.match(/^\[\d+\] field “.*” at (\d+),(\d+)/m), c = q.match(/^\[\d+\] \S+ “(?:Device|Cancel|Skip|No thanks|OK|Save to device|Don.t allow)[^”]*” at (\d+),(\d+)/im); if (c || f) { await wait(1000); sh(`input tap ${(f || c)[1]} ${(f || c)[2]}`); await wait(1500); if (f) { sh(`input text "${t}"`); return true; } } else await wait(1500); } return false;
